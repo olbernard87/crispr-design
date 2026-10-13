@@ -61,6 +61,38 @@ const msgs=await pg.evaluate(async()=>{
     .map(id=>(document.getElementById(id)||{}).textContent||"");
 });
 add("all 7 tabs answer an empty submit",msgs.every(m=>/gène|gene/i.test(m)),msgs);
+
+/* Render paths, exercised offline with synthetic state.
+   Every renderer above is only reached after a UCSC round-trip, so with the
+   network blocked none of them ever ran here - which is how an undefined
+   identifier inside a renderPrime template literal survived both the unit
+   tests (no DOM) and this file (no state). Feeding each renderer a minimal
+   hand-built state object costs nothing and closes that hole. */
+const renderErr=await pg.evaluate(async()=>{
+  const S=(await import("/js/core/state.js")).S;
+  const prime=await import("/js/tabs/prime.js");
+  const row=(pbsL,homo)=>({pbsL,homo,rttLen:homo+2,RTT:"ACGTACGTACGT",PBS:"ACGTACGTAC",
+    ext:"ACGTACGTACGTACGTACGTAC",extGC:50,startsC:false,poly:{n:0,sev:null},polyT:false,
+    iis:[],flapAfter:"G",flapBefore:"A",gcPbs:50,d:5,spacer:"ACGTACGTACGTACGTACGT",
+    pam:"TGG",strand:"+",nickPlus:100,pamG:false,pamWeak:false,reNick:true,edLen:0});
+  const errs=[];
+  for(const mmrClass of [true,false]) for(const pamKind of ["NGG","NRN"]) for(const lang of ["fr","en"]){
+    const head=Object.assign(row(13,12),{needG:true,
+      matrix:[10,13,15].flatMap(p=>[7,12,17].map(h=>row(p,h))),
+      nick2:[{spacer:"ACGTACGTACGTACGTACGT",pam:"TGG",strand:"-",dist:45,pe3b:false,
+              offBand:true,needG:true,tRun:4}]});
+    S.lang=lang;
+    S.prime={gene:"X",species:"hg38",sys:"pe3",pamKind,chrom:"chr1",ref:"T.1",refHow:"mane",
+      ed:{kind:"sub",cdsPos:1,ref:"G",alt:"A"},gEdit:100,cdsLen:300,picked:[head],
+      mmrClass,exon:2};
+    try{ prime.renderPrime(); }catch(e){ errs.push(lang+"/"+pamKind+"/mmr="+mmrClass+": "+e.message); }
+  }
+  S.lang="fr";
+  return errs;
+});
+add("renderPrime survives every flag combination, both languages",
+    renderErr.length===0,renderErr);
+
 add("no uncaught exception",crashes.length===0,crashes);
 
 await b.close(); srv.close();

@@ -515,17 +515,25 @@ export async function designPrime(){
     });
 
     S.prime={gene,species,sys,pamKind,chrom:loc.chrom,ref:ref.name,refHow:m.refHow,ed,
-             gEdit,cdsLen:C.seq.length,picked,exon:(C.map[i0]||{}).exon};
+             gEdit,cdsLen:C.seq.length,picked,mmrClass,exon:(C.map[i0]||{}).exon};
     say("stX","");
     renderPrime();
-  }catch(e){ say("stX",F().net+" ("+e.message+")",true); }
+  }catch(e){
+    /* Saying "the UCSC API did not respond" for every exception is how a plain
+       ReferenceError spent a test cycle looking like an outage. Only name the
+       network when the failure actually came from a fetch. */
+    const net = e instanceof TypeError || /fetch|network|NetworkError|Failed to/i.test(e.message||"");
+    say("stX", net ? F().net+" ("+e.message+")"
+                   : (S.lang==="fr"?"Erreur interne — rien n'a été calculé : ":"Internal error, nothing was computed: ")+e.message, true);
+    console.error("[prime]",e);
+  }
   finally{ $("goPrime").disabled=false; }
 }
 
 export function renderPrime(){
   const P=S.prime; if(!P) return;
   const fr=S.lang==="fr";
-  const ed=P.ed;
+  const ed=P.ed, mmrClass=P.mmrClass, pamKind=P.pamKind;
   const what = ed.kind==="sub" ? `c.${ed.cdsPos}${ed.ref}>${ed.alt}`
     : ed.kind==="codon" ? `c.${ed.cdsPos} ${ed.ref}→${ed.alt}`
     : ed.kind==="ins" ? `c.${ed.cdsPos} ins${ed.ins}`
