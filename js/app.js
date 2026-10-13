@@ -22,6 +22,7 @@ import {designPrimers} from "./tabs/primers.js";
 import {designQpcr} from "./tabs/qpcr.js";
 import {renderExons, renderFinal, renderGateTable, renderGuides} from "./ui/render.js";
 import {SORT} from "./ui/sort.js";
+import {initSteps, relabelSteps} from "./ui/steps.js";
 
 async function handOff(kind,spacer){
   const fr=S.lang==="fr";
@@ -174,4 +175,5 @@ window.__crisprDesign = { S, chooseExon, runGene, designPrime, designPrimers, de
 /* ---------- boot ---------- */
 renderGateTable();
 setStep(1);
+initSteps();
 restoreFromHash();

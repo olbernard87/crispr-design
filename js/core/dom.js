@@ -2,7 +2,16 @@ import {F} from "./i18n.js";
 
 export const $=id=>document.getElementById(id);
 
-export function setStep(n){for(let i=1;i<=5;i++){const e=$("s"+i);e.classList.toggle("on",i<=n);e.classList.toggle("off",i>n);}}
+export function setStep(n){for(let i=1;i<=5;i++){const e=$("s"+i);e.classList.toggle("on",i<=n);e.classList.toggle("off",i>n);}
+  // A step the user folded earlier must re-open when it becomes the live one,
+  // or its new content fills in behind a closed title and looks like nothing
+  // happened. Done by class here to keep dom.js free of UI imports.
+  const cur=$("s"+n);
+  if(cur&&cur.classList.contains("collapsed")){
+    cur.classList.remove("collapsed");
+    const b=cur.querySelector(".step-toggle");
+    if(b) b.setAttribute("aria-expanded","true");
+  }}
 
 export function say(id,msg,err){const e=$(id);e.textContent=msg||"";e.classList.toggle("err",!!err);}
 

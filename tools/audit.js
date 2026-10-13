@@ -26,6 +26,28 @@ for(const f of files){
       else if(t.type==="VariableDeclaration") t.declarations.forEach(d=>d.id.type==="Identifier"&&local.add(d.id.name));
     }
   }
+  /* Every name BOUND anywhere in the file, not just at top level: function and
+     arrow parameters, nested declarations, catch params, class names, labels.
+     Collecting only top-level declarations made the cross-module check fire on
+     any common word used as a parameter here and declared at top level in some
+     other module - `th(tbl,i,label,...)` against a `const label` elsewhere. */
+  const bind=p=>{ if(!p) return;
+    if(p.type==="Identifier") local.add(p.name);
+    else if(p.type==="ObjectPattern") p.properties.forEach(q=>bind(q.value||q.argument));
+    else if(p.type==="ArrayPattern") p.elements.forEach(bind);
+    else if(p.type==="AssignmentPattern") bind(p.left);
+    else if(p.type==="RestElement") bind(p.argument);
+  };
+  walk.full(ast,n=>{
+    if(n.type==="FunctionDeclaration"||n.type==="FunctionExpression"||n.type==="ArrowFunctionExpression"){
+      if(n.id) local.add(n.id.name); n.params.forEach(bind);
+    }
+    else if(n.type==="VariableDeclarator") bind(n.id);
+    else if(n.type==="CatchClause") bind(n.param);
+    else if(n.type==="ClassDeclaration"||n.type==="ClassExpression"){ if(n.id) local.add(n.id.name); }
+    else if(n.type==="LabeledStatement") local.add(n.label.name);
+  });
+
   // every identifier referenced at any depth
   const used=new Set();
   walk.full(ast,n=>{ if(n.type==="Identifier") used.add(n.name); });

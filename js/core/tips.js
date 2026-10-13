@@ -8,6 +8,7 @@ import {renderPrime} from "../tabs/prime.js";
 import {renderPrimers} from "../tabs/primers.js";
 import {renderQpcr} from "../tabs/qpcr.js";
 import {renderCrispor, renderExons, renderFinal, renderGateTable, renderGuides} from "../ui/render.js";
+import {relabelSteps} from "../ui/steps.js";
 
 const TIP={
  "c.gene":{fr:"Symbole officiel du gène : HGNC pour l'humain, MGI pour la souris, RGD pour le rat. Exemples : GSDMD, IFT88, CASP4.",
@@ -208,6 +209,7 @@ export function applyLang(){
     .forEach(k=>{const e=$(k); if(e&&d[k]!==undefined){ if(k==="tpp2") e.innerHTML=d[k]; else e.textContent=d[k]; }});
   const src=S.lang==="fr"?METHOD_FR:METHOD_EN;
   METHOD_IDS.forEach(id=>{const e=$(id); if(e&&src[id]!==undefined) e.innerHTML=src[id];});
+  relabelSteps();
   renderGateTable();
   if(S.exons.length) renderExons();
   if(S.guides.length) renderGuides();
