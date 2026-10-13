@@ -4,7 +4,7 @@ import {baeOOF} from "./bio/seq.js";
 import {$, say, setStep} from "./core/dom.js";
 import {F} from "./core/i18n.js";
 import {S} from "./core/state.js";
-import {gencodeTx, jget, locateGene, refseqTx} from "./data/ucsc.js";
+import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "./data/ucsc.js";
 import {applyDomains, fetchDomains} from "./data/uniprot.js";
 import {annotate, fetchContext} from "./data/variants.js";
 import {renderCrispor, renderExons, renderFinal, renderGuides} from "./ui/render.js";
@@ -35,6 +35,8 @@ export async function runGene(){
     const other=primary==="GENCODE"?"RefSeq Curated":"GENCODE";
 
     S.tx=sets[primary]; S.src=primary;
+    // Official spelling from the annotation, not the user's typing.
+    S.cfg.gene=canonSymbol(S.tx,gene);
     const m=buildExonModel(S.tx);
     S.ref=m.ref;S.exons=m.rows;S.refHow=m.refHow;
     say("st1",S.lang==="fr"?"Récupération des domaines protéiques…":"Fetching protein domains…");

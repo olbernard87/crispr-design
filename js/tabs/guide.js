@@ -4,11 +4,11 @@ import {$, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
-import {gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
+import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 
 export async function revLookup(){
   const fr=S.lang==="fr";
-  const gene=$("revGene").value.trim();
+  let gene=$("revGene").value.trim();
   const species=$("revSpecies").value;
   const annot=$("annot").value;
   const raw=$("revSeq").value.toUpperCase().replace(/[^ACGT]/g,"");
@@ -28,6 +28,7 @@ export async function revLookup(){
       : (await gencodeTx(gene,species,loc.chrom,a,b));
     const tx2=tx.length?tx:await refseqTx(gene,species,loc.chrom,a,b);
     if(!tx2.length){ say("stRev",F().noCoding,true); return; }
+    gene=canonSymbol(tx2,gene);
     const m=buildExonModel(tx2);
     const winA=Math.max(0,loc.start-2000), winB=loc.end+2000;
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:winA,end:winB});

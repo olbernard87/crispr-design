@@ -12,6 +12,7 @@ import {METHOD_FR, METHOD_IDS, applyLang, hideTip, showTip, tipEl} from "./core/
 import {chooseExon, runGene} from "./flow.js";
 import {loadCrisporFile, loadOfftargetFile, parseCrispor} from "./io/crispor.js";
 import {sheetFor, tableRows} from "./io/export.js";
+import {thanks} from "./ui/thanks.js";
 import {exportProject} from "./io/project.js";
 import {restoreFromHash, stateToHash} from "./io/share.js";
 import {designBase} from "./tabs/base.js";
@@ -139,9 +140,14 @@ $("dlXlsx").onclick=()=>{
     const aoa=tableRows();
     const wb=XLSX.utils.book_new();
     const ws=XLSX.utils.aoa_to_sheet(aoa);
-    ws["!cols"]=aoa[0].map((h,i)=>({wch:i===12||i===13?26:Math.max(10,String(h).length+2)}));
+    /* Width by HEADER, not by index: adding the Verdict column shifted every
+       position and silently widened Coupure and Spacer instead of Spacer and
+       PAM. A hard-coded column index is a bug waiting on the next edit. */
+    const wide=/spacer|PAM/i;
+    ws["!cols"]=aoa[0].map(h=>({wch:wide.test(String(h))?26:Math.max(10,String(h).length+2)}));
     XLSX.utils.book_append_sheet(wb,ws,"guides");
     XLSX.writeFile(wb,`${S.cfg.gene}_guides_${S.cfg.species}.xlsx`);
+    const dlb=document.getElementById("dlXlsx"); thanks(dlb.closest(".row")||dlb);
     say("st5","");
   }catch(e){ say("st5",F().dlBlocked,true); }
 };
@@ -170,6 +176,7 @@ document.addEventListener("click",e=>{
     XLSX.utils.book_append_sheet(wb,ws,sh.sheet.slice(0,31));
     XLSX.writeFile(wb,sh.file);
     say(sh.status,"");
+    thanks(b.closest(".row")||b);
   }catch(err){ say(sh.status,F().dlBlocked,true); }
 });
 $("shareBtn").onclick=e=>{

@@ -5,7 +5,7 @@ import {$, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
-import {gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
+import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 
 const BE_WINDOW={cbe:[4,8],abe:[4,9]};
 
@@ -15,7 +15,7 @@ export function pamOk(p,kind){ const rx=PAM_RX[kind]; return !!p&&p.length===3&&
 
 export async function designBase(){
   const fr=S.lang==="fr";
-  const gene=$("bGene").value.trim(), species=$("bSpecies").value;
+  let gene=$("bGene").value.trim(), species=$("bSpecies").value;
   const strat=$("bStrat").value, editor=$("bEditor").value, pamKind=$("bPam").value;
   $("bOut").innerHTML="";
   if(!gene){ say("stB",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
@@ -32,6 +32,7 @@ export async function designBase(){
     let tx=await gencodeTx(gene,species,loc.chrom,a,b);
     if(!tx.length) tx=await refseqTx(gene,species,loc.chrom,a,b);
     if(!tx.length){ say("stB",F().noCoding,true); return; }
+    gene=canonSymbol(tx,gene);
     const m=buildExonModel(tx), ref=m.ref;
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:a,end:b});
     const dna=String(j.dna||"").toUpperCase();

@@ -2,6 +2,7 @@ import {$, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {sheetFor} from "./export.js";
+import {thanks} from "../ui/thanks.js";
 
 export function exportProject(){
   const fr=S.lang==="fr";
@@ -77,6 +78,9 @@ export function exportProject(){
     .concat(S.lit.preprints.map(x=>[fr?"préprint":"preprint",x.doi,x.title,"",x.year])));
 
   if(!wb.SheetNames.length){ say("st1",fr?"Rien à exporter : lancez d'abord une analyse.":"Nothing to export: run an analysis first.",true); return; }
-  try{ XLSX.writeFile(wb,`${gene}_crispr-design_${new Date().toISOString().slice(0,10)}.xlsx`); }
+  try{
+    XLSX.writeFile(wb,`${gene}_crispr-design_${new Date().toISOString().slice(0,10)}.xlsx`);
+    const b=document.getElementById("exportBtn"); if(b) thanks(b.parentNode?b:null);
+  }
   catch(e){ say("st1",F().dlBlocked,true); }
 }

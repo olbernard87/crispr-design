@@ -207,3 +207,12 @@ footer{border-top:1px solid var(--line);margin-top:40px;padding-top:16px;font-si
   .wrap{padding-block:18px 56px}
   .panel{padding:14px 15px}
 }
+
+/* Shown once, after a download has actually succeeded — see js/ui/thanks.js. */
+.note.thanks{position:relative;padding-right:40px;border-left-color:var(--accent)}
+.thanks-x{position:absolute;top:6px;right:8px;width:26px;height:26px;line-height:1;
+  border:0;background:transparent;color:var(--fg-faint);font-size:19px;cursor:pointer;
+  border-radius:var(--radius)}
+.thanks-x:hover{color:var(--fg);background:var(--surface-2)}
+.thanks-x:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.note.thanks .row{margin-top:10px}

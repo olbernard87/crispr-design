@@ -6,11 +6,11 @@ import {$, say} from "../core/dom.js";
 import {F, L} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
-import {gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
+import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 
 export async function designExcision(){
   const fr=S.lang==="fr";
-  const gene=$("eGene").value.trim(), species=$("eSpecies").value, deliv=$("eDeliv").value;
+  let gene=$("eGene").value.trim(), species=$("eSpecies").value, deliv=$("eDeliv").value;
   $("eOut").innerHTML="";
   if(!gene){ say("stE",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
   $("goExc").disabled=true;
@@ -23,6 +23,7 @@ export async function designExcision(){
     let src="GENCODE";
     if(!tx.length){ tx=await refseqTx(gene,species,loc.chrom,a,b); src="RefSeq Curated"; }
     if(!tx.length){ say("stE",F().noCoding,true); return; }
+    gene=canonSymbol(tx,gene);
     const m=buildExonModel(tx);
     const want=parseInt($("eExon").value,10);
     const target=isFinite(want)?m.rows.find(e=>e.n===want):bestExon(m.rows);

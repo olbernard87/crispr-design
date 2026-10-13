@@ -4,7 +4,7 @@ import {RC} from "../bio/seq.js";
 import {$, copy, say} from "../core/dom.js";
 import {F, L, T} from "../core/i18n.js";
 import {S} from "../core/state.js";
-import {gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
+import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 
 function splice(ref,dna,winA){
   const es=String(ref.exonStarts).split(",").filter(x=>x!=="").map(Number);
@@ -34,7 +34,7 @@ function genomicToMrna(T,g){
 
 export async function designQpcr(){
   const fr=S.lang==="fr";
-  const gene=$("qGene").value.trim(), species=$("qSpecies").value;
+  let gene=$("qGene").value.trim(), species=$("qSpecies").value;
   const raw=$("qSeq").value.toUpperCase().replace(/[^ACGT]/g,"");
   $("qOut").innerHTML="";
   if(!gene){ say("stQ",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
@@ -49,6 +49,7 @@ export async function designQpcr(){
     let tx=await gencodeTx(gene,species,loc.chrom,a,b);
     if(!tx.length) tx=await refseqTx(gene,species,loc.chrom,a,b);
     if(!tx.length){ say("stQ",F().noCoding,true); return; }
+    gene=canonSymbol(tx,gene);
     const m=buildExonModel(tx), ref=m.ref;
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:a,end:b});
     const dna=String(j.dna||"").toUpperCase();

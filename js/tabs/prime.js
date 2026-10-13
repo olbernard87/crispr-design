@@ -4,7 +4,7 @@ import {$, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
-import {gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
+import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 import {pamOk} from "./base.js";
 
 const SGRNA_SCAFFOLD="GTTTTAGAGCTAGAAATAGCAAGTTAAAATAAGGCTAGTCCGTTATCAACTTGAAAAAGTGGCACCGAGTCGGTGC";
@@ -93,7 +93,7 @@ function parseEdit(txt,cds){
 
 export async function designPrime(){
   const fr=S.lang==="fr";
-  const gene=$("xGene").value.trim(), species=$("xSpecies").value;
+  let gene=$("xGene").value.trim(), species=$("xSpecies").value;
   const sys=$("xSys").value, pamKind=$("xPam").value;
   $("xOut").innerHTML="";
   if(!gene){ say("stX",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
@@ -107,6 +107,7 @@ export async function designPrime(){
     let tx=await gencodeTx(gene,species,loc.chrom,a,b);
     if(!tx.length) tx=await refseqTx(gene,species,loc.chrom,a,b);
     if(!tx.length){ say("stX",F().noCoding,true); return; }
+    gene=canonSymbol(tx,gene);
     const m=buildExonModel(tx), ref=m.ref;
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:a,end:b});
     const dna=String(j.dna||"").toUpperCase();
