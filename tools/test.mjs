@@ -111,5 +111,30 @@ for(const k of Object.keys(NUCLEASES)){
 }
 ok("all seven nucleases scan and gate — "+det.join(" "),allNuc);
 
+G("Absolute floor: a relative 100 must not imply quality");
+/* Mirrors the condition in renderFinal. The regression it guards: relative
+   scoring plus GC-as-warning can make a poor exon look full of good options,
+   because the top guide always reads 100 and the short-pool notice no longer
+   fires. The floor must be built only on criteria independent of the ranking. */
+const floorOf=best=>{
+  const f=[];
+  if(best.gcSevere) f.push("gc");
+  if(best.oofFinal!=null&&best.oofFinal<40) f.push("oof");
+  return f;
+};
+eq("severe GC on the top guide trips the floor",floorOf({gcSevere:true,oofFinal:70}),["gc"]);
+eq("low out-of-frame trips the floor",floorOf({gcSevere:false,oofFinal:22}),["oof"]);
+eq("both trip together",floorOf({gcSevere:true,oofFinal:10}),["gc","oof"]);
+eq("a healthy top guide trips nothing",floorOf({gcSevere:false,oofFinal:75}),[]);
+eq("missing OOF does not trip it",floorOf({gcSevere:false,oofFinal:null}),[]);
+ok("OOF 40 is not low (boundary)",floorOf({gcSevere:false,oofFinal:40}).length===0);
+ok("OOF 39 is low (boundary)",floorOf({gcSevere:false,oofFinal:39}).length===1);
+/* The floor must NOT depend on RS2: Labuhn 2017 measured r = 0.04-0.20 between
+   predicted and actual activity, so no threshold on it is defensible. */
+ok("an RS2 of 1 alone never trips the floor",floorOf({gcSevere:false,oofFinal:80,rs2:1}).length===0);
+const srcR=readFileSync(new URL("../js/ui/render.js",import.meta.url),"utf8");
+const blk=srcR.slice(srcR.indexOf("const floor=[]"),srcR.indexOf("const head=fr?[\"Rang\""));
+ok("renderFinal's floor references no RS2 threshold",!/rs2\s*[<>]/.test(blk));
+
 console.log(`\n${p}/${n} passed`);
 process.exit(p===n?0:1);

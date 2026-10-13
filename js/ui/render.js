@@ -327,6 +327,30 @@ export function renderFinal(){
   const nNot=S.final.filter(g=>g.notScored).length;
   const nOk=S.final.filter(g=>g.finalRank).length;
   const short=nOk<S.cfg.n && S.exon;
+
+  /* ABSOLUTE floor, because the score is relative.
+     Normalising across survivors means the best of a poor set still reads 100,
+     and demoting the GC gate to a warning means a poor set now LOOKS full
+     rather than short - so the "only N usable guides" notice no longer fires.
+     Together those two changes can present an AT-rich exon as four comfortable
+     choices. This checks the top guide against criteria that do not depend on
+     the ranking at all.
+
+     Deliberately NOT built on an RS2 cut. Labuhn et al. 2017 (NAR) measured
+     430 sgRNAs against five predictors and found correlations of r = 0.04-0.20
+     with actual activity, and Haeussler et al. 2016 (Genome Biol), CRISPOR's
+     own paper, found the best predictor depends on how the guide is expressed.
+     There is no defensible threshold to put on RS2, so none is invented here. */
+  const best=S.final.filter(g=>g.finalRank===1)[0]||null;
+  const floor=[];
+  if(best){
+    if(best.gcSevere) floor.push(fr
+      ? `son GC de ${best.gc.toFixed(0)} % sort de la fourchette 25–85 %, où le spacer s'hybride mal quoi qu'en dise un score`
+      : `its GC of ${best.gc.toFixed(0)} % falls outside 25–85 %, where the spacer hybridises badly whatever a score says`);
+    if(best.oofFinal!=null&&best.oofFinal<40) floor.push(fr
+      ? `son score out-of-frame de ${best.oofFinal.toFixed(0)}/100 annonce que la majorité des délétions prédites resteraient dans le cadre de lecture`
+      : `its out-of-frame score of ${best.oofFinal.toFixed(0)}/100 predicts that most deletions would stay in frame`);
+  }
   const altEx=short
     ? S.exons.filter(e=>e.score>0&&e.n!==S.exon.n).sort((a,b)=>b.score-a.score||b.cl-a.cl).slice(0,3)
     : [];
@@ -375,6 +399,9 @@ export function renderFinal(){
      ?`<b>Ce classement ne sépare rien.</b> Tous les guides retenus tiennent dans moins de 4 points sur 100, soit en dessous de la résolution des prédicteurs d'efficacité. Prenez-les comme équivalents et départagez-les sur autre chose : position dans l'exon, variant commun ou répétition sous le protospacer, facilité de la PCR de validation.`
      :`<b>This ranking separates nothing.</b> Every kept guide falls within 4 points out of 100, below the resolution of the efficiency predictors. Treat them as equivalent and choose on something else: position in the exon, a common variant or repeat under the protospacer, ease of the validation PCR.`}</div>`:""}
    <div class="note">${fr?`Commandez les choix n° 1 à ${S.cfg.n}. Les prédicteurs on-target sont faibles : la réserve existe pour ça. Un score S élevé en face d'un guide écarté montre seulement ce que vous auriez choisi sans contrôle des off-targets.`:`Order choices 1 to ${S.cfg.n}. On-target predictors are weak: that is what the backups are for. A high S beside a rejected guide only shows what you would have picked without the off-target check.`}</div>
+   ${floor.length?`<div class="note warn">${fr
+     ?`<b>Le meilleur guide de cette liste est faible dans l'absolu.</b> Le score S classe les guides les uns par rapport aux autres : le premier affiche toujours 100, même quand tout l'exon est mauvais. Ici ${floor.join(", et ")}. Essayez un autre exon avant de commander celui-ci. À noter que ce constat ne s'appuie pas sur le score d'efficacité RS2 : les prédicteurs on-target ne corrèlent que faiblement avec l'activité mesurée (r = 0,04 à 0,20 sur 430 guides, Labuhn et al. 2017), donc aucun seuil n'est appliqué dessus.`
+     :`<b>The best guide in this list is weak in absolute terms.</b> The S score ranks guides against each other: the top one always reads 100, even when the whole exon is poor. Here ${floor.join(", and ")}. Try another exon before ordering this one. Note this verdict does not rest on the RS2 efficiency score: on-target predictors correlate only weakly with measured activity (r = 0.04 to 0.20 across 430 guides, Labuhn et al. 2017), so no threshold is applied to it.`}</div>`:""}
    ${short?`<div class="note warn">${fr
       ?`<b>Seulement ${nOk} guide${nOk>1?"s":""} exploitable${nOk>1?"s":""} sur les ${S.cfg.n} demandés</b> dans l'exon ${S.exon.n}. Les prédicteurs d'efficacité étant faibles, un guide unique est un pari. Exons alternatifs les mieux notés : ${altEx.map(e=>`<b>exon ${e.n}</b> (score ${e.score.toFixed(2)}, ${e.cl} pb codantes, ${e.nTx}/${e.nTot} transcrits)`).join(", ")}. Cliquez la ligne correspondante dans le tableau de l'étape 2 pour y basculer.`
       :`<b>Only ${nOk} usable guide${nOk>1?"s":""} out of the ${S.cfg.n} requested</b> in exon ${S.exon.n}. Efficiency predictors being weak, a single guide is a gamble. Best-scoring alternative exons: ${altEx.map(e=>`<b>exon ${e.n}</b> (score ${e.score.toFixed(2)}, ${e.cl} coding bp, ${e.nTx}/${e.nTot} transcripts)`).join(", ")}. Click that row in the step 2 table to switch.`}</div>`:""}
