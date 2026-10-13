@@ -2,7 +2,7 @@ import {RC} from "../bio/seq.js";
 import {$, say, setStep} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
-import {scoreSet, tiers} from "../bio/score.js";
+import {scoreSet} from "../bio/score.js";
 import {fetchLiterature, renderLiterature} from "../data/literature.js";
 import {renderFinal} from "../ui/render.js";
 import {SORT} from "../ui/sort.js";
@@ -210,9 +210,19 @@ export function parseCrispor(rawIn){
   const risky=g=>(g.exon3||0)>0?1:0;
   out.sort((a,b)=>(a.notScored?1:0)-(b.notScored?1:0)||(a.gateFail?1:0)-(b.gateFail?1:0)
                  ||risky(a)-risky(b)||b.S-a.S);
-  const tl=tiers(ref.map((_,i)=>sc.scores[i]),4);
-  ref.forEach((g,i)=>{ g.tier=tl[i]; });
-  S.tieMax=tl.length?Math.max(...tl):0;
+  /* Tiers are assigned ALONG the final order, not on raw score. Computing them
+     from the score alone put tier 1 on a demoted guide and tier 2 on rank 1,
+     so the two labels contradicted each other on screen. A tier advances when
+     the score drops by more than the noise band OR when the risk class changes,
+     which keeps tier monotonic with rank by construction. */
+  const ranked=out.filter(g=>!g.gateFail&&!g.notScored);
+  let tier=0, anchor=null, anchorRisk=null;
+  ranked.forEach(g=>{
+    const rk=risky(g);
+    if(anchor===null||anchor-g.S>4||rk!==anchorRisk){ tier++; anchor=g.S; anchorRisk=rk; }
+    g.tier=tier;
+  });
+  S.tieMax=tier;
   let k=0; out.forEach(g=>{ if(!g.gateFail&&!g.notScored) g.finalRank=++k; });
   SORT.final=null;
   S.final=out;renderFinal();setStep(5);

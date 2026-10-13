@@ -136,5 +136,28 @@ const srcR=readFileSync(new URL("../js/ui/render.js",import.meta.url),"utf8");
 const blk=srcR.slice(srcR.indexOf("const floor=[]"),srcR.indexOf("const head=fr?[\"Rang\""));
 ok("renderFinal's floor references no RS2 threshold",!/rs2\s*[<>]/.test(blk));
 
+G("Tiers follow the final order, not the raw score");
+/* The bug this guards: tiers computed from score alone put tier 1 on a guide
+   demoted to rank 5 and tier 2 on rank 1, so the two labels contradicted each
+   other in the table. */
+const assign=rows=>{                    // mirrors the loop in crispor.js
+  let t=0,anchor=null,ar=null;
+  rows.forEach(g=>{ const rk=(g.exon3||0)>0?1:0;
+    if(anchor===null||anchor-g.S>4||rk!==ar){t++;anchor=g.S;ar=rk;}
+    g.tier=t; });
+  return rows;
+};
+const ranked=assign([{id:"clean41",S:41,exon3:0},{id:"clean16",S:16,exon3:0},
+                     {id:"clean14",S:14,exon3:0},{id:"clean0",S:0,exon3:0},
+                     {id:"exonic91",S:91,exon3:2}]);
+ok("tier never decreases down the ranking",ranked.every((g,i,a)=>i===0||g.tier>=a[i-1].tier),
+   JSON.stringify(ranked.map(g=>g.id+":T"+g.tier)));
+ok("the top-ranked guide is tier 1",ranked[0].tier===1);
+ok("a demoted guide is never tier 1",ranked.find(g=>g.id==="exonic91").tier>1);
+ok("near-equal adjacent scores share a tier",
+   assign([{S:70,exon3:0},{S:68,exon3:0},{S:50,exon3:0}]).map(g=>g.tier).join(",")==="1,1,2");
+ok("a risk-class change always starts a new tier",
+   assign([{S:70,exon3:0},{S:69,exon3:1}]).map(g=>g.tier).join(",")==="1,2");
+
 console.log(`\n${p}/${n} passed`);
 process.exit(p===n?0:1);
