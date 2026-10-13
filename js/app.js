@@ -106,12 +106,34 @@ $("goExc").onclick=designExcision;
 $("goBase").onclick=designBase;
 $("goPrime").onclick=designPrime;
 $("goQpcr").onclick=designQpcr;
-$("qSeq").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();designQpcr();}});
 $("goPrimers").onclick=designPrimers;
-$("pSeq").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();designPrimers();}});
 $("goRev").onclick=revLookup;
-$("revSeq").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();revLookup();}});
 $("goGene").onclick=runGene;
+
+/* Enter runs the tab you are in.
+   Only three sequence fields had this, which is backwards: the gene field is
+   the one everybody types into, and typing a symbol then reaching for the
+   mouse is the commonest action in the app. Delegated per view so a field
+   added later is covered without being wired.
+   Textareas are excluded on purpose — Enter there is a newline, and the
+   CRISPOR paste box must keep it. isComposing guards IME input, where Enter
+   validates the composition rather than the form. */
+const RUN={viewDesign:"goGene",viewGuide:"goRev",viewPrimers:"goPrimers",
+           viewExc:"goExc",viewBase:"goBase",viewPrime:"goPrime",viewQpcr:"goQpcr"};
+document.addEventListener("keydown",e=>{
+  if(e.key!=="Enter"||e.isComposing||e.shiftKey||e.ctrlKey||e.metaKey||e.altKey) return;
+  const t=e.target;
+  if(!t||!t.tagName) return;
+  const tag=t.tagName.toLowerCase();
+  if(tag!=="input"&&tag!=="select") return;
+  if(tag==="input"&&/^(checkbox|radio|file|button|submit)$/.test(t.type||"")) return;
+  const view=t.closest&&t.closest("section[id]");
+  const id=view&&RUN[view.id];
+  const btn=id&&$(id);
+  if(!btn||btn.disabled) return;
+  e.preventDefault();
+  btn.click();
+});
 $("dlXlsx").onclick=()=>{
   try{
     const aoa=tableRows();
