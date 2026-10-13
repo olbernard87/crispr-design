@@ -5,9 +5,25 @@
 
    Run:  node tools/smoke.mjs        (from the project root)
 */
-import pw from "/opt/npm-tools/node_modules/playwright/index.js";
 import http from "http"; import fs from "fs"; import path from "path";
-const {chromium}=pw;
+
+/* Resolve Playwright the normal way first, so this runs unchanged on a CI
+   runner, and fall back to the absolute path this dev container keeps it at. */
+async function loadPlaywright(){
+  const tried=[];
+  for(const spec of ["playwright","/opt/npm-tools/node_modules/playwright/index.js"]){
+    try{ const m=await import(spec); return m.default||m; }
+    catch(e){ tried.push(spec+": "+e.code||e.message); }
+  }
+  throw new Error("playwright not found. Tried "+tried.join(" | "));
+}
+const pw=await loadPlaywright();
+
+/* One engine per run, chosen by ENGINE, so CI can fan out across chromium,
+   firefox and webkit from the same file. Nothing below is engine-specific. */
+const ENGINE=(process.env.ENGINE||"chromium").toLowerCase();
+const launcher=pw[ENGINE];
+if(!launcher) throw new Error(`unknown ENGINE "${ENGINE}" (chromium | firefox | webkit)`);
 const ROOT=process.cwd();
 const MIME={".html":"text/html",".js":"text/javascript",".css":"text/css"};
 const srv=http.createServer((req,res)=>{
@@ -18,7 +34,7 @@ const srv=http.createServer((req,res)=>{
   res.end(fs.readFileSync(p));
 });
 await new Promise(r=>srv.listen(8099,r));
-const b=await chromium.launch();
+const b=await launcher.launch();
 const pg=await b.newPage();
 const crashes=[];                       // uncaught exceptions only
 const noise=[];                         // deliberately blocked externals
@@ -97,7 +113,7 @@ add("no uncaught exception",crashes.length===0,crashes);
 
 await b.close(); srv.close();
 const bad=checks.filter(c=>!c.ok);
-checks.forEach(c=>console.log((c.ok?"PASS ":"FAIL ")+c.n+(c.ok?"":"  got "+JSON.stringify(c.got))));
-console.log(`\n${checks.length-bad.length}/${checks.length} passed` +
+checks.forEach(c=>console.log((c.ok?"PASS ":"FAIL ")+"["+ENGINE+"] "+c.n+(c.ok?"":"  got "+JSON.stringify(c.got))));
+console.log(`\n[${ENGINE}] ${checks.length-bad.length}/${checks.length} passed` +
             (noise.length?`  (${noise.length} blocked external requests ignored)`:""));
 process.exit(bad.length?1:0);

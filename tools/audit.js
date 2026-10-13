@@ -1,4 +1,7 @@
-const fs=require("fs"),path=require("path"),acorn=require("acorn"),walk=require("acorn-walk");
+import fs from "fs";
+import path from "path";
+import * as acorn from "acorn";
+import * as walk from "acorn-walk";
 /* Default to the shipped module tree; override with `node tools/audit.js <dir>`
    (the split pipeline used out/js, which is why this was once hard-coded). */
 const ROOT=process.argv[2]||"js", files=[];
@@ -64,6 +67,20 @@ for(const [f,i] of info){
   if(missing.length){problems++;console.log("MISSING IMPORT",f,"->",[...new Set(missing)].join(", "));}
 }
 console.log(problems?`${problems} modules with missing imports`:"no missing imports");
+/* Does every import path point at a file that exists? The check above finds a
+   name used without being imported; it never looked at whether the module the
+   import names is actually there, so a typo'd path passed silently as "no
+   missing imports". That breaks the app at load, which only the browser smoke
+   test would have caught - and only if it happened to be run. */
+let dangling=0;
+for(const [f,deps] of graph){
+  for(const d of deps){
+    if(!d.startsWith(".")&&!d.startsWith("/")&&!d.startsWith(ROOT)) continue;  // bare specifier: not ours
+    const hit=[d,d+".js",path.join(d,"index.js")].some(c=>fs.existsSync(c));
+    if(!hit){ dangling++; console.log("DANGLING IMPORT",f,"->",d); }
+  }
+}
+console.log(dangling?`${dangling} imports point at a file that does not exist`:"every import resolves");
 // cycles
 const st=new Map(),cyc=[];
 (function(){function dfs(n,stk){st.set(n,1);stk.push(n);
@@ -73,3 +90,10 @@ const st=new Map(),cyc=[];
 const u=[...new Set(cyc.map(c=>c.map(x=>x.replace("out/js/","")).join(" -> ")))];
 console.log(u.length?`CYCLES: ${u.length}`:"no cycles");
 u.forEach(c=>console.log("  "+c));
+
+/* Exit non-zero on any finding. Without this the script printed its failures
+   and still returned 0, so CI would report a green build over a broken module
+   graph - the one thing the audit exists to prevent. */
+const failed=problems+dangling+u.length;
+if(failed) console.log(`\naudit FAILED: ${problems} missing-import module(s), ${dangling} dangling import(s), ${u.length} cycle(s)`);
+process.exit(failed?1:0);

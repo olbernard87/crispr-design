@@ -1,0 +1,19 @@
+{
+  "dependencies": {
+    "acorn": "^8.19.0",
+    "acorn-walk": "^8.3.5"
+  },
+  "name": "crispr-design",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "devDependencies": {
+    "playwright": "1.56.1"
+  },
+  "scripts": {
+    "audit": "node tools/audit.js js",
+    "test": "node tools/test.mjs",
+    "smoke": "node tools/smoke.mjs",
+    "check": "node tools/audit.js js && node tools/test.mjs && node tools/smoke.mjs"
+  }
+}

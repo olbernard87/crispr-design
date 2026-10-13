@@ -2,6 +2,8 @@
 test_guides.xls
 test_offtargets.xls
 
-# dev-only dependency for tools/audit.js
+# Installed by npm ci; Playwright pulls a large tree and CI installs it fresh.
 node_modules/
-package-lock.json
+# Playwright's own browser downloads and run artefacts, if ever run locally.
+test-results/
+playwright-report/

@@ -1,0 +1,66 @@
+name: CI
+
+# Runs on every push and pull request. The point is the browser matrix: this
+# project is browser-only, and until now the single engine anyone ever tested
+# in was Chrome. Firefox and WebKit builds cannot be fetched from the dev
+# environment (the egress proxy refuses cdn.playwright.dev), but GitHub's
+# runners have full network, so this is the only place the other two engines
+# can be exercised at all.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A new push supersedes a run still in flight for the same ref.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Cheap and engine-independent: module graph plus the pure-logic assertions.
+  # Runs first so an obvious break fails in ~30 s instead of after three
+  # browser downloads.
+  static:
+    name: audit + unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Module graph (missing imports, dangling paths, cycles)
+        run: npm run audit
+      - name: Unit tests
+        run: npm test
+
+  # The same smoke file against each engine, selected by ENGINE. Nothing in
+  # tools/smoke.mjs is engine-specific; it blocks every external request, so it
+  # needs no network of its own and cannot be flaky because UCSC is slow.
+  browsers:
+    name: smoke (${{ matrix.engine }})
+    runs-on: ubuntu-latest
+    needs: static
+    strategy:
+      fail-fast: false        # report all three, not just the first to break
+      matrix:
+        engine: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Install ${{ matrix.engine }}
+        run: npx playwright install --with-deps ${{ matrix.engine }}
+      - name: Smoke test
+        run: npm run smoke
+        env:
+          ENGINE: ${{ matrix.engine }}
