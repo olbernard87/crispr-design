@@ -88,12 +88,15 @@ export function renderMap(){
       ${marks}</svg>`;
   }
 
+  /* <i>, not <span>: `.legend i` is an inline-flex row with gap:5px, which is
+     what separates a swatch from its label in the exon legend. Using <span>
+     here glued the colour bars to the text. */
   const legend=`<div class="legend">
-    <span><span class="bar" style="background:var(--accent)"></span>${fr?"retenu":"kept"}</span>
-    <span><span class="bar" style="background:var(--pass)"></span>${fr?"classé":"ranked"}</span>
-    <span><span class="bar" style="background:var(--fg-faint)"></span>${fr?"candidat":"candidate"}</span>
-    <span><span class="bar" style="background:var(--fail)"></span>${fr?"écarté":"rejected"}</span>
-    <span>${fr?"au-dessus = brin +, en dessous = brin −":"above = + strand, below = − strand"}</span></div>`;
+    <i><span class="bar" style="background:var(--accent)"></span>${fr?"retenu":"kept"}</i>
+    <i><span class="bar" style="background:var(--pass)"></span>${fr?"classé":"ranked"}</i>
+    <i><span class="bar" style="background:var(--fg-faint)"></span>${fr?"candidat":"candidate"}</i>
+    <i><span class="bar" style="background:var(--fail)"></span>${fr?"écarté":"rejected"}</i>
+    <i>${fr?"au-dessus = brin +, en dessous = brin −":"above = + strand, below = − strand"}</i></div>`;
 
   host.innerHTML=`<div class="well" style="padding:4px 6px 2px">${track1}</div>
     <div class="sorthint"><span data-tipkey="g.map" tabindex="0">${fr?"Modèle du gène — longueur des exons proportionnelle entre eux, introns à largeur fixe. Cliquez un exon pour le cibler."

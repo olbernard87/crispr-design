@@ -1,5 +1,7 @@
 const fs=require("fs"),path=require("path"),acorn=require("acorn"),walk=require("acorn-walk");
-const ROOT="out/js", files=[];
+/* Default to the shipped module tree; override with `node tools/audit.js <dir>`
+   (the split pipeline used out/js, which is why this was once hard-coded). */
+const ROOT=process.argv[2]||"js", files=[];
 (function w(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);
   e.isDirectory()?w(p):e.name.endsWith(".js")&&files.push(p);}})(ROOT);
 const BUILTIN=new Set(["window","document","console","Math","JSON","Object","Array","String","Number",
