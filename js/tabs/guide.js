@@ -3,6 +3,7 @@ import {GC, RC, baeOOF} from "../bio/seq.js";
 import {$, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
+import {xlRow} from "../io/export.js";
 import {gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 
 export async function revLookup(){
@@ -101,11 +102,23 @@ export async function revLookup(){
       ${nt.length?`<div><b>${fr?"À savoir":"Worth knowing"}</b><ul style="margin:3px 0 0;padding-left:19px">${li(nt)}</ul></div>`:""}
     </div>`;
     say("stRev","");
+    // Kept as plain facts, not markup: the Excel sheet needs the values, and
+    // the on-screen table above renders the same ones with chips around them.
+    S.rev={gene,species,spacer,chrom:loc.chrom,gStart,gEnd,cut,
+           strand:plus?"+":"-",
+           sense:m.ref.strand===(plus?"+":"-")?(fr?"sens du gène":"gene sense"):(fr?"antisens du gène":"gene antisense"),
+           pam,validPam,
+           exon:exon?exon.n:null, exonTx:exon?`${exon.nTx}/${exon.nTot}`:"",
+           cdsPct:(exon&&exon.cl>0)?Math.round(100*exon.pos):null,
+           nmd:!!(exon&&exon.nmdRisk),
+           gc,tttt:/TTTT/.test(spacer),first:spacer[0],oof,
+           verdict:vText,bl,iss,nt};
     $("revOut").innerHTML=`
       <div class="well" style="margin-top:14px"><table><tbody>
         ${rows.map(([k,v,tip])=>`<tr><td style="color:var(--fg-dim);width:34%"><span data-tipkey="${tip}" tabindex="0">${k}</span></td><td style="white-space:normal">${v}</td></tr>`).join("")}
       </tbody></table></div>
       ${verdict}
+      ${xlRow("guide",fr)}
       <div class="note">${fr
         ?`Recherche limitée au locus de <b>${gene}</b>. Elle ne dit rien de l'unicité de ce guide dans le génome : un spacer peut être parfait ici et couper ailleurs. Seul CRISPOR répond à ça.`
         :`Search limited to the <b>${gene}</b> locus. It says nothing about this guide's uniqueness in the genome: a spacer can be perfect here and cut elsewhere. Only CRISPOR answers that.`}</div>`;

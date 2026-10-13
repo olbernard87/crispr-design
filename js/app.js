@@ -11,7 +11,7 @@ import {S} from "./core/state.js";
 import {METHOD_FR, METHOD_IDS, applyLang, hideTip, showTip, tipEl} from "./core/tips.js";
 import {chooseExon, runGene} from "./flow.js";
 import {loadCrisporFile, loadOfftargetFile, parseCrispor} from "./io/crispor.js";
-import {tableRows} from "./io/export.js";
+import {sheetFor, tableRows} from "./io/export.js";
 import {exportProject} from "./io/project.js";
 import {restoreFromHash, stateToHash} from "./io/share.js";
 import {designBase} from "./tabs/base.js";
@@ -123,6 +123,32 @@ $("dlXlsx").onclick=()=>{
   }catch(e){ say("st5",F().dlBlocked,true); }
 };
 $("cpTsv").onclick=e=>copy(tableRows().map(r=>r.join("\t")).join("\n"),"st5",e.currentTarget);
+
+/* Every tab's Excel export, delegated: the buttons live inside markup each
+   tab re-renders, so they cannot be wired once by id the way Design's are. */
+document.addEventListener("click",e=>{
+  const b=e.target.closest&&e.target.closest("[data-xl]");
+  if(!b) return;
+  const fr=S.lang==="fr";
+  const sh=sheetFor(b.dataset.xl);
+  if(!sh){ return; }
+  if(b.dataset.xlmode==="copy"){
+    copy(sh.aoa.map(r=>r.join("\t")).join("\n"),sh.status,b);
+    return;
+  }
+  try{
+    if(typeof XLSX==="undefined") throw new Error("XLSX");
+    const wb=XLSX.utils.book_new();
+    const ws=XLSX.utils.aoa_to_sheet(sh.aoa);
+    // Width from the widest cell, so sequences are readable without dragging.
+    const w=[];
+    sh.aoa.forEach(r=>r.forEach((c,i)=>{ w[i]=Math.max(w[i]||10,Math.min(42,String(c==null?"":c).length+2)); }));
+    ws["!cols"]=w.map(wch=>({wch}));
+    XLSX.utils.book_append_sheet(wb,ws,sh.sheet.slice(0,31));
+    XLSX.writeFile(wb,sh.file);
+    say(sh.status,"");
+  }catch(err){ say(sh.status,F().dlBlocked,true); }
+});
 $("shareBtn").onclick=e=>{
   const url=stateToHash();
   try{ history.replaceState(null,"",url); }catch(_){}

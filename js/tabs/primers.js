@@ -3,6 +3,7 @@ import {RC} from "../bio/seq.js";
 import {$, say} from "../core/dom.js";
 import {F, L} from "../core/i18n.js";
 import {S} from "../core/state.js";
+import {xlRow} from "../io/export.js";
 import {jget, locateGene} from "../data/ucsc.js";
 
 export async function designPrimers(){
@@ -154,5 +155,6 @@ export function renderPrimers(){
       :`<b>Before ordering.</b> Check pair #1 specificity with <a href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a>: a single band is expected. Order standard desalted, 25 nmol scale. After PCR, check on a 1–1.5% gel, purify with ExoSAP-IT or a column, then Sanger with the FORWARD primer. Analyse both traces, edited and control, in ICE or TIDE with the sgRNA.`}</div>
     <div class="sorthint">${fr
       ?"Tm calculée par la formule de Primer3 PRIMER_TM_FORMULA=0 (Breslauer 1986, correction saline de Schildkraut ; Rychlik, Spencer & Rhoads, NAR 1990), à 50 mM de sel et 50 nM d'oligo."
-      :"Tm computed with Primer3's PRIMER_TM_FORMULA=0 (Breslauer 1986, Schildkraut salt correction; Rychlik, Spencer & Rhoads, NAR 1990), at 50 mM salt and 50 nM oligo."}</div>`;
+      :"Tm computed with Primer3's PRIMER_TM_FORMULA=0 (Breslauer 1986, Schildkraut salt correction; Rychlik, Spencer & Rhoads, NAR 1990), at 50 mM salt and 50 nM oligo."}</div>
+    ${xlRow("primers",fr)}`;
 }

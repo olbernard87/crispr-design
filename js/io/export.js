@@ -20,3 +20,180 @@ export function tableRows(){
   ]);
   return [hdr].concat(rows);
 }
+
+/* ------------------------------------------------------------------ *
+ *  Per-tab Excel export.
+ *
+ *  Every tab produces a table on screen; until now only Design and
+ *  RT-qPCR could hand it over as a file, and the header Export button
+ *  (exportProject) was the only other route — invisible from inside a
+ *  tab. Each builder below returns a plain array-of-arrays plus the
+ *  sheet and file names, so the download and the clipboard copy share
+ *  one code path and the columns can never drift apart.
+ *
+ *  Each sheet repeats its own context (gene, species, transcript…)
+ *  because a downloaded file is read months later, detached from the
+ *  session that produced it.
+ * ------------------------------------------------------------------ */
+
+const SPECIES={hg38:"Homo sapiens",mm39:"Mus musculus",rn7:"Rattus norvegicus"};
+const n1=v=>v==null?"":Math.round(v);
+const d1=v=>v==null?"":+(+v).toFixed(1);
+
+/** The two buttons every tab shows under its results. */
+export function xlRow(kind,fr){
+  return `<div class="row" style="margin-top:12px">
+    <button class="btn" type="button" data-xl="${kind}" data-xlmode="dl">${
+      fr?"Télécharger le fichier Excel":"Download the Excel file"}</button>
+    <button class="btn ghost" type="button" data-xl="${kind}" data-xlmode="copy">${
+      fr?"Copier le tableau":"Copy the table"}</button>
+  </div>`;
+}
+
+function sanger(fr){
+  const P=S.primers; if(!P||!P.picked||!P.picked.length) return null;
+  const ctx=[
+    [fr?"Gène":"Gene",P.gene],[fr?"Espèce":"Species",SPECIES[P.species]||P.species],
+    [fr?"Génome":"Genome",P.species],[fr?"Chromosome":"Chromosome",P.chrom],
+    [fr?"Coupure (1-based)":"Cut (1-based)",P.cut+1],
+    [fr?"Spacer encadré":"Bracketed spacer",P.spacer],
+    [fr?"Polymérase":"Polymerase",P.pol==="q5"?"Q5 / haute-fidélité":"Taq"],
+    [fr?"Lecture":"Read out","ICE / TIDE (Synthego / Desktop Genetics)"],
+    [fr?"Outil":"Tool","crispr-design.fr"],[]
+  ];
+  const hdr=fr
+   ?["Paire","Sens","Séquence 5'->3'","Longueur","Tm (°C)","GC %","Amplicon (pb)","Coupure depuis F (pb)","Hybridation (°C)"]
+   :["Pair","Direction","Sequence 5'->3'","Length","Tm (C)","GC %","Amplicon (bp)","Cut from F (bp)","Annealing (C)"];
+  const rows=P.picked.flatMap((p,i)=>{
+    const ta=Math.round(Math.min(p.F.tm,p.R.tm)+(P.pol==="q5"?3:1));
+    return [[i+1,"FORWARD",p.F.seq,p.F.seq.length,d1(p.F.tm),n1(p.F.gc),p.amp,p.toCut,ta],
+            [i+1,"REVERSE",p.R.seq,p.R.seq.length,d1(p.R.tm),n1(p.R.gc),p.amp,"",ta]];
+  });
+  return {aoa:ctx.concat([hdr],rows), sheet:fr?"Primers Sanger":"Sanger primers",
+          file:`${P.gene}_sanger_primers_${P.species}.xlsx`, status:"stP"};
+}
+
+function excision(fr){
+  const E=S.exc; if(!E||!E.picked||!E.picked.length) return null;
+  const ctx=[
+    [fr?"Gène":"Gene",E.gene],[fr?"Espèce":"Species",SPECIES[E.species]||E.species],
+    [fr?"Génome":"Genome",E.species],[fr?"Chromosome":"Chromosome",E.chrom],
+    [fr?"Exon ciblé":"Target exon",E.target?E.target.n:""],
+    [fr?"Transcrits du gène":"Gene transcripts",E.nTx],
+    [fr?"Délivrance":"Delivery",E.deliv==="u6"?"U6 (plasmide/lentivirus)":"RNP"],
+    [fr?"Annotation":"Annotation",E.src||""],
+    [fr?"Outil":"Tool","crispr-design.fr"],[]
+  ];
+  const hdr=fr
+   ?["Paire","Guide","Spacer À COMMANDER","PAM — NE PAS COMMANDER","Brin","GC %","Coupure (1-based)",
+     "Délétion (pb)","Amorce PCR 5'->3'","Tm (°C)","Produit sauvage (pb)","Produit délété (pb)"]
+   :["Pair","Guide","Spacer TO ORDER","PAM — DO NOT ORDER","Strand","GC %","Cut (1-based)",
+     "Deletion (bp)","PCR primer 5'->3'","Tm (C)","WT product (bp)","Deleted product (bp)"];
+  const rows=E.picked.flatMap((p,i)=>[
+    [i+1,fr?"amont":"upstream",(p.g1.needG?"g":"")+p.g1.spacer,p.g1.pam,p.g1.strand,n1(p.g1.gc),p.g1.cut+1,
+     p.del,p.pcr?p.pcr.F.seq:"",p.pcr?d1(p.pcr.F.tm):"",p.pcr?p.pcr.wt:"",p.pcr?p.pcr.mut:""],
+    [i+1,fr?"aval":"downstream",(p.g2.needG?"g":"")+p.g2.spacer,p.g2.pam,p.g2.strand,n1(p.g2.gc),p.g2.cut+1,
+     "",p.pcr?p.pcr.R.seq:"",p.pcr?d1(p.pcr.R.tm):"","",""]]);
+  return {aoa:ctx.concat([hdr],rows), sheet:fr?"Excision":"Excision",
+          file:`${E.gene}_excision_${E.species}.xlsx`, status:"stE"};
+}
+
+function baseEdit(fr){
+  const B=S.base; if(!B||!B.hits||!B.hits.length) return null;
+  const ctx=[
+    [fr?"Gène":"Gene",B.gene],[fr?"Espèce":"Species",SPECIES[B.species]||B.species],
+    [fr?"Génome":"Genome",B.species],[fr?"Chromosome":"Chromosome",B.chrom],
+    [fr?"Transcrit de référence":"Reference transcript",B.ref],
+    [fr?"Stratégie":"Strategy",B.strat],[fr?"Éditeur":"Editor",B.editor.toUpperCase()],
+    [fr?"PAM autorisé":"PAM allowed",B.pamKind],
+    [fr?"Candidats évalués":"Candidates assessed",B.nCand],
+    [fr?"Outil":"Tool","crispr-design.fr"],[]
+  ];
+  const hdr=fr
+   ?["#","Spacer À COMMANDER","PAM — NE PAS COMMANDER","Brin","Position éditée","Bystanders","Nb bystanders",
+     "Effet","Acide aminé","Exon","Risque NMD","GC %"]
+   :["#","Spacer TO ORDER","PAM — DO NOT ORDER","Strand","Edited position","Bystanders","Bystander count",
+     "Effect","Amino acid","Exon","NMD risk","GC %"];
+  const rows=B.hits.map((h,i)=>[
+    i+1,(h.needG?"g":"")+h.spacer,h.pam,h.strand,h.pos,
+    h.bystanders.length?h.bystanders.join(", "):(fr?"aucun":"none"),h.bystanders.length,
+    h.label,h.aa||"",h.exon,
+    (h.exonRow&&h.exonRow.nmdRisk)?(fr?"risque":"risk"):"ok",n1(h.gc)]);
+  return {aoa:ctx.concat([hdr],rows), sheet:fr?"Édition de base":"Base editing",
+          file:`${B.gene}_base_editing_${B.species}.xlsx`, status:"stB"};
+}
+
+function primeEdit(fr){
+  const P=S.prime; if(!P||!P.picked||!P.picked.length) return null;
+  const ed=P.ed||{};
+  const edTxt=ed.kind==="ins"?`c.${ed.cdsPos} ins${ed.ins}`
+            :ed.kind==="del"?`c.${ed.cdsPos}_${ed.cdsEnd} del`
+            :`c.${ed.cdsPos} ${ed.ref}>${ed.alt}`;
+  const ctx=[
+    [fr?"Gène":"Gene",P.gene],[fr?"Espèce":"Species",SPECIES[P.species]||P.species],
+    [fr?"Génome":"Genome",P.species],[fr?"Chromosome":"Chromosome",P.chrom],
+    [fr?"Transcrit de référence":"Reference transcript",P.ref],
+    [fr?"Choix du transcrit":"Transcript chosen by",P.refHow||""],
+    [fr?"Édition demandée":"Requested edit",edTxt],
+    [fr?"Exon":"Exon",P.exon==null?"":P.exon],
+    [fr?"Système":"System",P.sys.toUpperCase()],[fr?"PAM autorisé":"PAM allowed",P.pamKind],
+    [fr?"Outil":"Tool","crispr-design.fr"],[]
+  ];
+  const hdr=fr
+   ?["pegRNA","Élément","Séquence 5'->3'","Longueur (nt)","GC %","Tm (°C)","Brin","PAM","Nick -> édition (nt)","Type"]
+   :["pegRNA","Element","Sequence 5'->3'","Length (nt)","GC %","Tm (C)","Strand","PAM","Nick -> edit (nt)","Type"];
+  const rows=P.picked.flatMap((p,i)=>{
+    const out=[
+      [i+1,"SPACER",p.spacer,p.spacer.length,"","",p.strand,p.pam,p.d,i===0?(fr?"recommandé":"recommended"):""],
+      [i+1,"PBS",p.PBS,p.pbsL,n1(p.gcPbs),n1(p.tmPbs),"","","",""],
+      [i+1,"RTT",p.RTT,p.rttLen,"","","","","",""],
+      [i+1,fr?"EXTENSION 3' (RTT+PBS)":"3' EXTENSION (RTT+PBS)",p.ext,p.ext.length,"","","","","",""]
+    ];
+    (p.nick2||[]).forEach(nk=>out.push(
+      [i+1,fr?"NICK SECONDAIRE":"NICKING GUIDE",nk.spacer,nk.spacer.length,"","",nk.strand,nk.pam,nk.dist,
+       nk.pe3b?"PE3b":"PE3"]));
+    return out;
+  });
+  return {aoa:ctx.concat([hdr],rows), sheet:fr?"Prime editing":"Prime editing",
+          file:`${P.gene}_prime_editing_${P.species}.xlsx`, status:"stX"};
+}
+
+function guideCheck(fr){
+  const R=S.rev; if(!R) return null;
+  const aoa=[
+    [fr?"Champ":"Field",fr?"Valeur":"Value"],
+    [fr?"Gène":"Gene",R.gene],[fr?"Espèce":"Species",SPECIES[R.species]||R.species],
+    [fr?"Génome":"Genome",R.species],
+    [fr?"Spacer vérifié":"Spacer checked",R.spacer],
+    [fr?"Brin":"Strand",R.strand],
+    [fr?"Orientation vs gène":"Orientation vs gene",R.sense],
+    [fr?"Position":"Position",`${R.chrom}:${R.gStart+1}-${R.gEnd+1}`],
+    ["PAM",R.pam+(R.validPam?" (NGG ok)":fr?" (pas de NGG)":" (no NGG)")],
+    [fr?"Site de coupure":"Cut site",`${R.chrom}:${R.cut+1}`],
+    [fr?"Exon touché":"Exon hit",R.exon==null?(fr?"hors exon":"outside an exon"):R.exon],
+    [fr?"Transcrits portant l'exon":"Transcripts carrying the exon",R.exonTx||""],
+    [fr?"Position dans la CDS":"Position in CDS",R.cdsPct==null?"":R.cdsPct+" %"],
+    [fr?"Risque NMD":"NMD risk",R.nmd?(fr?"oui":"yes"):"ok"],
+    ["GC %",n1(R.gc)],
+    ["TTTT",R.tttt?(fr?"présent":"present"):(fr?"absent":"absent")],
+    [fr?"Première base":"First base",R.first],
+    [fr?"Score out-of-frame":"Out-of-frame score",R.oof==null?"":n1(R.oof)],
+    [fr?"Conclusion":"Conclusion",R.verdict],
+    [fr?"Outil":"Tool","crispr-design.fr"],
+    []
+  ];
+  const push=(label,arr)=>{ if(arr&&arr.length){ aoa.push([label,""]); arr.forEach(x=>aoa.push(["",x])); } };
+  push(fr?"Bloquant":"Blocking",R.bl);
+  push(fr?"Réserves":"Reservations",R.iss);
+  push(fr?"À noter":"Notes",R.nt);
+  return {aoa, sheet:fr?"Vérification":"Guide check",
+          file:`${R.gene}_guide_check_${R.species}.xlsx`, status:"stRev"};
+}
+
+const BUILDERS={primers:sanger, excision, base:baseEdit, prime:primeEdit, guide:guideCheck};
+
+/** @returns {{aoa:Array,sheet:string,file:string,status:string}|null} */
+export function sheetFor(kind){
+  const b=BUILDERS[kind];
+  return b?b(S.lang==="fr"):null;
+}

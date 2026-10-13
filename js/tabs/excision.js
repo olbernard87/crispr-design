@@ -5,6 +5,7 @@ import {RC} from "../bio/seq.js";
 import {$, say} from "../core/dom.js";
 import {F, L} from "../core/i18n.js";
 import {S} from "../core/state.js";
+import {xlRow} from "../io/export.js";
 import {gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 
 export async function designExcision(){
@@ -174,5 +175,6 @@ export function renderExcision(){
       :`<b>Why this strategy.</b> A single guide yields an indel spectrum, part of it in frame — that is what the out-of-frame score is about. Excision removes that uncertainty: an allele is either wild-type or deleted, and the screening PCR shows it directly on a gel. The cost is that two nucleofections must succeed at once, so overall efficiency is lower, and the junction still has to be confirmed by sequencing. Cuts are placed at least 30 bp from the exon edges and leave at least 80 bp of each intron, so the residual hybrid intron can still be spliced.`}</div>
     <div class="sorthint">${fr
       ?"Spécificité non évaluée : passez chaque spacer par CRISPOR comme pour un guide unique."
-      :"Specificity not assessed: run each spacer through CRISPOR as you would a single guide."}</div>`;
+      :"Specificity not assessed: run each spacer through CRISPOR as you would a single guide."}</div>
+    ${xlRow("excision",fr)}`;
 }

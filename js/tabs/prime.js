@@ -4,6 +4,7 @@ import {GC, RC} from "../bio/seq.js";
 import {$, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
+import {xlRow} from "../io/export.js";
 import {gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 import {pamOk} from "./base.js";
 
@@ -375,5 +376,6 @@ export function renderPrime(){
       :`<b>Specificity not assessed.</b> A pegRNA spacer is still an ordinary Cas9 target site: it can have off-targets, and so can the nicking guide's spacer. The site cannot look for them — genome-wide alignment (BLAT) is not reachable from a browser — so it has not. Run every spacer shown here through <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> before ordering, exactly as for the Design tab. The PBS and RTT anneal only at the target site and are not affected.`}</div>
     <div class="sorthint">${fr
       ?"Validation : séquençage d'amplicon, jamais TIDE ni ICE, qui ne lisent que les indels et seraient aveugles à une substitution. Vérifiez aussi le taux d'indels au site, qui est l'effet secondaire propre à PE3."
-      :"Validation: amplicon sequencing, never TIDE or ICE, which read only indels and would be blind to a substitution. Also check the indel rate at the site, the side effect specific to PE3."}</div>`;
+      :"Validation: amplicon sequencing, never TIDE or ICE, which read only indels and would be blind to a substitution. Also check the indel rate at the site, the side effect specific to PE3."}</div>
+    ${xlRow("prime",fr)}`;
 }

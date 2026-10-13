@@ -4,6 +4,7 @@ import {GC, RC} from "../bio/seq.js";
 import {$, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
+import {xlRow} from "../io/export.js";
 import {gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 
 const BE_WINDOW={cbe:[4,8],abe:[4,9]};
@@ -181,5 +182,6 @@ export function renderBase(){
       :"Destroying a splice site does not guarantee a knockout: the cell may use a nearby cryptic site, skip the exon in frame, or retain the intron. Check the transcript by RT-PCR, not only the DNA."}</div>`:""}
     <div class="sorthint">${fr
       ?"Spécificité non évaluée : les éditeurs de base ont leurs propres off-targets, y compris indépendants du guide pour certains CBE. Passez chaque spacer par CRISPOR, et validez par séquençage de l'amplicon plutôt que par TIDE, qui ne lit que les indels."
-      :"Specificity not assessed: base editors have their own off-targets, some guide-independent for certain CBEs. Run each spacer through CRISPOR, and validate by amplicon sequencing rather than TIDE, which only reads indels."}</div>`;
+      :"Specificity not assessed: base editors have their own off-targets, some guide-independent for certain CBEs. Run each spacer through CRISPOR, and validate by amplicon sequencing rather than TIDE, which only reads indels."}</div>
+    ${xlRow("base",fr)}`;
 }

@@ -1,6 +1,7 @@
 import {$, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
+import {sheetFor} from "./export.js";
 
 export function exportProject(){
   const fr=S.lang==="fr";
@@ -63,6 +64,12 @@ export function exportProject(){
     .concat(S.exc.picked.flatMap((p,i)=>[
       [i+1,fr?"amont":"upstream",(p.g1.needG?"g":"")+p.g1.spacer,p.g1.pam,p.g1.strand,Math.round(p.g1.gc),p.g1.cut+1,p.del,p.pcr?p.pcr.wt:"",p.pcr?p.pcr.mut:""],
       [i+1,fr?"aval":"downstream",(p.g2.needG?"g":"")+p.g2.spacer,p.g2.pam,p.g2.strand,Math.round(p.g2.gc),p.g2.cut+1,"","",""]])));
+
+  /* Base editing, prime editing and the guide check were missing from the
+     whole-project workbook: their tabs produced results that the Export
+     button silently dropped. Same builders as the per-tab download, so the
+     columns cannot drift apart. */
+  ["base","prime","guide"].forEach(k=>{ const sh=sheetFor(k); if(sh) add(sh.sheet,sh.aoa); });
 
   if(S.lit&&(S.lit.papers.length||S.lit.preprints.length)) add(fr?"Littérature":"Literature",
     [[fr?"Type":"Type",fr?"Identifiant":"Identifier",fr?"Titre":"Title",fr?"Source":"Source",fr?"Année":"Year"]]
