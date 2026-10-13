@@ -1,0 +1,11 @@
+# Line endings are pinned to LF everywhere. Without this, Git for Windows
+# (core.autocrlf=true by default) rewrites the whole working tree to CRLF on
+# checkout, which makes byte-for-byte verification against the repo impossible.
+* text=auto eol=lf
+
+# Binary: never touch these.
+*.xls binary
+*.xlsx binary
+*.png binary
+*.jpg binary
+*.ico binary
