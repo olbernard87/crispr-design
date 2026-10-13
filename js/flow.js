@@ -11,7 +11,9 @@ import {SORT} from "./ui/sort.js";
 
 export async function runGene(){
   const gene=$("gene").value.trim();
-  if(!gene) return;
+  // Returning silently left the button looking broken once the field stopped
+  // shipping a default value. Every other tab says this; so does this one now.
+  if(!gene){ say("st1",S.lang==="fr"?"Renseignez un gène.":"Enter a gene.",true); return; }
   S.cfg={gene,species:$("species").value,deliv:$("deliv").value,nuc:$("nuc").value,cells:$("cells").value,annot:$("annot").value,n:+$("nGuides").value};
   S.exon=null;S.guides=[];S.final=[];renderFinal();
   $("goGene").disabled=true;

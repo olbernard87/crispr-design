@@ -64,7 +64,7 @@
       <p id="t1p">Ces réponses changent les règles appliquées, pas seulement l'affichage. Le mode de délivrance décide notamment si le guide doit commencer par un G.</p>
       <div class="grid">
         <label class="f"><span id="l-gene" data-tipkey="c.gene" tabindex="0">Gène</span>
-          <input id="gene" value="GSDMD" autocomplete="off" spellcheck="false"></label>
+          <input id="gene" placeholder="GSDMD" autocomplete="off" spellcheck="false"></label>
         <label class="f"><span id="l-species" data-tipkey="c.species" tabindex="0">Espèce</span>
           <select id="species">
             <option value="hg38">Homo sapiens — hg38</option>
@@ -165,7 +165,7 @@
     <p id="trp" style="color:var(--fg-dim);font-size:13.5px;margin:3px 0 15px">Collez un spacer de 20 nt, avec ou sans son PAM. Le site le localise dans le gène indiqué et vous dit ce qu'il cible réellement.</p>
     <div class="grid">
       <label class="f"><span id="l-rgene" data-tipkey="c.gene" tabindex="0">Gène</span>
-        <input id="revGene" value="IFT88" autocomplete="off" spellcheck="false"></label>
+        <input id="revGene" placeholder="IFT88" autocomplete="off" spellcheck="false"></label>
       <label class="f"><span id="l-rsp" data-tipkey="c.species" tabindex="0">Espèce</span>
         <select id="revSpecies">
           <option value="hg38">Homo sapiens — hg38</option>
@@ -188,7 +188,7 @@
     <p id="tpp" style="color:var(--fg-dim);font-size:13.5px;margin:3px 0 15px">Après édition, pour mesurer le pourcentage d'indels par ICE ou TIDE. L'amplicon encadre le site de coupure de façon asymétrique : la lecture Sanger atteint la coupure tôt et garde une longue trace propre ensuite.</p>
     <div class="grid">
       <label class="f"><span id="l-pgene" data-tipkey="c.gene" tabindex="0">Gène</span>
-        <input id="pGene" value="IFT88" autocomplete="off" spellcheck="false"></label>
+        <input id="pGene" placeholder="IFT88" autocomplete="off" spellcheck="false"></label>
       <label class="f"><span id="l-psp" data-tipkey="c.species" tabindex="0">Espèce</span>
         <select id="pSpecies">
           <option value="hg38">Homo sapiens — hg38</option>
@@ -216,7 +216,7 @@
     <p id="tep" style="color:var(--fg-dim);font-size:13.5px;margin:3px 0 15px">L'issue de secours quand aucun guide unique ne convient. Deux coupures dans les introns encadrants suppriment l'exon entier : le résultat est déterministe au lieu d'être un spectre d'indels, et se crible par une simple PCR.</p>
     <div class="grid">
       <label class="f"><span id="l-egene" data-tipkey="c.gene" tabindex="0">Gène</span>
-        <input id="eGene" value="IFT88" autocomplete="off" spellcheck="false"></label>
+        <input id="eGene" placeholder="IFT88" autocomplete="off" spellcheck="false"></label>
       <label class="f"><span id="l-esp" data-tipkey="c.species" tabindex="0">Espèce</span>
         <select id="eSpecies">
           <option value="hg38">Homo sapiens — hg38</option>
@@ -244,7 +244,7 @@
     <p id="tbp" style="color:var(--fg-dim);font-size:13.5px;margin:3px 0 15px">Un éditeur de base convertit une seule paire sans couper l'ADN. Deux façons d'éteindre un gène : installer un codon stop prématuré (iSTOP, par CBE), ou détruire un site d'épissage. Pas d'indels, pas de translocations, résultat déterministe.</p>
     <div class="grid">
       <label class="f"><span id="l-bgene" data-tipkey="c.gene" tabindex="0">Gène</span>
-        <input id="bGene" value="GSDMD" autocomplete="off" spellcheck="false"></label>
+        <input id="bGene" placeholder="GSDMD" autocomplete="off" spellcheck="false"></label>
       <label class="f"><span id="l-bsp" data-tipkey="c.species" tabindex="0">Espèce</span>
         <select id="bSpecies">
           <option value="hg38">Homo sapiens — hg38</option>
@@ -281,7 +281,7 @@
     <p id="tpp2" style="color:var(--fg-dim);font-size:13.5px;margin:3px 0 15px">Une Cas9 nickase fusionnée à une transcriptase inverse recopie dans le génome la séquence portée par le pegRNA. Contrairement à l'éditeur de base, l'édition est <b>écrite</b> : les douze substitutions sont possibles, ainsi que de petites insertions et délétions.</p>
     <div class="grid">
       <label class="f"><span id="l-xgene" data-tipkey="c.gene" tabindex="0">Gène</span>
-        <input id="xGene" value="GSDMD" autocomplete="off" spellcheck="false"></label>
+        <input id="xGene" placeholder="GSDMD" autocomplete="off" spellcheck="false"></label>
       <label class="f"><span id="l-xsp" data-tipkey="c.species" tabindex="0">Espèce</span>
         <select id="xSpecies">
           <option value="hg38">Homo sapiens — hg38</option>
@@ -315,7 +315,7 @@
     <p id="tqp" style="color:var(--fg-dim);font-size:13.5px;margin:3px 0 15px">Conçues sur l'ARNm épissé, en aval du codon stop prématuré créé par le sgRNA, et à cheval sur une jonction exon-exon pour qu'un reliquat d'ADN génomique ne soit pas amplifié.</p>
     <div class="grid">
       <label class="f"><span id="l-qgene" data-tipkey="c.gene" tabindex="0">Gène</span>
-        <input id="qGene" value="IFT88" autocomplete="off" spellcheck="false"></label>
+        <input id="qGene" placeholder="IFT88" autocomplete="off" spellcheck="false"></label>
       <label class="f"><span id="l-qsp" data-tipkey="c.species" tabindex="0">Espèce</span>
         <select id="qSpecies">
           <option value="hg38">Homo sapiens — hg38</option>
