@@ -29,12 +29,19 @@ export function copy(txt,statusId,btn){
   try{
     navigator.clipboard.writeText(txt).then(win,fallback);
   }catch(e){ fallback(); }
+  /* execCommand signals failure by RETURNING false, not by throwing, so the
+     old `try{ execCommand(); win(); }` announced a successful copy whenever it
+     quietly did nothing. That path is reached precisely when the async
+     clipboard write was rejected, and by then the user gesture has expired -
+     which is when execCommand refuses in Firefox. The result was a UI that
+     said "copied" over an empty clipboard. Trust the return value. */
   function fallback(){
     const ta=document.createElement("textarea");
     ta.value=txt; ta.style.position="fixed"; ta.style.opacity="0";
     document.body.appendChild(ta); ta.select();
-    try{ document.execCommand("copy"); win(); }
-    catch(_){ say(statusId,F().copyFail,true); }
+    let done=false;
+    try{ done=document.execCommand("copy")===true; }catch(_){ done=false; }
     ta.remove();
+    if(done) win(); else say(statusId,F().copyFail,true);
   }
 }
