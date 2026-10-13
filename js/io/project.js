@@ -39,7 +39,7 @@ export function exportProject(){
       g.notScored?(fr?"non évalué":"not assessed"):(g.gateFail?(fr?"écarté ":"rejected ")+g.gateFail:(g.finalRank<=S.cfg.n?(fr?"choix ":"choice ")+g.finalRank:(fr?"réserve":"backup")))])));
   else if(S.guides&&S.guides.length) add(fr?"Guides candidats":"Candidate guides",
     [[fr?"Rang":"Rank",fr?"Brin":"Strand",fr?"Spacer 20 nt":"Spacer 20 nt","PAM","GC %","OOF",fr?"Coupure":"Cut",fr?"Critères":"Gates"]]
-    .concat(S.guides.map(g=>[g.rank,g.strand,(g.needG?"g":"")+g.spacer,g.pam,Math.round(g.gc),g.oof==null?"":Math.round(g.oof),g.cut+1,g.fails.join(",")||"ok"])));
+    .concat(S.guides.map(g=>[g.rank,g.strand,(g.needG?"g":"")+g.spacer,g.pam,Math.round(g.gc),g.oof==null?"":Math.round(g.oof),g.cut+1,(g.fails.concat(g.warns||[]).join(",")||"ok")])));
 
   if(S.primers&&S.primers.picked) add(fr?"Primers Sanger":"Sanger primers",
     [[fr?"Paire":"Pair",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Amplicon":"Amplicon",fr?"Coupure depuis F":"Cut from F",fr?"Hybridation":"Annealing"]]

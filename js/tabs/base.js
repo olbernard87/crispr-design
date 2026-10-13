@@ -108,7 +108,7 @@ export async function designBase(){
         }
         const g={spacer,pam,strand:c.strand,cut:c.g,gc:GC(spacer),fails:[]};
         gates(g,{deliv:"u6"});
-        hits.push({...c,spacer,pam,pos,bystanders:bys,gc:g.gc,fails:g.fails,needG:!!g.needG,
+        hits.push({...c,spacer,pam,pos,bystanders:bys,gc:g.gc,fails:g.fails,warns:g.warns||[],needG:!!g.needG,
           exonRow:m.rows.find(e=>e.n===c.exon)});
       }
     });

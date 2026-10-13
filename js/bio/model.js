@@ -13,12 +13,29 @@ function codingLen(ex,cdsStart,cdsEnd){
   return Math.max(0,b-a);
 }
 
+/* Preference for where in the CDS to cut.
+ *
+ * The shape is evidence-based, the numbers are not. Smits et al. 2019 (Nat
+ * Methods) found residual protein in about a third of verified frameshift
+ * knockouts, by two mechanisms: translation reinitiation at a downstream ATG,
+ * which punishes cutting too close to the 5' end, and skipping of the edited
+ * exon. Lkhagvadorj et al. 2026 showed exon-1 frameshifts in Fgf10 failing to
+ * give a null for exactly the reinitiation reason. The C-terminal penalty is
+ * the mirror case: a truncation late in the CDS keeps most of its domains.
+ *
+ * The old version was a five-step staircase, so an exon at 0.149 scored 0.6
+ * and one at 0.151 scored 1.0 with nothing biological in between - rounding
+ * decided the order. Same intent, now continuous: flat optimum across the
+ * middle, smooth cosine shoulders into the penalised ends. No publication
+ * gives these breakpoints, and the interface says so.
+ */
 function posTerm(p){
-  if(p>=0.15&&p<=0.55) return 1;
-  if(p>=0.10&&p<0.15) return 0.6;
-  if(p>0.55&&p<=0.68) return 0.6;
-  if(p>=0.05&&p<0.10) return 0.25;
-  return 0;
+  const LO0=0.04, LO1=0.17, HI1=0.55, HI0=0.72;       // shoulder feet and tops
+  if(p<=LO0||p>=HI0) return 0;
+  if(p>=LO1&&p<=HI1) return 1;
+  const ramp=x=>0.5*(1-Math.cos(Math.PI*x));          // smoothstep-ish, C1 at both ends
+  return p<LO1 ? ramp((p-LO0)/(LO1-LO0))
+               : ramp((HI0-p)/(HI0-HI1));
 }
 
 export function buildExonModel(tx){

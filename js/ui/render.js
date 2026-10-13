@@ -131,9 +131,14 @@ export function renderGuides(){
   const head=fr?["#","Brin","Spacer 20 nt (à commander)","PAM","GC %","OOF","Coupure","Critères","Séquence du donneur"]
                :["#","Strand","Spacer 20 nt (to order)","PAM","GC %","OOF","Cut","Gates","Donor sequence"];
   const body=sortRows("guide",S.guides).map(g=>{
-    const chips=g.fails.length
+    // Failures delete a guide, warnings only mark it: both have to be visible,
+    // or a demoted criterion silently becomes no criterion at all.
+    const wc=(g.warns||[]).map(f=>`<span class="chip c-warn">${f}</span>`).join(" ");
+    const chips=(g.fails.length
       ? g.fails.map(f=>`<span class="chip c-fail">${f}</span>`).join(" ")
-      : (g.needG?`<span class="chip c-warn">+G 5′</span>`:`<span class="chip c-pass">ok</span>`);
+      : (wc?"":(g.needG?"":`<span class="chip c-pass">ok</span>`)))
+      +(wc?(g.fails.length?" ":"")+wc:"")
+      +(g.needG?` <span class="chip c-warn">+G 5′</span>`:"");
     return `<tr class="${g.fails.length?"dead":""}">
       <td class="num-c">${g.rank}</td><td class="seq">${g.strand}</td>
       <td class="seq">${g.needG?'<span style="color:var(--warn)">g</span>':''}${g.spacer}</td>
@@ -277,14 +282,13 @@ function verdictWhy(g,fr){
       : `Rejected by gate G1: ${joined}. Either reason alone is enough, whatever the S score (${g.S.toFixed(1)} here): S measures predicted on-target efficiency, not what the guide cuts elsewhere in the genome.`);
   }
 
-  /* Kept. Only RS2, CFD and OOF differ between rows: the exon term is the same
-     for every guide in this exon, and the constitutivity term is a constant 5.
-     Saying otherwise would dress up 15 points that never rank anything. */
-  const nz=v=>v==null?0:Math.max(0,Math.min(1,v/100));
-  const t=[{l:"RS2",max:40,v:40*nz(g.rs2)},
-           {l:"CFD",max:25,v:25*nz(g.cfd)},
-           {l:"OOF",max:20,v:20*nz(g.oofFinal)}];
-  const worst=t.reduce((a,b)=>(b.v/b.max<a.v/a.max?b:a));
+  /* Kept. S is now RELATIVE: each of RS2, CFD and OOF is normalised across the
+     surviving guides rather than against 0-100, so 100 means "best of these"
+     and not "good". Explaining that here matters more than a decomposition,
+     because a reader who takes the number as absolute will over-trust it. */
+  const t=[{l:"RS2",v:g.rs2},{l:"CFD",v:g.cfd},{l:"OOF",v:g.oofFinal}]
+          .filter(x=>x.v!=null);
+  const worst=t.length?t.reduce((a,b)=>(b.v<a.v?b:a)):{l:"—"};
   /* Only claim what was actually checked. With no per-mismatch breakdown, "no
      off-target at 0, 1 or 2 mismatches" is not a result — it is an untested
      half of G1, and asserting it would be the worst kind of false reassurance. */
@@ -303,8 +307,8 @@ function verdictWhy(g,fr){
     : (fr?`Classé au-delà des ${n} guides demandés, d'où « réserve » — un rang, pas un rejet.`
          :`Ranked beyond the ${n} guides requested, hence “backup” — a rank, not a rejection.`);
   const decomp=fr
-    ? `Son rang vient de S = ${g.S.toFixed(1)}, dont seuls trois termes séparent les guides de cet exon : RS2 ${t[0].v.toFixed(1)}/40, CFD ${t[1].v.toFixed(1)}/25, OOF ${t[2].v.toFixed(1)}/20. Les 10 points d'exon et les 5 de constitutivité sont identiques sur toutes les lignes et ne classent rien. Ici c'est ${worst.l} qui le tire le plus vers le bas.`
-    : `Its rank comes from S = ${g.S.toFixed(1)}, of which only three terms differ between guides in this exon: RS2 ${t[0].v.toFixed(1)}/40, CFD ${t[1].v.toFixed(1)}/25, OOF ${t[2].v.toFixed(1)}/20. The 10 exon points and the 5 constitutivity points are identical on every row and rank nothing. Here ${worst.l} is what pulls it down most.`;
+    ? `S = ${g.S.toFixed(0)} sur 100, et c'est un score RELATIF : RS2, CFD et out-of-frame sont ramenés à l'écart observé entre les guides survivants de cette liste. 100 veut dire « le meilleur d'ici », pas « bon dans l'absolu », et le score n'est pas comparable d'un gène à l'autre. Les termes d'exon et de constitutivité ont été retirés : identiques sur toutes les lignes, ils ne classaient rien. ${worst.l==="—"?"":`Ici c'est ${worst.l} qui le tire le plus vers le bas.`}`
+    : `S = ${g.S.toFixed(0)} out of 100, and it is a RELATIVE score: RS2, CFD and out-of-frame are rescaled to the spread actually observed among the surviving guides in this list. 100 means "best of these", not "good in absolute terms", and the score is not comparable between genes. The exon and constitutivity terms have been removed: identical on every row, they ranked nothing. ${worst.l==="—"?"":`Here ${worst.l} is what pulls it down most.`}`;
   return `${pass} ${rank} ${decomp}`;
 }
 
@@ -339,7 +343,7 @@ export function renderFinal(){
         +(g.exon3?` <span class="chip c-warn">${g.exon3} ${fr?"exon. 3MM":"exonic 3MM"}</span>`:"");
     const ctxc=ctxChips(g,fr);
     return `<tr class="${out?"dead":(top?"sel":"")}">
-      <td class="num-c">${g.finalRank||"—"}</td>
+      <td class="num-c">${g.finalRank||"—"}${g.tier&&S.tieMax>1?`<span class="chip c-mut" style="margin-left:5px" data-tip="${att(fr?`Niveau ${g.tier}. Les guides d'un même niveau sont séparés par moins de 4 points sur 100, ce qui est en dessous de la résolution des prédicteurs : leur ordre relatif n'est pas une information. Choisissez à l'intérieur d'un niveau sur un autre critère — position dans l'exon, variants, répétitions, facilité de validation.`:`Tier ${g.tier}. Guides in the same tier are separated by less than 4 points out of 100, below the resolution of the predictors: their relative order is not information. Choose within a tier on another criterion — position in the exon, variants, repeats, ease of validation.`)}" tabindex="0">T${g.tier}</span>`:""}</td>
       <td class="num-c"><b>${g.notScored?"—":g.S.toFixed(1)}</b></td>
       <td class="seq">${g.needG?'<span style="color:var(--warn)">g</span>':''}${g.spacer}</td>
       <td class="seq pam">${g.pam}</td><td class="seq">${g.strand}</td>
@@ -354,6 +358,9 @@ export function renderFinal(){
   }).join("");
   const hk=["f.rank","f.S","g.spacer","g.pam","g.strand","f.rs2","f.cfd","f.mit","g.oof","f.mm","f.verdict","f.handoff"];
   $("finalWell").innerHTML=`<div class="well"><table><thead><tr>${head.map((h,i)=>th("final",i,h,"",hk[i])).join("")}</tr></thead><tbody>${body}</tbody></table></div>${sortHint()}
+   ${S.flat&&nOk>1?`<div class="note warn">${fr
+     ?`<b>Ce classement ne sépare rien.</b> Tous les guides retenus tiennent dans moins de 4 points sur 100, soit en dessous de la résolution des prédicteurs d'efficacité. Prenez-les comme équivalents et départagez-les sur autre chose : position dans l'exon, variant commun ou répétition sous le protospacer, facilité de la PCR de validation.`
+     :`<b>This ranking separates nothing.</b> Every kept guide falls within 4 points out of 100, below the resolution of the efficiency predictors. Treat them as equivalent and choose on something else: position in the exon, a common variant or repeat under the protospacer, ease of the validation PCR.`}</div>`:""}
    <div class="note">${fr?`Commandez les choix n° 1 à ${S.cfg.n}. Les prédicteurs on-target sont faibles : la réserve existe pour ça. Un score S élevé en face d'un guide écarté montre seulement ce que vous auriez choisi sans contrôle des off-targets.`:`Order choices 1 to ${S.cfg.n}. On-target predictors are weak: that is what the backups are for. A high S beside a rejected guide only shows what you would have picked without the off-target check.`}</div>
    ${short?`<div class="note warn">${fr
       ?`<b>Seulement ${nOk} guide${nOk>1?"s":""} exploitable${nOk>1?"s":""} sur les ${S.cfg.n} demandés</b> dans l'exon ${S.exon.n}. Les prédicteurs d'efficacité étant faibles, un guide unique est un pari. Exons alternatifs les mieux notés : ${altEx.map(e=>`<b>exon ${e.n}</b> (score ${e.score.toFixed(2)}, ${e.cl} pb codantes, ${e.nTx}/${e.nTot} transcrits)`).join(", ")}. Cliquez la ligne correspondante dans le tableau de l'étape 2 pour y basculer.`

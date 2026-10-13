@@ -2,6 +2,7 @@ import {RC} from "../bio/seq.js";
 import {$, say, setStep} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
+import {scoreSet, tiers} from "../bio/score.js";
 import {fetchLiterature, renderLiterature} from "../data/literature.js";
 import {renderFinal} from "../ui/render.js";
 import {SORT} from "../ui/sort.js";
@@ -164,15 +165,33 @@ export function parseCrispor(rawIn){
       }
       else if(!unverified) unverified="MM";
     }
-    const nz=v=>v==null?0:Math.max(0,Math.min(1,v/100));
-    const exonScore=S.exon?S.exon.score:0;
-    const Sv=40*nz(rs2)+25*nz(cfd)+20*nz(oofFinal)+10*exonScore+5*1;
-    // exonScore is carried per guide so the verdict tooltip can decompose S
-    // later, after the user may have moved on to another exon.
-    return Object.assign({},g,{cfd,mit,rs2,oofFinal,mm,offTotal,exon3,gateFail,unverified,notScored,why,exonScore,S:Sv});
+    return Object.assign({},g,{cfd,mit,rs2,oofFinal,mm,offTotal,exon3,gateFail,unverified,notScored,why});
   });
   if(!matched){say("st4",F().noMatch,true);return;}
+
+  /* Score the SURVIVORS against each other. Scoring the whole table would put
+     rejected guides into the normalisation range and move everyone else, and
+     the exon term is gone entirely - it is identical within an exon, so it
+     ranked nothing. A rejected guide still gets a number so the table can show
+     what a gate spared you, but it is computed on the same scale. */
+  const live=out.filter(g=>!g.gateFail&&!g.notScored);
+  const ref=live.length?live:out.filter(g=>!g.notScored);
+  const sc=scoreSet(ref);
+  const lo={}, hi={};
+  ["rs2","cfd","oof"].forEach(k=>{ const r=sc.terms[k]; if(r){ lo[k]=r.lo; hi[k]=r.hi; } });
+  const one=g=>{
+    const row={rs2:g.rs2,cfd:g.cfd,oof:g.oofFinal};
+    return scoreSet(ref.concat([row])).scores.pop();
+  };
+  ref.forEach((g,i)=>{ g.S=sc.scores[i]; });
+  out.forEach(g=>{ if(g.S==null) g.S=g.notScored?0:one(g); });
+  S.spread=sc.spread;
+  S.flat=sc.flat||sc.spread<4;     // below 4 points the order is noise
+
   out.sort((a,b)=>(a.notScored?1:0)-(b.notScored?1:0)||(a.gateFail?1:0)-(b.gateFail?1:0)||b.S-a.S);
+  const tl=tiers(ref.map((_,i)=>sc.scores[i]),4);
+  ref.forEach((g,i)=>{ g.tier=tl[i]; });
+  S.tieMax=tl.length?Math.max(...tl):0;
   let k=0; out.forEach(g=>{ if(!g.gateFail&&!g.notScored) g.finalRank=++k; });
   SORT.final=null;
   S.final=out;renderFinal();setStep(5);

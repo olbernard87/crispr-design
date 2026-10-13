@@ -54,16 +54,47 @@ export function scanPAM(seq,offset,exStart,exEnd,nucKey){
   return out;
 }
 
+/** Longest run of consecutive T in the spacer. */
+export function tRun(s){
+  let best=0,n=0;
+  for(const c of s){ n = c==="T" ? n+1 : 0; if(n>best) best=n; }
+  return best;
+}
+
+/* What eliminates a guide, and what merely warns.
+ *
+ * TTTT was eliminating for everyone, which is wrong twice over. It is a
+ * Pol-III termination signal, so it cannot apply to a synthetic sgRNA
+ * delivered as RNP where no transcription happens — and RNP is the default
+ * here, so the commonest path was discarding good guides. The site's own
+ * tooltip already said the motif "est sans effet" in RNP; only the code
+ * disagreed. Length matters too: Gao et al. 2017 (Mol Ther Nucleic Acids)
+ * measured T4 as a MINIMAL terminator with full efficiency reached only at
+ * T>=6, and Chey et al. 2025 (BMC Genomics) found 4T in the scaffold often
+ * costs no measurable editing. So T4-T5 is a warning and T>=6 eliminates,
+ * under U6 only.
+ *
+ * GC is now a warning rather than a gate. No published work supports a hard
+ * 35-75 % cut; GC is a graded determinant already inside the Doench RS2 model
+ * the final score weights at 40, so gating on it both emptied the surviving
+ * range and double-counted what was left. Out-of-range guides are still
+ * flagged and still rank low — they are simply no longer deleted from view.
+ */
 export function gates(g,cfg){
-  const f=[];
-  if(/TTTT/.test(g.spacer)) f.push("TTTT");
+  const f=[], w=[];
+  const u6=cfg.deliv==="u6";
+  const t=tRun(g.spacer);
+  if(u6&&t>=6) f.push("T"+t);
+  else if(u6&&t>=4) w.push("T"+t);
   const gc=GC(g.spacer);
-  if(gc<35||gc>75) f.push("GC");
+  if(gc<35||gc>75) w.push("GC");
   // The U6 5'-G rule applies to an sgRNA, whose spacer IS the transcript's
   // 5' end. A Cas12a crRNA begins with its direct repeat, so the spacer is
   // unconstrained and flagging it would reject perfectly good guides.
-  if(cfg.deliv==="u6"&&NUC(cfg.nuc).u6G&&g.spacer[0]!=="G") g.needG=true;
+  if(u6&&NUC(cfg.nuc).u6G&&g.spacer[0]!=="G") g.needG=true;
   g.gc=gc;
+  g.tRun=t;
   g.fails=f;
+  g.warns=w;
   return f.length===0;
 }

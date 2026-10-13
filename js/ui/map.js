@@ -69,7 +69,7 @@ export function renderMap(){
       const len=isTop?22:isFinal?16:10, w=isTop?2.6:isFinal?1.8:1.1;
       const y0=up?exY-2:exY+exH+2, y2=up?y0-len:y0+len;
       const head=isTop?`<circle cx="${gx.toFixed(1)}" cy="${y2}" r="3.2" fill="${col}"/>`:"";
-      return `<g><title>${g.spacer} ${g.pam} · ${fr?"brin":"strand"} ${g.strand} · ${fr?"coupure":"cut"} ${(g.cut+1).toLocaleString("en-US")}${dead?" · "+(fr?"écarté":"rejected")+" ("+g.fails.join(",")+")":isTop?" · "+(fr?"retenu":"kept"):""}</title>
+      return `<g><title>${g.spacer} ${g.pam} · ${fr?"brin":"strand"} ${g.strand} · ${fr?"coupure":"cut"} ${(g.cut+1).toLocaleString("en-US")}${dead?" · "+(fr?"écarté":"rejected")+" ("+g.fails.concat(g.warns||[]).join(",")+")":isTop?" · "+(fr?"retenu":"kept"):""}</title>
         <line x1="${gx.toFixed(1)}" y1="${y0}" x2="${gx.toFixed(1)}" y2="${y2}" stroke="${col}" stroke-width="${w}" stroke-linecap="round"/>${head}</g>`;
     }).join("");
     const exX=X(e.start), exW=Math.max(3,X(e.end)-X(e.start));

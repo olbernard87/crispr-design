@@ -88,9 +88,16 @@ export function annotate(g,ctx,nucKey){
   g.repDispersed=over.some(r=>DISPERSED.test(r.cls||""));
 }
 
-/** Short chips for a table cell; "" when the guide is clean. */
+/** Short chips for a table cell. Never returns "" for an unchecked species:
+ *  an empty cell reads as "checked, clean", which is the exact false
+ *  reassurance this whole feature exists to prevent. */
 export function chips(g,fr){
   const out=[];
+  if(g.snpPam===undefined&&g.snpSpacer===undefined)
+    return `<span class="chip c-mut" data-tip="${
+      fr?`Variants non vérifiés pour cette espèce. Seul hg38 dispose d'une piste filtrée sur la fréquence (dbSnp155Common, MAF >= 1 %). Souris et rat n'ont qu'evaSnp, sans filtre de fréquence : environ 476 variants par 10 kb en mm39, soit un tous les 21 pb, ce qui signalerait presque tous les guides sans rien dire d'utile. Une case vide ici ne veut donc pas dire « propre », elle veut dire « pas regardé ». Sur une lignée consanguine la question est de toute façon différente : c'est l'écart entre VOTRE souche et la référence qui compte, et aucune piste publique ne le donne.`
+         :`Variants not checked for this species. Only hg38 has a frequency-filtered track (dbSnp155Common, MAF >= 1 %). Mouse and rat have only evaSnp, unfiltered: about 476 variants per 10 kb in mm39, one every 21 bp, which would flag almost every guide while saying nothing useful. An empty cell here does not mean "clean", it means "not looked at". On an inbred line the question is different anyway: what matters is how YOUR strain differs from the reference, and no public track answers that.`
+    }" tabindex="0">${fr?"non vérifié":"not checked"}</span>`;
   if(g.snpPam&&g.snpPam.length)
     out.push(`<span class="chip c-fail" data-tip="${
       fr?`Un variant commun tombe dans le PAM (${g.snpPam.map(v=>v.id).join(", ")}). Chez un donneur porteur de l'allèle alternatif, le PAM n'existe pas et la nucléase ne coupe pas du tout cet allèle. C'est le pire cas : le guide marche chez les uns et pas chez les autres, sans rien qui le signale dans les scores.`

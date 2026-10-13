@@ -38,8 +38,12 @@ export async function designPrimers(){
     say("stP",fr?"Calcul des primers…":"Computing primers…");
 
     const cands=[];
-    // Forward primer: 3' end 150–350 bp before the cut.
-    for(let e=cut-350;e<=cut-150;e++){
+    /* Forward primer: 3' end before the cut. The old upper bound of 350 bp was
+       unreachable - toCut (measured from the primer's 5' end) is capped at 320
+       below, which with an 18-27 nt primer caps the 3'-end distance near 303.
+       A bound that can never bind just makes the rule set look more permissive
+       than it is. 310 is the real ceiling; the floor still bites. */
+    for(let e=cut-310;e<=cut-150;e++){
       for(let L=18;L<=27;L++){
         const st=e-L+1;
         if(st<0) continue;
@@ -66,17 +70,22 @@ export async function designPrimers(){
         :"No primer meets the criteria in this window. The region is probably too repetitive or too AT-rich."}</div>`;
       return;
     }
+    /* Count WHICH constraint discards each combination. "No primers found"
+       sends the researcher to the conclusion that the locus is hard, when the
+       truth is usually that one bound - almost always delta-Tm in a flank with
+       skewed GC - emptied the set on its own. */
+    const killed={dTm:0,amp:0,dimer:0,toCut:0,after:0};
     const pairs=[];
     for(const F2 of cands) for(const R2 of revs){
       const dTm=Math.abs(F2.tm-R2.tm);
-      if(dTm>2) continue;
+      if(dTm>2){ killed.dTm++; continue; }
       const amp=R2.end-F2.start+1;
-      if(amp<450||amp>900) continue;
-      if(dimer3(F2.seq,R2.seq)) continue;
+      if(amp<450||amp>900){ killed.amp++; continue; }
+      if(dimer3(F2.seq,R2.seq)){ killed.dimer++; continue; }
       const toCut=cut-F2.start;                      // Sanger read reaches the cut here
       const after=amp-toCut;
-      if(toCut<170||toCut>320) continue;
-      if(after<280) continue;
+      if(toCut<170||toCut>320){ killed.toCut++; continue; }
+      if(after<280){ killed.after++; continue; }
       const pen = dTm*3
         + Math.abs((F2.tm+R2.tm)/2-61)*2
         + Math.abs(toCut-230)/20
@@ -88,9 +97,18 @@ export async function designPrimers(){
     }
     if(!pairs.length){
       say("stP","");
+      const LBL={
+        dTm:  [`l'écart de Tm maximal de 2 °C`,`the 2 °C maximum Tm difference`],
+        amp:  [`la taille d'amplicon 450–900 pb`,`the 450–900 bp amplicon size`],
+        dimer:[`le test de dimère en 3′`,`the 3′ dimer test`],
+        toCut:[`la coupure à 170–320 pb du forward`,`the cut 170–320 bp from the forward primer`],
+        after:[`les 280 pb de trace exigées après la coupure`,`the 280 bp of trace required after the cut`]};
+      const worst=Object.keys(killed).sort((a,b)=>killed[b]-killed[a])[0];
+      const tot=Object.values(killed).reduce((a,b)=>a+b,0);
+      const pct=tot?Math.round(100*killed[worst]/tot):0;
       $("pOut").innerHTML=`<div class="note warn">${fr
-        ?"Aucune paire ne satisfait toutes les contraintes simultanément. Élargissez la fenêtre ou acceptez un écart de Tm plus grand."
-        :"No pair satisfies every constraint at once. Widen the window or accept a larger Tm difference."}</div>`;
+        ?`<b>Aucune paire ne satisfait toutes les contraintes à la fois.</b> La contrainte qui a éliminé le plus de combinaisons est <b>${LBL[worst][0]}</b> : ${pct} % des ${tot.toLocaleString("fr-FR")} paires examinées sont tombées là. ${worst==="dTm"?"C'est le cas typique d'un flanc au GC déséquilibré — un îlot CpG d'un côté, une région riche en A/T de l'autre — où aucun couple n'a des Tm compatibles. Essayez un autre site de coupure dans le même exon.":"Essayez un autre site de coupure dans le même exon, où la géométrie sera différente."}`
+        :`<b>No pair satisfies every constraint at once.</b> The constraint that discarded the most combinations is <b>${LBL[worst][1]}</b>: ${pct}% of the ${tot.toLocaleString("en-US")} pairs examined failed there. ${worst==="dTm"?"That is the signature of a flank with skewed GC — a CpG island on one side, an A/T-rich region on the other — where no couple has compatible Tm. Try another cut site in the same exon.":"Try another cut site in the same exon, where the geometry will differ."}`}</div>`;
       return;
     }
     pairs.sort((a,b)=>a.pen-b.pen);
@@ -194,6 +212,9 @@ export function renderPrimers(){
     <div class="note">${fr
       ?`<b>Avant de commander.</b> Vérifiez la spécificité de la paire n° 1 avec <a href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a> : une seule bande attendue. Commandez en dessalé standard, échelle 25 nmol. Après PCR, contrôle sur gel 1–1,5 %, purification ExoSAP-IT ou colonne, puis Sanger avec le FORWARD. Analysez les deux traces, éditée et contrôle, dans ICE ou TIDE avec le sgRNA. Pour un knock-out par indels, une trace Sanger suffit ; pour l'édition de base ou prime, elle ne suffit pas et il faut un séquençage d'amplicon analysé par <a href="https://crispresso.pinellolab.partners.org/" target="_blank" rel="noopener">CRISPResso2</a>.`
       :`<b>Before ordering.</b> Check pair #1 specificity with <a href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a>: a single band is expected. Order standard desalted, 25 nmol scale. After PCR, check on a 1–1.5% gel, purify with ExoSAP-IT or a column, then Sanger with the FORWARD primer. Analyse both traces, edited and control, in ICE or TIDE with the sgRNA. For an indel knockout a Sanger trace is enough; for base or prime editing it is not, and you need amplicon sequencing analysed with <a href="https://crispresso.pinellolab.partners.org/" target="_blank" rel="noopener">CRISPResso2</a>.`}</div>
+    <div class="note warn" style="margin-top:12px">${fr
+      ?`<b>La spécificité de ces amorces n'est pas vérifiée.</b> Le site contrôle la géométrie et les Tm, pas le fait que la paire n'amplifie qu'un seul endroit du génome. Une paire parfaite sur tous les critères listés ici peut tomber dans une duplication segmentaire ou un paralogue et donner une trace mixte, qui se lit exactement comme un indel hétérozygote — c'est-à-dire comme le résultat que vous cherchez. Le contrôle ne peut pas être automatisé depuis le navigateur : BLAT et In-Silico PCR sont servis par un hôte UCSC qui n'autorise pas les requêtes inter-origines, contrairement à l'API utilisée pour les séquences. Passez la paire n° 1 par <a href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a> : une seule bande attendue.`
+      :`<b>The specificity of these primers is not checked.</b> The site controls geometry and Tm, not whether the pair amplifies a single place in the genome. A pair that satisfies every criterion listed here can still sit in a segmental duplication or a paralogue and give a mixed trace, which reads exactly like a heterozygous indel — that is, like the result you are looking for. The check cannot be automated from the browser: BLAT and In-Silico PCR are served by a UCSC host that does not allow cross-origin requests, unlike the API used for sequences. Run pair 1 through <a href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a>: a single band is expected.`}</div>
     <div class="sorthint">${fr
       ?"Tm calculée par la formule de Primer3 PRIMER_TM_FORMULA=0 (Breslauer 1986, correction saline de Schildkraut ; Rychlik, Spencer & Rhoads, NAR 1990), à 50 mM de sel et 50 nM d'oligo."
       :"Tm computed with Primer3's PRIMER_TM_FORMULA=0 (Breslauer 1986, Schildkraut salt correction; Rychlik, Spencer & Rhoads, NAR 1990), at 50 mM salt and 50 nM oligo."}</div>
