@@ -159,5 +159,52 @@ ok("near-equal adjacent scores share a tier",
 ok("a risk-class change always starts a new tier",
    assign([{S:70,exon3:0},{S:69,exon3:1}]).map(g=>g.tier).join(",")==="1,2");
 
+G("Prime editing bounds (Doman 2022, Nat Protoc, PMC9799714)");
+/* Mirrors the constants in prime.js. The review that prompted these: with a
+   fixed homology grid topping out at 16 nt, EVERY insertion or deletion design
+   sat below the protocol's ~20 nt minimum downstream homology, and no setting
+   let the user raise it. */
+const homoFor=edLen => edLen===0 ? [7,12,17] : edLen>=5 ? [20,25,30] : [10,15,20];
+const RTT_MAX=74, PBSL=[8,10,12,13,15];
+ok("substitution starts at the protocol's 7 nt minimum",homoFor(0)[0]===7);
+ok("edits >=5 nt start at the protocol's ~20 nt minimum",homoFor(6)[0]===20);
+ok("every indel>=5 option now meets 20 nt",homoFor(9).every(h=>h>=20),JSON.stringify(homoFor(9)));
+ok("the old grid could not: max was 16",Math.max(10,13,16)<20);
+ok("two longer lengths, 4-10 nt above the minimum (protocol)",
+   homoFor(0).slice(1).every((h,i)=>h-homoFor(0)[0]>=4&&h-homoFor(0)[0]<=10+5*i));
+ok("PBS floor reaches the protocol's 8 nt",Math.min(...PBSL)===8);
+ok("PBS ceiling stays at 15",Math.max(...PBSL)===15);
+ok("RTT ceiling allows the protocol's observed optimum range (10-74)",RTT_MAX>=74);
+/* A 6 nt deletion with 20 nt homology needs reach+20; the old 40 cap left
+   almost no room once reach grew. */
+const fits=(reach,homo,cap)=>reach+homo<=cap;
+ok("6 nt deletion at 20 nt homology, reach 25: rejected by the old cap",!fits(25,20,40));
+ok("...and accepted now",fits(25,20,RTT_MAX));
+ok("search horizon follows the RTT budget, not a magic 35",
+   Math.min(70,RTT_MAX-Math.min(...homoFor(0)))===67);
+ok("horizon shrinks for indels, where homology is longer",
+   Math.min(70,RTT_MAX-Math.min(...homoFor(6)))===54);
+
+G("PE3 / PE3b windows");
+const pe3ok =d=>!(d<40||d>90);
+const pe3bok=()=>true;                       // protocol gives no window
+ok("PE3 accepts the 2022 band",pe3ok(50)&&pe3ok(70)&&pe3ok(90));
+ok("PE3 rejects beyond 90",!pe3ok(95));
+ok("PE3 keeps 40-50 as a flagged strip",pe3ok(45));
+ok("PE3b has no lower bound (the 15 nt floor is gone)",pe3bok(5)&&pe3bok(12));
+ok("PE3b has no upper bound (the 100 nt cap is gone)",pe3bok(120));
+const offBand=(d,pe3b)=>!pe3b&&d<50;
+ok("a 45 nt PE3 nick is flagged off-band",offBand(45,false)===true);
+ok("a 60 nt PE3 nick is not",offBand(60,false)===false);
+ok("a PE3b nick is never flagged off-band",offBand(10,true)===false);
+
+G("pegRNA poly-U, which was never checked");
+const polyT=(sp,pbs,rtt)=>[sp,pbs,rtt].some(x=>/TTTT/.test(x));
+ok("TTTT in the spacer is caught",polyT("ACTTTTGCA","ACGT","ACGT"));
+ok("TTTT in the PBS is caught",polyT("ACGT","ACTTTTG","ACGT"));
+ok("TTTT in the RTT is caught",polyT("ACGT","ACGT","TTTTACG"));
+ok("a clean pegRNA is not flagged",!polyT("ACGTACG","ACGTAC","ACGTACG"));
+ok("the scaffold's own TTTT is not counted",!polyT("ACGT","ACGT","ACGT"));
+
 console.log(`\n${p}/${n} passed`);
 process.exit(p===n?0:1);

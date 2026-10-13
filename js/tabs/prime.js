@@ -162,10 +162,41 @@ export async function designPrime(){
       return seqPlus;
     };
 
+    /* Design bounds follow Doman et al., Nat Protoc 2022 (PMC9799714), the
+       current Liu-lab protocol, rather than the 2019 paper.
+
+       HOMOLOGY depends on the EDIT, which the old fixed {10,13,16} ignored:
+       "For small changes such as SNPs, the shortest RTT length tested should
+       encode at least 7 nt of homology downstream of the edit... For larger
+       edits such as the insertion of epitope tags, a longer stretch of
+       downstream homology (~20 nt minimum) is recommended", plus "two longer
+       RTT lengths (~4-10 nt longer than the minimum)". With a 16 nt ceiling
+       every indel design the tool emitted sat below the recommended minimum.
+       The 1-4 nt indel row interpolates between the two published rules and is
+       labelled as judgement, not citation. */
+    const edLen = ed.kind==="ins" ? ed.ins.length
+                : ed.kind==="del" ? (ed.cdsEnd-ed.cdsPos+1)
+                : 0;                                    // sub / codon swap
+    const HOMO = edLen===0   ? [7,12,17]
+               : edLen>=5    ? [20,25,30]
+               : [10,15,20];                            // 1-4 nt indel: judgement
+    /* PBS: the protocol starts at 10, 13 and 15 and reports optimal lengths
+       "ranged from 8 to 15 nt", so the floor of 10 was cutting off real
+       designs. */
+    const PBSL=[8,10,12,13,15];
+    /* RTT ceiling: the protocol reports "the optimal RTT range is even larger
+       (10 to 74 nt)", so the old hard reject at 40 excluded designs its own
+       authors found best. Long RTTs are now ranked down, not deleted. */
+    const RTT_MAX=74;
+
     const cands=[];
-    const W=200;                                  // search window around the edit
+    const W=260;                                  // search window around the edit
+    // The horizon follows the RTT budget instead of a magic 35: no published
+    // maximum nick-to-edit distance was found, and in practice it is the RTT
+    // ceiling that binds.
+    const DMAX=Math.min(70,RTT_MAX-Math.min(...HOMO));
     for(const strand of ["+","-"]){
-      for(let d=1;d<=35;d++){                     // nick-to-edit distance
+      for(let d=1;d<=DMAX;d++){                   // nick-to-edit distance
         // nick sits d nt upstream (5' on the protospacer strand) of the edit
         const nickPlus = strand==="+" ? gEdit-d : gEdit+d;
         // protospacer position from the nick
@@ -206,29 +237,43 @@ export async function designPrime(){
         const lastEd=strandSeq.length-1-k;      // last changed index, edited strand
         if(fd<nickIdx) continue;                // edit straddles or precedes the nick
         const reach=lastEd+1-nickIdx;           // nt the flap must write to realise the edit
-        for(const pbsL of [10,12,13,15]){
+        for(const pbsL of PBSL){
           const pbsStart=nickIdx-pbsL;
           if(pbsStart<0) continue;
           const pbsGen=unStrand.slice(pbsStart,nickIdx);        // 5'->3' on protospacer strand
           if(pbsGen.length!==pbsL||/[^ACGT]/.test(pbsGen)) continue;
           const PBS=RC(pbsGen);
-          for(const homo of [10,13,16]){
+          for(const homo of HOMO){
             // From position 18 the flap carries: the run up to and through the
             // edit (`reach`), then `homo` nt of homology to the genome.
             const need=Math.max(reach,0)+homo;
-            if(need>40) continue;           // beyond 40 nt the RT drops off sharply
+            if(need>RTT_MAX) continue;
             const rttLen=need;
             const templ=strandSeq.slice(nickIdx,nickIdx+rttLen);
             if(templ.length!==rttLen||/[^ACGT]/.test(templ)) continue;
             const RTT=RC(templ);
-            if(RTT[0]==="C") continue;                           // low-efficiency pegRNAs
+            /* The protocol says to omit designs whose 3' extension begins with
+               cytosine, but is explicit that it is their observation and "not
+               others". Dropping ~25 % of candidates on a single-lab effect is
+               how a usable target returns nothing, so these are kept, flagged,
+               and heavily penalised - and only surfaced at all when no clean
+               design exists. */
+            const startsC=RTT[0]==="C";
+            /* Poly-U: under U6 "four or more consecutive uridines in the
+               pegRNA sequence may act as a transcriptional terminator", and the
+               protocol asks that the spacer, PBS and RTT each avoid them. The
+               tool checked this for ordinary sgRNAs and never for pegRNAs. */
+            const polyT=[spacer,PBS,RTT].some(x=>/TTTT/.test(x));
             // Report the distance actually measured on the protospacer strand,
             // from position 18 to the first base the flap changes.
             const dEff=fd-nickIdx+1;
-            cands.push({strand,spacer,pam,d:dEff,pbsL,PBS,rttLen,RTT,
-              ext:RTT+PBS, nickPlus,
+            cands.push({strand,spacer,pam,d:dEff,pbsL,PBS,rttLen,RTT,homo,
+              ext:RTT+PBS, nickPlus, startsC, polyT, edLen,
               gcPbs:GC(PBS), tmPbs:primerTm(PBS),
-              pen: dEff/6 + Math.abs(pbsL-13)/4 + Math.abs(GC(PBS)-50)/18 + (homo===13?0:0.4)});
+              pen: dEff/6 + Math.abs(pbsL-13)/4 + Math.abs(GC(PBS)-50)/18
+                 + (homo===HOMO[0]?0:0.3)            // protocol minimum first
+                 + rttLen/40                          // long flaps rank lower
+                 + (startsC?6:0) + (polyT?3:0)});
           }
         }
       }
@@ -241,8 +286,19 @@ export async function designPrime(){
       return;
     }
     cands.sort((x,y)=>x.pen-y.pen);
-    const picked=[];
-    for(const c of cands){ if(picked.every(q=>q.spacer!==c.spacer)) picked.push(c); if(picked.length===3) break; }
+    /* Prefer designs with no flag at all; fall back to flagged ones rather than
+       reporting "no design found", which is what a hard reject on a single-lab
+       observation produces on an otherwise usable target. */
+    const clean=cands.filter(c=>!c.startsC&&!c.polyT);
+    const take=list=>{ const out=[];
+      for(const c of list){ if(out.every(q=>q.spacer!==c.spacer)) out.push(c); if(out.length===3) break; }
+      return out; };
+    let picked=take(clean);
+    if(picked.length<3){
+      const have=new Set(picked.map(c=>c.spacer));
+      picked=picked.concat(take(cands.filter(c=>!have.has(c.spacer))).slice(0,3-picked.length));
+    }
+    const nDroppedC=cands.filter(c=>c.startsC).length, nPolyT=cands.filter(c=>c.polyT).length;
 
     // Secondary nicking guides, on the strand opposite the pegRNA's.
     //
@@ -290,20 +346,29 @@ export async function designPrime(){
           const covers = editIdx+editLen-1>=spLo && editIdx<=spHi;
           if(fromEdited!==covers) continue;        // PE3b from edited, PE3 from reference
           const dist=Math.abs(nick2-nickIdx);
-          // Two nicks on opposite strands very close together are a staggered
-          // double-strand break, not two nicks — exactly what prime editing
-          // exists to avoid. Anzalone 2019 tested nick offsets from +14 nt
-          // upwards, so 15 nt is the lowest defensible separation.
-          if(dist<15) continue;
+          /* PE3: Doman 2022 gives "the optimal secondary nick is 50-90 nt
+             upstream or downstream of the epegRNA-guided nick" - 40 was the
+             2019 figure. 40-50 is kept but ranked below the recommended band
+             rather than accepted silently.
+             PE3b: the protocol gives NO distance window. Its only rule is to
+             position the protospacer so it "overlaps with the edited base(s)",
+             and it recommends trying PE3b "whenever possible". The old 15 nt
+             floor came from double-strand-break reasoning that does not apply
+             here - a PE3b guide can only anneal once the edit is installed, so
+             the two nicks are not contemporaneous, which is the whole mechanism
+             by which PE3b lowers indels. Worse, the d/6 term favours small
+             nick-to-edit distances, where almost every PE3b offset fell under
+             15: the tool preferred pegRNAs for which it then reported no PE3b.
+             The 100 nt cap was unreachable anyway and is gone. */
           if(!fromEdited&&(dist<40||dist>90)) continue;
-          if(fromEdited&&dist>100) continue;
           // A PE3b guide is only PE3b if its spacer cannot anneal to the
           // UNEDITED allele. Covering the edit is not enough: inserting into
           // a homopolymer, or a change inside a repeat, can leave the edited
           // spacer still present in the reference. Then it cuts both alleles
           // and is just a badly placed PE3 guide.
           if(fromEdited&&(refWin.indexOf(sp)>=0||refWin.indexOf(RC(sp))>=0)) continue;
-          out.push({spacer:sp,pam:pm,strand:opp,dist,pe3b:fromEdited});
+          out.push({spacer:sp,pam:pm,strand:opp,dist,pe3b:fromEdited,
+                    offBand:!fromEdited&&(dist<50)});
         }
       };
       const editLenEd = ed.kind==="ins"?ed.ins.length : ed.kind==="codon"?3 : ed.kind==="del"?1 : 1;
@@ -312,7 +377,10 @@ export async function designPrime(){
       // Show both regimes: PE3b first because it is the better compromise,
       // but always keep one plain PE3 option so the user is not left without
       // a fallback when the PE3b guide has a poor spacer.
-      const rank=l=>l.sort((x,y)=>x.pe3b? x.dist-y.dist : Math.abs(x.dist-60)-Math.abs(y.dist-60));
+      // PE3 ranked toward the middle of the recommended 50-90 band; anything
+      // in the legacy 40-50 strip sorts after everything inside it.
+      const rank=l=>l.sort((x,y)=>x.pe3b? x.dist-y.dist
+                   : (x.offBand?1:0)-(y.offBand?1:0)||Math.abs(x.dist-70)-Math.abs(y.dist-70));
       const b3=rank(out.filter(n=>n.pe3b)), p3=rank(out.filter(n=>!n.pe3b));
       const seen=new Set(), keep=[];
       const take=(n)=>{ if(!n||seen.has(n.spacer)) return; seen.add(n.spacer); keep.push(n); };
@@ -342,7 +410,9 @@ export function renderPrime(){
       <div class="well" style="margin-top:0"><table><tbody>
         <tr><td style="color:var(--fg-dim);width:30%">${fr?"Spacer (protospacer)":"Spacer (protospacer)"}</td><td class="seq" style="white-space:normal">${p.spacer} <span class="pam">${p.pam}</span> · ${fr?"brin":"strand"} ${p.strand}</td></tr>
         <tr><td style="color:var(--fg-dim)">PBS</td><td class="seq" style="white-space:normal">${p.PBS} · ${p.pbsL} nt · GC ${p.gcPbs.toFixed(0)} % · Tm ${p.tmPbs.toFixed(0)} °C</td></tr>
-        <tr><td style="color:var(--fg-dim)">RTT</td><td class="seq" style="white-space:normal">${p.RTT} · ${p.rttLen} nt</td></tr>
+        <tr><td style="color:var(--fg-dim)">RTT</td><td class="seq" style="white-space:normal">${p.RTT} · ${p.rttLen} nt · ${fr?"homologie":"homology"} ${p.homo} nt${
+          p.startsC?` <span class="chip c-warn" data-tipkey="x.startc" tabindex="0">${fr?"commence par C":"starts with C"}</span>`:""}${
+          p.polyT?` <span class="chip c-warn" data-tipkey="x.polyt" tabindex="0">TTTT</span>`:""}</td></tr>
         <tr><td style="color:var(--fg-dim)">${fr?"Extension 3′ (RTT+PBS)":"3′ extension (RTT+PBS)"}</td><td class="seq" style="white-space:normal">${p.ext}</td></tr>
         <tr><td style="color:var(--fg-dim)">${fr?"Nick → édition":"Nick → edit"}</td><td>${p.d} nt ${p.d<=15?'<span class="chip c-pass">'+(fr?"proche":"close")+'</span>':p.d<=25?'<span class="chip c-warn">'+(fr?"moyen":"moderate")+'</span>':'<span class="chip c-fail">'+(fr?"éloigné":"far")+'</span>'}</td></tr>
       </tbody></table></div>
@@ -354,7 +424,7 @@ export function renderPrime(){
       </details>
       ${p.nick2&&p.nick2.length?`<div class="well" style="margin-top:10px"><table>
         <thead><tr><th>${fr?"Nick secondaire":"Nicking guide"}</th><th>PAM</th><th>${fr?"Brin":"Strand"}</th><th class="num-c">${fr?"Distance":"Distance"}</th><th></th></tr></thead>
-        <tbody>${p.nick2.map(n=>`<tr><td class="seq">${n.spacer}</td><td class="seq pam">${n.pam}</td><td class="seq">${n.strand}</td><td class="num-c">${n.dist} nt</td>
+        <tbody>${p.nick2.map(n=>`<tr><td class="seq">${n.spacer}</td><td class="seq pam">${n.pam}</td><td class="seq">${n.strand}</td><td class="num-c">${n.dist} nt${n.offBand?` <span class="chip c-warn" data-tipkey="x.offband" tabindex="0">40–50</span>`:""}</td>
           <td>${n.pe3b?'<span class="chip c-pass">PE3b</span>':'<span class="chip c-mut">PE3</span>'}</td></tr>`).join("")}</tbody></table></div>`:""}
     </div>`).join("");
   $("xOut").innerHTML=`
