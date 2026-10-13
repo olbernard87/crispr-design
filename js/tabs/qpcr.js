@@ -112,7 +112,7 @@ export async function designQpcr(){
               gPos:T.minus?L.gStart:L.gEnd, dCut:cutM>=0?J.at-cutM:null};
     });
     S.qpcr={gene,species,chrom:loc.chrom,ref:ref.name,cutM,mlen:mr.length,nExons:T.blocks.length,picked,
-            okJunc,chem:$("qChem").value,vendor:$("qVendor").value};
+            okJunc,chem:$("qChem").value,vendor:$("qVendor").value,spacer};
     say("stQ","");
     renderQpcr();
   }catch(e){ say("stQ",F().net+" ("+e.message+")",true); }
@@ -127,15 +127,19 @@ export function renderQpcr(){
     const row=(lab,pr)=>`<tr><td><b>${lab}</b></td><td class="seq" style="white-space:normal">${pr.seq}</td>
       <td class="num-c">${pr.seq.length}</td><td class="num-c">${pr.tm.toFixed(1)}</td><td class="num-c">${pr.gc.toFixed(0)}</td></tr>`;
     return `<div class="panel" style="margin-top:14px;background:var(--bg)">
-      <h3 style="font-size:14px;margin-bottom:9px">${fr?`Paire n° ${i+1}`:`Pair #${i+1}`} ${i===0?'<span class="chip c-pass">'+(fr?"recommandée":"recommended")+'</span>':''}</h3>
+      <h3 style="font-size:14px;margin-bottom:9px;display:flex;align-items:center;gap:8px">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-weight:600;cursor:pointer">
+          <input type="checkbox" class="qpick" data-pair="${i}" checked style="width:auto;margin:0">
+          ${fr?`Paire n° ${i+1}`:`Pair #${i+1}`}</label>
+        ${i===0?'<span class="chip c-pass">'+(fr?"recommandée":"recommended")+'</span>':''}</h3>
       <div class="well" style="margin-top:0"><table>
         <thead><tr><th></th><th>${fr?"Séquence 5′→3′":"Sequence 5′→3′"}</th><th class="num-c">nt</th><th class="num-c">Tm °C</th><th class="num-c">GC %</th></tr></thead>
         <tbody>${row("FORWARD",p.F)}${row("REVERSE",p.R)}</tbody></table></div>
       <div class="kv" style="margin-top:10px">
         <div>${fr?"Amplicon ADNc":"cDNA amplicon"} <b>${p.amp} pb</b></div>
         <div>${fr?"Jonction":"Junction"} <b>${fr?"exons":"exons"} ${p.J.leftExon}–${p.J.rightExon}</b> ${p.spanning?'<span class="chip c-pass">'+(fr?"amorce à cheval":"primer spans")+'</span>':'<span class="chip c-warn">'+(fr?"amplicon à cheval":"amplicon spans")+'</span>'}</div>
-        <div>${fr?"Produit sur ADN génomique":"Product on gDNA"} <b>${p.gSize>5000?"> 5 kb":p.gSize+" pb"}</b> ${
-          p.gSize>=2000?`<span class="chip c-pass">${fr?"non amplifiable":"not amplifiable"}</span>`
+        <div><span data-tipkey="q.gdna" tabindex="0">${fr?"Produit sur ADN génomique":"Product on gDNA"}</span> <b>${p.gSize>5000?"> 5 kb":p.gSize+" pb"}</b> ${
+          p.gSize>=2000?`<span class="chip c-pass">${fr?"ADN génomique non amplifié":"genomic DNA not amplified"}</span>`
           :p.gSize>=700?`<span class="chip c-warn">${fr?"amplification possible":"amplification possible"}</span>`
           :`<span class="chip c-fail">${fr?"amplifiable — DNase obligatoire":"amplifiable — DNase required"}</span>`}</div>
         <div>${fr?"En aval de la coupure de":"Downstream of cut by"} <b>${p.dCut==null?"—":p.dCut+" nt"}</b></div>
@@ -156,19 +160,63 @@ export function renderQpcr(){
     ${Q.picked.some(p=>p.gSize<700)?`<div class="note warn"><b>${fr?"Introns trop courts pour vous protéger.":"Introns too short to protect you."}</b> ${fr
       ?`Les introns de ${Q.gene} sont si petits que l'ADN génomique donnerait un produit de taille voisine de l'amplicon ADNc. Franchir une jonction exon-exon ne suffit alors pas : traitement DNase sur l'ARN et contrôle sans transcriptase inverse sont indispensables, et la courbe de fusion doit être examinée.`
       :`${Q.gene}'s introns are so small that genomic DNA would give a product close in size to the cDNA amplicon. Spanning an exon-exon junction is then not enough: DNase treatment of the RNA and a no-reverse-transcriptase control are indispensable, and the melt curve must be inspected.`}</div>`:""}
-    <div class="row" style="margin-top:4px"><button class="btn ghost" id="qOrder" type="button">${fr?"Copier le bon de commande":"Copy the order sheet"}</button></div>
+    <div class="row" style="margin-top:4px">
+      <button class="btn" id="qXlsx" type="button" data-tipkey="q.export">${fr?"Exporter les paires (Excel)":"Export the pairs (Excel)"}</button>
+      <span class="sorthint" id="qPickHint" style="margin:0 0 0 4px"></span></div>
     <div class="sorthint">${fr
       ?"Contrôles indispensables : échantillon sans transcriptase inverse, courbe de fusion à pic unique, et au moins deux gènes de référence validés sur vos conditions. Mêmes Tm et même formule que l'onglet Primers. Ces amorces sont des oligos standards : n'importe quel synthétiseur les fabrique, en dessalé, échelle 25 nmol."
       :"Essential controls: a no-reverse-transcriptase sample, a single-peak melt curve, and at least two reference genes validated for your conditions. Same Tm and formula as the Primers tab. These are standard oligos: any supplier makes them, desalted, 25 nmol scale."}</div>`;
-  const ord=$("qOrder");
-  if(ord) ord.onclick=e=>{
-    const head=fr?["Nom","Séquence 5′→3′","Échelle","Purification"]:["Name","Sequence 5′→3′","Scale","Purification"];
-    const lines=[head.join("\t")];
-    Q.picked.forEach((p,i)=>{
-      lines.push([`${Q.gene}_qPCR${i+1}_F`,p.F.seq,"25 nmol",fr?"Dessalé standard":"Standard desalting"].join("\t"));
-      lines.push([`${Q.gene}_qPCR${i+1}_R`,p.R.seq,"25 nmol",fr?"Dessalé standard":"Standard desalting"].join("\t"));
+  /* Export: one row per primer, carrying every number shown on screen, so the
+     file is self-contained. A sheet nobody can interpret six months later is
+     worse than no sheet, hence the context block and the verdict in words
+     rather than a bare size. Ticked pairs only; all of them by default. */
+  const picked=()=>[...document.querySelectorAll(".qpick")].filter(c=>c.checked).map(c=>+c.dataset.pair);
+  const hint=()=>{const n=picked().length,h=$("qPickHint");
+    if(h) h.textContent=fr?`${n} paire${n>1?"s":""} sélectionnée${n>1?"s":""} sur ${Q.picked.length}`
+                         :`${n} of ${Q.picked.length} pair${Q.picked.length>1?"s":""} selected`;};
+  document.querySelectorAll(".qpick").forEach(c=>c.onchange=hint);
+  hint();
+  const btn=$("qXlsx");
+  if(btn) btn.onclick=()=>{
+    const idx=picked();
+    if(!idx.length){ say("stQ",fr?"Cochez au moins une paire.":"Tick at least one pair.",true); return; }
+    if(typeof XLSX==="undefined"){ say("stQ",F().dlBlocked,true); return; }
+    const verdict=g=>g>=2000?(fr?"ADN génomique non amplifié":"genomic DNA not amplified")
+                  :g>=700 ?(fr?"amplification possible":"amplification possible")
+                           :(fr?"amplifiable — DNase obligatoire":"amplifiable — DNase required");
+    const head=fr
+      ?["Paire","Amorce","Nom à commander","Séquence 5′→3′","Longueur nt","Tm °C","GC %","ΔTm °C",
+        "Amplicon ADNc pb","Jonction exons","Type de chevauchement","Produit ADN génomique pb",
+        "Verdict ADN génomique","En aval de la coupure nt","Échelle","Purification"]
+      :["Pair","Primer","Name to order","Sequence 5′→3′","Length nt","Tm °C","GC %","ΔTm °C",
+        "cDNA amplicon bp","Exon junction","Spanning type","gDNA product bp",
+        "gDNA verdict","Downstream of cut nt","Scale","Purification"];
+    const rows=[head];
+    idx.forEach(i=>{
+      const p=Q.picked[i], dTm=Math.abs(p.F.tm-p.R.tm).toFixed(1);
+      const span=p.spanning?(fr?"amorce à cheval":"primer spans"):(fr?"amplicon à cheval":"amplicon spans");
+      [["FORWARD",p.F,"F"],["REVERSE",p.R,"R"]].forEach(([lab,pr,sfx])=>{
+        rows.push([i+1,lab,`${Q.gene}_qPCR${i+1}_${sfx}`,pr.seq,pr.seq.length,
+          +pr.tm.toFixed(1),+pr.gc.toFixed(0),+dTm,p.amp,
+          `${p.J.leftExon}-${p.J.rightExon}`,span,p.gSize,verdict(p.gSize),
+          p.dCut==null?"":p.dCut,"25 nmol",fr?"Dessalé standard":"Standard desalting"]);
+      });
     });
-    copy(lines.join("\n"),"stQ",e.currentTarget);
+    const ctx=[[],
+      [fr?"Gène":"Gene",Q.gene],[fr?"Espèce":"Species",Q.species],
+      [fr?"Transcrit de référence":"Reference transcript",Q.ref],
+      [fr?"Exons":"Exons",Q.nExons],[fr?"Longueur ARNm nt":"mRNA length nt",Q.mlen],
+      [fr?"Coupure sur l'ARNm nt":"Cut on mRNA nt",Q.cutM>=0?Q.cutM:(fr?"position intronique":"intronic position")],
+      [fr?"sgRNA utilisé":"sgRNA used",Q.spacer||$("qSeq").value],
+      [fr?"Chimie":"Chemistry",Q.chem==="probe"?"TaqMan":"SYBR Green"],
+      [fr?"Source":"Source","crispr-design.fr"],
+      [fr?"Date":"Date",new Date().toISOString().slice(0,10)]];
+    const wb=XLSX.utils.book_new();
+    const ws=XLSX.utils.aoa_to_sheet(rows.concat(ctx));
+    ws["!cols"]=head.map((h,i)=>({wch:i===3?30:Math.max(11,String(h).length+2)}));
+    XLSX.utils.book_append_sheet(wb,ws,"qPCR");
+    try{ XLSX.writeFile(wb,`${Q.gene}_qPCR_primers_${Q.species}.xlsx`); say("stQ","");}
+    catch(e){ say("stQ",F().dlBlocked,true); }
   };
 }
 
