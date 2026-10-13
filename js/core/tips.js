@@ -150,7 +150,7 @@ export function showTip(el){
 
 export function hideTip(){tipEl.hidden=true;}
 
-export const METHOD_IDS=["m-h1","m-p1","m-h2","m-p2","m-p3","m-h2b","m-p2b","m-r1","m-r2","m-r3","m-r4","m-h3","m-p4","m-h4","m-p5","m-p6","m-h5","m-p7","m-p8","m-h6","m-p9","m-h7","m-m1","m-m2","m-m3","m-h9","m-p10","m-p11","m-p12","m-p13","m-h8","m-src2","m-src","d-h1","d-p1","d-t1","d-t2","d-t3","d-nb","d-nt","d-sb","d-st","d-p2","f-txt","f-spon"];
+export const METHOD_IDS=["m-h1","m-p1","m-h2","m-p2","m-p3","m-h2b","m-p2b","m-r1","m-r2","m-r3","m-r4","m-h3","m-p4","m-h4","m-p5","m-p6","m-h5","m-p7","m-p8","m-h6","m-p9","m-h7","m-m1","m-m2","m-m3","m-h9","m-p10","m-p11","m-p12","m-p13","m-h8","m-src2","m-src","d-h1","d-p1","d-t1","d-t2","d-t3","d-nb","d-nt","d-p2","f-txt"];
 
 const METHOD_EN={
  "m-h1":"What this site does, and what it does not",
@@ -191,9 +191,7 @@ const METHOD_EN={
  "d-t1":"The domain name for one year.","d-t2":"Hosting and the certificate for one year.","d-t3":"A year of domain name, hosting and certificate, and the development time that goes with it.",
  "d-nb":"Not active yet.","d-nt":"The donation platform is not in place yet. Nothing is collected on this page and no payment is possible for now.",
  "d-p2":"If you use this site in published work, a line in the acknowledgements helps more than a donation.",
- "d-sb":"Sponsored by Stat'astic.","d-st":"Development of this site is supported by Stat'astic, whose design system it reuses. The two remain separate products: nothing is shared between them, neither accounts nor data.",
  "f-txt":"No data is stored. Calculations run in your browser. Genomic data: UCSC Genome Browser.",
- "f-spon":"Sponsored by Stat'astic."
 };
 
 export const METHOD_FR={};

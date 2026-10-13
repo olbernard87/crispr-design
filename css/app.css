@@ -127,11 +127,19 @@ td.num-c,th.num-c{text-align:right;font-variant-numeric:tabular-nums;font-family
 .formula{font-family:var(--font-mono);font-size:13px;background:var(--surface);border:1px solid var(--line);border-radius:calc(var(--radius) - 2px);padding:14px 16px;overflow-x:auto;margin:12px 0;color:var(--fg)}
 .cite{font-size:12.5px;color:var(--fg-faint)}
 
-.donate{max-width:60ch}
-.tier{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:11px;margin:16px 0}
-.tier div{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:13px 15px}
-.tier b{display:block;font-family:var(--font-mono);font-size:19px;color:var(--accent);font-weight:600}
-.tier span{font-size:12.5px;color:var(--fg-dim)}
+/* The donate page is the one view with no table and no form, so it is set as a
+   centred column rather than left-aligned prose. 60ch was a reading measure
+   borrowed from the method text and left it stranded at half width; the tiers
+   want room to sit side by side. */
+.donate{max-width:none;text-align:center;padding:8px 0 4px}
+.donate h2{font-size:23px;margin-bottom:10px}
+.donate>p{color:var(--fg-dim);max-width:72ch;margin-left:auto;margin-right:auto}
+.donate .note{text-align:left;max-width:72ch;margin-left:auto;margin-right:auto}
+.donate .cite{margin-top:18px}
+.tier{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:22px 0}
+.tier div{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px 16px;text-align:center}
+.tier b{display:block;font-family:var(--font-mono);font-size:25px;color:var(--accent);font-weight:600;margin-bottom:5px}
+.tier span{font-size:13px;color:var(--fg-dim);line-height:1.5}
 
 footer{border-top:1px solid var(--line);margin-top:40px;padding-top:16px;font-size:12.5px;color:var(--fg-faint)}
 
