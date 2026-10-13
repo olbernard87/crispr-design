@@ -58,6 +58,9 @@ function sanger(fr){
     [fr?"Coupure (1-based)":"Cut (1-based)",P.cut+1],
     [fr?"Spacer encadré":"Bracketed spacer",P.spacer],
     [fr?"Polymérase":"Polymerase",P.pol==="q5"?"Q5 / haute-fidélité":"Taq"],
+    [fr?"Écart entre sites d'hybridation":"Annealing-site separation",P.sep==null?"":P.sep+" pb"],
+    [fr?"Paires indépendantes":"Independent pairs",
+     P.sep==null?"":(P.independent?(fr?"oui":"yes"):(fr?"non — variantes du même amplicon":"no — variants of one amplicon"))],
     [fr?"Lecture":"Read out","ICE / TIDE (Synthego / Desktop Genetics)"],
     [fr?"Outil":"Tool","crispr-design.fr"],[]
   ];

@@ -94,12 +94,47 @@ export async function designPrimers(){
       return;
     }
     pairs.sort((a,b)=>a.pen-b.pen);
-    const picked=[];
-    for(const p of pairs){
-      if(picked.every(q=>Math.abs(q.F.start-p.F.start)>=25&&Math.abs(q.R.end-p.R.end)>=25)) picked.push(p);
+
+    /* Pairs 2 and 3 exist to be fallbacks, so they have to fail independently
+       of pair 1. A 25 bp offset — the old rule — only just clears a ~22 nt
+       footprint: it dodges a single SNP under a primer, but a repeat, a GC
+       block or any awkward stretch is wider than that and takes all three
+       pairs down together. Ask for real separation first and give up ground
+       only as far as the Sanger window allows, then report what was achieved
+       instead of presenting near-duplicates as backups. */
+    const take=sep=>{
+      const out=[];
+      for(const p of pairs){
+        if(out.every(q=>Math.abs(q.F.start-p.F.start)>=sep&&Math.abs(q.R.end-p.R.end)>=sep)) out.push(p);
+        if(out.length===3) break;
+      }
+      return out;
+    };
+    /* Two genuinely independent pairs beat three variants of one amplicon, so
+       independence is settled before count: take the most pairs available at a
+       separation that still means something (>=45 bp), and only drop below that
+       when it cannot even yield a second pair — one pair is no fallback at all. */
+    let picked=[];
+    for(const sep of [80,60,45]){
+      const got=take(sep);
+      if(got.length>picked.length) picked=got;
       if(picked.length===3) break;
     }
-    S.primers={gene,species,chrom:loc.chrom,winA,cut,plus,spacer,pol,picked};
+    if(picked.length<2){
+      for(const sep of [30,25]){
+        const got=take(sep);
+        if(got.length>picked.length) picked=got;
+        if(picked.length===3) break;
+      }
+    }
+    // Separation actually obtained, which can exceed the threshold that found it.
+    const sepReal=picked.length<2 ? null : Math.min(...picked.flatMap((a,i)=>
+      picked.slice(i+1).map(b=>Math.min(Math.abs(a.F.start-b.F.start),Math.abs(a.R.end-b.R.end)))));
+    // Below ~45 bp the footprints are adjacent rather than apart: same region,
+    // same risk. Those are variants of one amplicon, not independent options.
+    const independent=sepReal!=null&&sepReal>=45;
+
+    S.primers={gene,species,chrom:loc.chrom,winA,cut,plus,spacer,pol,picked,sep:sepReal,independent};
     say("stP","");
     renderPrimers();
   }catch(e){ say("stP",F().net+" ("+e.message+")",true); }
@@ -149,6 +184,12 @@ export function renderPrimers(){
       <div>${fr?"sgRNA sur le brin":"sgRNA on strand"} <b>${P.plus?"+":"−"}</b></div>
       <div>${P.picked.length} ${fr?"paires proposées":"pairs proposed"}</div>
     </div>
+    ${P.picked.length<2?"":`<div class="note${P.independent?"":" warn"}" style="margin-top:12px">${
+      P.independent
+      ? (fr?`<b>Paires indépendantes.</b> Les sites d'hybridation sont séparés d'au moins <b>${P.sep} pb</b>, donc les paires n° 2 et 3 ne s'appuient pas sur la même séquence que la n° 1. Si la première échoue à cause d'un SNP, d'une répétition ou d'un bloc GC sous une amorce, les suivantes sont de vraies solutions de repli.`
+           :`<b>Independent pairs.</b> The annealing sites are at least <b>${P.sep} bp</b> apart, so pairs 2 and 3 do not rest on the same sequence as pair 1. If the first fails because of a SNP, a repeat or a GC block under a primer, the others are genuine fallbacks.`)
+      : (fr?`<b>Ce sont des variantes, pas des solutions de repli.</b> La fenêtre de lecture Sanger impose la position des amorces, et il n'y reste que <b>${P.sep} pb</b> d'écart entre les sites d'hybridation : les trois paires couvrent presque le même amplicon. Si la n° 1 échoue pour une raison liée à la région — répétition, bloc GC, SNP du donneur — les deux autres échoueront probablement aussi. Pour un vrai repli, visez une autre coupure ou passez par une amorce externe.`
+           :`<b>These are variants, not fallbacks.</b> The Sanger read window fixes where the primers can sit, and only <b>${P.sep} bp</b> separate the annealing sites: all three pairs cover nearly the same amplicon. If pair 1 fails for a reason tied to the region — a repeat, a GC block, a donor SNP — the other two will very likely fail too. For a real fallback, target another cut site or move to an external primer.`)}</div>`}
     ${blocks}
     <div class="note">${fr
       ?`<b>Avant de commander.</b> Vérifiez la spécificité de la paire n° 1 avec <a href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a> : une seule bande attendue. Commandez en dessalé standard, échelle 25 nmol. Après PCR, contrôle sur gel 1–1,5 %, purification ExoSAP-IT ou colonne, puis Sanger avec le FORWARD. Analysez les deux traces, éditée et contrôle, dans ICE ou TIDE avec le sgRNA.`
