@@ -106,13 +106,31 @@ textarea{font-family:var(--font-mono);font-size:12px;line-height:1.5;resize:vert
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:15px}
 
 /* data */
-.well{overflow-x:auto;border:1px solid var(--line);border-radius:calc(var(--radius) - 2px);margin-top:14px;background:var(--bg)}
+/* overflow-x is the safety net, not the plan: a column that only shows after
+   the user discovers a scrollbar is a column they will not read, and the
+   VALIDER buttons were landing there. Where the table still cannot fit, make
+   the scrollbar visible rather than leaving an overlay bar the user has to
+   guess at - Firefox in particular hides it until you scroll. scrollbar-width
+   and scrollbar-color are the standard properties and are ignored safely by
+   engines that lack them. */
+.well{overflow-x:auto;border:1px solid var(--line);border-radius:calc(var(--radius) - 2px);margin-top:14px;background:var(--bg);
+      scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
+.well::-webkit-scrollbar{height:10px}
+.well::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:6px}
+.well::-webkit-scrollbar-track{background:transparent}
 table{border-collapse:collapse;width:100%;font-size:13px}
 th,td{padding:7px 11px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
 /* Prose inside a table must wrap: the reasoning column is the point of the
    nuclease comparison, and nowrap pushed it behind a horizontal scrollbar. */
 .wrapcol{white-space:normal;min-width:260px;max-width:460px;line-height:1.45}
 @media (max-width:620px){.wrapcol{min-width:180px}}
+/* The verdict carries a label plus any number of paralogue names, so on
+   nowrap it grew to 377 px of a 1040 px container and pushed the two action
+   buttons off the right edge. Measured on SAXO2: the table needed 1177 px.
+   Wrapping it is what makes the table FIT, instead of making the user hunt
+   for a scrollbar to reach a button. */
+.wrapv{white-space:normal;min-width:120px;max-width:230px;line-height:1.5}
+@media (max-width:620px){.wrapv{min-width:96px}}
 th{background:var(--surface-2);font-size:10.5px;letter-spacing:.055em;text-transform:uppercase;color:var(--fg-dim);font-weight:600;position:sticky;top:0}
 tbody tr:last-child td{border-bottom:0}
 tbody tr.sel{background:var(--accent-soft)}

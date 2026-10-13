@@ -387,14 +387,16 @@ export function renderFinal(){
       <td class="num-c">${fmt(g.rs2)}</td><td class="num-c">${fmt(g.cfd)}</td><td class="num-c">${fmt(g.mit)}</td>
       <td class="num-c">${fmt(g.oofFinal)}</td>
       <td class="num-c">${g.mm?g.mm.join("/"):(g.offTotal!=null?"Σ "+g.offTotal:"—")}</td>
-      <td>${v}${ctxc?" "+ctxc:""}</td>
+      <td class="wrapv">${v}${ctxc?" "+ctxc:""}</td>
       <td class="num-c">${out?"":`<button class="mini-btn" data-handoff="sanger" data-seq="${g.spacer}" type="button"
           title="${fr?"Dessiner les primers Sanger pour ce guide":"Design the Sanger primers for this guide"}">Sanger</button>
         <button class="mini-btn" data-handoff="qpcr" data-seq="${g.spacer}" type="button"
           title="${fr?"Dessiner les amorces RT-qPCR pour ce guide":"Design the RT-qPCR primers for this guide"}">qPCR</button>`}</td></tr>`;
   }).join("");
   const hk=["f.rank","f.S","g.spacer","g.pam","g.strand","f.rs2","f.cfd","f.mit","g.oof","f.mm","f.verdict","f.handoff"];
-  $("finalWell").innerHTML=`<div class="well"><table><thead><tr>${head.map((h,i)=>th("final",i,h,"",hk[i])).join("")}</tr></thead><tbody>${body}</tbody></table></div>${sortHint()}
+  // Verdict is the one column whose width is driven by data (paralogue names).
+  const hcls=["","","","","","","","","","","wrapv",""];
+  $("finalWell").innerHTML=`<div class="well"><table><thead><tr>${head.map((h,i)=>th("final",i,h,hcls[i],hk[i])).join("")}</tr></thead><tbody>${body}</tbody></table></div>${sortHint()}
    ${S.flat&&nOk>1?`<div class="note warn">${fr
      ?`<b>Ce classement ne sépare rien.</b> Tous les guides retenus tiennent dans moins de 4 points sur 100, soit en dessous de la résolution des prédicteurs d'efficacité. Prenez-les comme équivalents et départagez-les sur autre chose : position dans l'exon, variant commun ou répétition sous le protospacer, facilité de la PCR de validation.`
      :`<b>This ranking separates nothing.</b> Every kept guide falls within 4 points out of 100, below the resolution of the efficiency predictors. Treat them as equivalent and choose on something else: position in the exon, a common variant or repeat under the protospacer, ease of the validation PCR.`}</div>`:""}
