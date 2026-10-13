@@ -6,6 +6,7 @@ import {F} from "./core/i18n.js";
 import {S} from "./core/state.js";
 import {gencodeTx, jget, locateGene, refseqTx} from "./data/ucsc.js";
 import {applyDomains, fetchDomains} from "./data/uniprot.js";
+import {annotate, fetchContext} from "./data/variants.js";
 import {renderCrispor, renderExons, renderFinal, renderGuides} from "./ui/render.js";
 import {SORT} from "./ui/sort.js";
 
@@ -82,6 +83,21 @@ export async function chooseExon(n){
     hits.sort((a,b)=>(a.fails.length-b.fails.length)||(b.pre-a.pre));
     hits.forEach((g,i)=>{g.rank=i+1;});   // stable pre-selection rank, survives sorting
     S.guides=hits;
+    /* Common variants and repeats under each protospacer: one query per exon
+       window covers every candidate. Deliberately not awaited before the table
+       is shown — the annotation is a bonus, and a slow or failing UCSC track
+       must not hold the design hostage. The table redraws when it lands. */
+    S.ctx=null;
+    fetchContext(S.cfg.species,S.ref.chrom,start,end).then(ctx=>{
+      if(S.seqStart!==start) return;              // user moved on to another exon
+      S.ctx=ctx;
+      S.guides.forEach(g=>annotate(g,ctx,(S.cfg&&S.cfg.nuc)||"wt"));
+      renderGuides();
+      if(S.final&&S.final.length){
+        S.final.forEach(g=>annotate(g,ctx,(S.cfg&&S.cfg.nuc)||"wt"));
+        renderFinal();
+      }
+    }).catch(()=>{});
     // Which nuclease actually suits THIS target? Rather than leave the user to
     // guess from seven names, scan the same window with every enzyme and count
     // what each one finds. The answer is sequence-dependent: a GC-rich exon is

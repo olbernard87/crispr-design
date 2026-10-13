@@ -15,6 +15,7 @@ import {NUC} from "../bio/nucleases.js";
 import {$, copy} from "../core/dom.js";
 import {F, L} from "../core/i18n.js";
 import {S} from "../core/state.js";
+import {chips as ctxChips} from "../data/variants.js";
 import {renderMap} from "./map.js";
 import {sortHint, sortRows, th} from "./sort.js";
 
@@ -127,8 +128,8 @@ export function renderExons(){
 
 export function renderGuides(){
   const fr=S.lang==="fr";
-  const head=fr?["#","Brin","Spacer 20 nt (à commander)","PAM","GC %","OOF","Coupure","Critères"]
-               :["#","Strand","Spacer 20 nt (to order)","PAM","GC %","OOF","Cut","Gates"];
+  const head=fr?["#","Brin","Spacer 20 nt (à commander)","PAM","GC %","OOF","Coupure","Critères","Séquence du donneur"]
+               :["#","Strand","Spacer 20 nt (to order)","PAM","GC %","OOF","Cut","Gates","Donor sequence"];
   const body=sortRows("guide",S.guides).map(g=>{
     const chips=g.fails.length
       ? g.fails.map(f=>`<span class="chip c-fail">${f}</span>`).join(" ")
@@ -140,9 +141,10 @@ export function renderGuides(){
       <td class="num-c">${g.gc.toFixed(0)}</td>
       <td class="num-c">${g.oof==null?"—":g.oof.toFixed(0)}</td>
       <td class="num-c">${(g.cut+1).toLocaleString("en-US")}</td>
-      <td>${chips}</td></tr>`;
+      <td>${chips}</td>
+      <td>${ctxChips(g,fr)||'<span style="color:var(--fg-faint)">—</span>'}</td></tr>`;
   }).join("");
-  const hk=["g.n","g.strand","g.spacer","g.pam","g.gc","g.oof","g.cut","g.gates"];
+  const hk=["g.n","g.strand","g.spacer","g.pam","g.gc","g.oof","g.cut","g.gates","g.ctx"];
   $("guideWell").innerHTML=`<div class="well"><table><thead><tr>${head.map((h,i)=>th("guide",i,h,"",hk[i])).join("")}</tr></thead><tbody>${body}</tbody></table></div>${sortHint()}
     ${nucPanel(fr)}
     <div class="note">${(()=>{const z=NUC(S.cfg&&S.cfg.nuc);return fr
@@ -335,6 +337,7 @@ export function renderFinal(){
           : `<span class="chip c-mut"${w}>${fr?"réserve":"backup"}</span>`)
         +(g.unverified?` <span class="chip c-warn">G1 ${fr?"partiel":"partial"}</span>`:"")
         +(g.exon3?` <span class="chip c-warn">${g.exon3} ${fr?"exon. 3MM":"exonic 3MM"}</span>`:"");
+    const ctxc=ctxChips(g,fr);
     return `<tr class="${out?"dead":(top?"sel":"")}">
       <td class="num-c">${g.finalRank||"—"}</td>
       <td class="num-c"><b>${g.notScored?"—":g.S.toFixed(1)}</b></td>
@@ -343,7 +346,7 @@ export function renderFinal(){
       <td class="num-c">${fmt(g.rs2)}</td><td class="num-c">${fmt(g.cfd)}</td><td class="num-c">${fmt(g.mit)}</td>
       <td class="num-c">${fmt(g.oofFinal)}</td>
       <td class="num-c">${g.mm?g.mm.join("/"):(g.offTotal!=null?"Σ "+g.offTotal:"—")}</td>
-      <td>${v}</td>
+      <td>${v}${ctxc?" "+ctxc:""}</td>
       <td class="num-c">${out?"":`<button class="mini-btn" data-handoff="sanger" data-seq="${g.spacer}" type="button"
           title="${fr?"Dessiner les primers Sanger pour ce guide":"Design the Sanger primers for this guide"}">Sanger</button>
         <button class="mini-btn" data-handoff="qpcr" data-seq="${g.spacer}" type="button"

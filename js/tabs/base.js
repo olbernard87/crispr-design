@@ -181,7 +181,7 @@ export function renderBase(){
       ?"Détruire un site d'épissage ne garantit pas un knock-out : la cellule peut utiliser un site cryptique voisin, sauter l'exon en conservant le cadre, ou retenir l'intron. Vérifiez le transcrit par RT-PCR, pas seulement l'ADN."
       :"Destroying a splice site does not guarantee a knockout: the cell may use a nearby cryptic site, skip the exon in frame, or retain the intron. Check the transcript by RT-PCR, not only the DNA."}</div>`:""}
     <div class="sorthint">${fr
-      ?"Spécificité non évaluée : les éditeurs de base ont leurs propres off-targets, y compris indépendants du guide pour certains CBE. Passez chaque spacer par CRISPOR, et validez par séquençage de l'amplicon plutôt que par TIDE, qui ne lit que les indels."
-      :"Specificity not assessed: base editors have their own off-targets, some guide-independent for certain CBEs. Run each spacer through CRISPOR, and validate by amplicon sequencing rather than TIDE, which only reads indels."}</div>
+      ?"Spécificité non évaluée : les éditeurs de base ont leurs propres off-targets, y compris indépendants du guide pour certains CBE. Passez chaque spacer par CRISPOR, et validez par séquençage de l'amplicon, analysé par CRISPResso2 en mode base editor, plutôt que par TIDE, qui ne lit que les indels."
+      :"Specificity not assessed: base editors have their own off-targets, some guide-independent for certain CBEs. Run each spacer through CRISPOR, and validate by amplicon sequencing, analysed with CRISPResso2 in base-editor mode, rather than TIDE, which only reads indels."}</div>
     ${xlRow("base",fr)}`;
 }
