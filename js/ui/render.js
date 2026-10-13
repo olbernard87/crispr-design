@@ -133,7 +133,14 @@ export function renderGuides(){
   const body=sortRows("guide",S.guides).map(g=>{
     // Failures delete a guide, warnings only mark it: both have to be visible,
     // or a demoted criterion silently becomes no criterion at all.
-    const wc=(g.warns||[]).map(f=>`<span class="chip c-warn">${f}</span>`).join(" ");
+    const wc=(g.warns||[]).map(f=>{
+      const sev=f==="GC!";
+      return `<span class="chip ${sev?"c-fail":"c-warn"}" data-tip="${att(sev
+        ? (fr?`GC de ${g.gc.toFixed(0)} %, hors de 25–85 %. À ce niveau l'hybridation du spacer est mauvaise en soi : trop bas il ne tient pas sur sa cible, trop haut il tient partout. Ce guide n'est pas éliminé — aucun seuil publié ne justifie de le supprimer — mais il part avec un handicap qu'un bon score RS2 ne compense pas. Si tous les guides de cet exon sont dans ce cas, changez d'exon.`
+             :`GC of ${g.gc.toFixed(0)} %, outside 25–85 %. At that level the spacer hybridises badly in itself: too low it will not hold on its target, too high it holds everywhere. The guide is not eliminated — no published threshold justifies deleting it — but it starts with a handicap a good RS2 does not offset. If every guide in this exon looks like this, change exon.`)
+        : (fr?`GC de ${g.gc.toFixed(0)} %, hors de la fourchette confortable 35–75 % mais pas extrême. C'est un avertissement, pas un rejet : le GC est un déterminant continu, déjà pris en compte par le score RS2, et aucune publication ne fixe de coupure nette. Comparez avec les autres guides plutôt que d'écarter celui-ci d'office.`
+             :`GC of ${g.gc.toFixed(0)} %, outside the comfortable 35–75 % band but not extreme. This is a warning, not a rejection: GC is a continuous determinant already captured by the RS2 score, and no publication sets a sharp cut. Compare against the other guides rather than discarding this one outright.`))}" tabindex="0">${f}</span>`;
+    }).join(" ");
     const chips=(g.fails.length
       ? g.fails.map(f=>`<span class="chip c-fail">${f}</span>`).join(" ")
       : (wc?"":(g.needG?"":`<span class="chip c-pass">ok</span>`)))
@@ -340,7 +347,13 @@ export function renderFinal(){
           ? `<span class="chip c-pass"${w}>${fr?`Choix n° ${g.finalRank}`:`Choice #${g.finalRank}`}</span>`
           : `<span class="chip c-mut"${w}>${fr?"réserve":"backup"}</span>`)
         +(g.unverified?` <span class="chip c-warn">G1 ${fr?"partiel":"partial"}</span>`:"")
-        +(g.exon3?` <span class="chip c-warn">${g.exon3} ${fr?"exon. 3MM":"exonic 3MM"}</span>`:"");
+        +(g.exon3?` <span class="chip c-warn" data-tip="${att(
+            (g.exon3Genes&&g.exon3Genes.length)
+            ? (fr?`Cibles hors cible dans la séquence codante de ${g.exon3Genes.join(", ")}, à 3 mésappariements. Dans une famille de paralogues c'est l'écueil principal : les sites à 3 MM se concentrent dans le paralogue à cause de la conservation de séquence, et vous pouvez obtenir un knock-out propre du gène visé accompagné d'une édition du gène auquel vous le comparez. Vérifiez ces loci par séquençage avant d'interpréter le phénotype. Ce guide est classé après tous les guides sans cible exonique.`
+                 :`Off-target sites in the coding sequence of ${g.exon3Genes.join(", ")}, at 3 mismatches. In a paralogous family this is the main trap: 3 MM sites concentrate in the paralogue because of sequence conservation, so you can get a clean knockout of your target plus an edit in the gene you are comparing it against. Sequence those loci before interpreting the phenotype. This guide ranks after every guide with no exonic off-target.`)
+            : (fr?`${g.exon3} cible(s) hors cible en séquence codante à 3 mésappariements, gène non nommé par le fichier CRISPOR. Ce guide est classé après tous les guides sans cible exonique : un indel dans la CDS d'un autre gène produit un second knock-out dont vous ne saurez rien.`
+                 :`${g.exon3} off-target site(s) in coding sequence at 3 mismatches, gene not named by the CRISPOR file. This guide ranks after every guide with no exonic off-target: an indel in another gene's CDS is a second knockout you will not know about.`)
+          )}" tabindex="0">${g.exon3Genes&&g.exon3Genes.length?(fr?"3MM exon. ":"exonic 3MM ")+g.exon3Genes.slice(0,2).join(", "):g.exon3+(fr?" exon. 3MM":" exonic 3MM")}</span>`:"");
     const ctxc=ctxChips(g,fr);
     return `<tr class="${out?"dead":(top?"sel":"")}">
       <td class="num-c">${g.finalRank||"—"}${g.tier&&S.tieMax>1?`<span class="chip c-mut" style="margin-left:5px" data-tip="${att(fr?`Niveau ${g.tier}. Les guides d'un même niveau sont séparés par moins de 4 points sur 100, ce qui est en dessous de la résolution des prédicteurs : leur ordre relatif n'est pas une information. Choisissez à l'intérieur d'un niveau sur un autre critère — position dans l'exon, variants, répétitions, facilité de validation.`:`Tier ${g.tier}. Guides in the same tier are separated by less than 4 points out of 100, below the resolution of the predictors: their relative order is not information. Choose within a tier on another criterion — position in the exon, variants, repeats, ease of validation.`)}" tabindex="0">T${g.tier}</span>`:""}</td>

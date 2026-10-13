@@ -87,7 +87,13 @@ export function gates(g,cfg){
   if(u6&&t>=6) f.push("T"+t);
   else if(u6&&t>=4) w.push("T"+t);
   const gc=GC(g.spacer);
-  if(gc<35||gc>75) w.push("GC");
+  /* Two bands, because "warning" should not read the same at 34 % and at 20 %.
+     35-75 is the conventional comfort range; outside 25-85 the spacer really
+     does hybridise badly and no amount of ranking rescues it. Neither band
+     eliminates - the measurement showed gating here cost 64 % of candidates in
+     AT-rich sequence, for a threshold no publication supports. */
+  if(gc<25||gc>85){ w.push("GC!"); g.gcSevere=true; }
+  else if(gc<35||gc>75) w.push("GC");
   // The U6 5'-G rule applies to an sgRNA, whose spacer IS the transcript's
   // 5' end. A Cas12a crRNA begins with its direct repeat, so the spacer is
   // unconstrained and flagging it would reject perfectly good guides.

@@ -70,10 +70,23 @@ function parseOfftargets(text){
     const mm=parseInt(c[iM],10);
     if(!isFinite(mm)) continue;
     const key=seq.slice(0,20);
-    const a=agg[key]||(agg[key]={counts:[0,0,0,0,0],exon3:0,total:0});
+    const a=agg[key]||(agg[key]={counts:[0,0,0,0,0],exon3:0,exon3Genes:[],total:0});
     if(mm<=4) a.counts[mm]++;
     a.total++;
-    if(mm===3 && iL>=0 && /^exon/i.test(String(c[iL]||"").trim())) a.exon3++;
+    /* Keep the GENE an exonic off-target lands in, not just the count. For a
+       paralogous family the 3-mismatch hits concentrate in the paralogue's
+       coding sequence precisely because of conservation, so "2 exonic 3MM" and
+       "3MM exonic in KRT5" are different pieces of information: one is a
+       number, the other tells you the experiment may co-edit the gene you are
+       comparing against. CRISPOR carries it in locusDesc and it was discarded. */
+    if(mm===3 && iL>=0){
+      const d=String(c[iL]||"").trim();
+      if(/^exon/i.test(d)){
+        a.exon3++;
+        const g=d.replace(/^exon[:\s]*/i,"").split(/[\s,;(]/)[0].trim();
+        if(g&&!/^\d+$/.test(g)&&a.exon3Genes.indexOf(g)<0&&a.exon3Genes.length<4) a.exon3Genes.push(g);
+      }
+    }
   }
   return Object.keys(agg).length?agg:null;
 }
@@ -147,8 +160,8 @@ export function parseCrispor(rawIn){
     // The off-targets file, when loaded, supersedes the Guides file's single
     // total: only it carries the per-mismatch breakdown the gate needs.
     const ot=S.offt?S.offt[g.spacer]:null;
-    let mm=r?r.mm:null, offTotal=r?r.offTotal:null, exon3=null;
-    if(ot){ mm=ot.counts.slice(0,4); offTotal=ot.total; exon3=ot.exon3; }
+    let mm=r?r.mm:null, offTotal=r?r.offTotal:null, exon3=null, exon3Genes=[];
+    if(ot){ mm=ot.counts.slice(0,4); offTotal=ot.total; exon3=ot.exon3; exon3Genes=ot.exon3Genes||[]; }
     // Absent from the pasted table is "not assessed", never "rejected":
     // a partial paste must not look like a wall of failures.
     // `why` records WHICH of G1's two conditions failed and with what value, so
@@ -165,7 +178,7 @@ export function parseCrispor(rawIn){
       }
       else if(!unverified) unverified="MM";
     }
-    return Object.assign({},g,{cfd,mit,rs2,oofFinal,mm,offTotal,exon3,gateFail,unverified,notScored,why});
+    return Object.assign({},g,{cfd,mit,rs2,oofFinal,mm,offTotal,exon3,exon3Genes,gateFail,unverified,notScored,why});
   });
   if(!matched){say("st4",F().noMatch,true);return;}
 
@@ -188,7 +201,15 @@ export function parseCrispor(rawIn){
   S.spread=sc.spread;
   S.flat=sc.flat||sc.spread<4;     // below 4 points the order is noise
 
-  out.sort((a,b)=>(a.notScored?1:0)-(b.notScored?1:0)||(a.gateFail?1:0)-(b.gateFail?1:0)||b.S-a.S);
+  /* A guide with an exonic off-target at 3 mismatches ranks below every clean
+     guide, whatever its score. Not a gate: making it eliminating would empty
+     the pool on exactly the paralogous families where a guide is hardest to
+     find, and the data comes from CRISPOR's OPTIONAL off-targets file, so a
+     gate would fire for users who load it and silently not exist for those who
+     do not. Demotion costs nothing when the file is absent. */
+  const risky=g=>(g.exon3||0)>0?1:0;
+  out.sort((a,b)=>(a.notScored?1:0)-(b.notScored?1:0)||(a.gateFail?1:0)-(b.gateFail?1:0)
+                 ||risky(a)-risky(b)||b.S-a.S);
   const tl=tiers(ref.map((_,i)=>sc.scores[i]),4);
   ref.forEach((g,i)=>{ g.tier=tl[i]; });
   S.tieMax=tl.length?Math.max(...tl):0;

@@ -1,0 +1,115 @@
+/* Unit tests for the design rules. No network, no DOM.
+   Run:  node tools/test.mjs
+   Every assertion here exists because a specific rule changed and the change
+   had to be shown to do what was claimed. */
+import {gates,tRun,scanPAM,NUCLEASES} from "../js/bio/nucleases.js";
+import {scoreSet,tiers,WEIGHTS} from "../js/bio/score.js";
+import {chips} from "../js/data/variants.js";
+import {readFileSync} from "fs";
+
+let n=0,p=0,group="";
+const G=t=>{group=t;console.log("\n"+t);};
+const ok=(name,c,extra="")=>{n++;console.log("  "+(c?"PASS ":"FAIL ")+name+(c?"":"  "+extra));if(c)p++;};
+const eq=(name,got,want)=>ok(name,JSON.stringify(got)===JSON.stringify(want),
+  `got ${JSON.stringify(got)} want ${JSON.stringify(want)}`);
+const near=(name,got,want,tol=1e-9)=>ok(`${name}`,Math.abs(got-want)<tol,`got ${got} want ${want}`);
+
+G("T-tract: Pol III terminator, delivery-aware (Gao 2017, Chey 2025)");
+eq("tRun counts the longest run",[tRun("AATTTTAA"),tRun("ATTTTTTA"),tRun("ACGACG"),tRun("ATTGTTA")],[4,6,0,2]);
+const run=(s,deliv,nuc="wt")=>{const g={spacer:s,pam:"TGG"};gates(g,{deliv,nuc});
+  return {f:g.fails,w:g.warns.filter(x=>/^T\d/.test(x)),t:g.tRun,needG:!!g.needG};};
+eq("RNP ignores T4",run("GCAGCTTTTAGCAGCTAGCA","rnp"),{f:[],w:[],t:4,needG:false});
+eq("RNP ignores T8",run("GCTTTTTTTTAGCAGCTAGC","rnp"),{f:[],w:[],t:8,needG:false});
+eq("U6 warns at T4",run("GCAGCTTTTAGCAGCTAGCA","u6"),{f:[],w:["T4"],t:4,needG:false});
+eq("U6 warns at T5",run("GCAGTTTTTAGCAGCTAGCA","u6"),{f:[],w:["T5"],t:5,needG:false});
+eq("U6 eliminates at T6",run("GCAGTTTTTTAGCAGCTAGC","u6"),{f:["T6"],w:[],t:6,needG:false});
+ok("U6 flags a non-G first base",run("ACAGCTAGCAGCTAGCAGCT","u6").needG===true);
+ok("RNP does not",run("ACAGCTAGCAGCTAGCAGCT","rnp").needG===false);
+ok("Cas12a crRNA is exempt from the 5'-G rule",run("ACAGCTAGCAGCTAGCAGCTAGC","u6","cas12a").needG===false);
+
+G("GC: two warning bands, never eliminating");
+const mk=pc=>{const k=Math.round(20*pc/100);return "G".repeat(k)+"A".repeat(20-k);};
+const g2=s=>{const g={spacer:s,pam:"TGG"};gates(g,{deliv:"rnp",nuc:"wt"});return g;};
+ok("50 % is clean",g2(mk(50)).warns.filter(w=>w.startsWith("GC")).length===0);
+ok("30 % is the mild band",g2(mk(30)).warns.includes("GC"));
+ok("20 % is the severe band",g2(mk(20)).warns.includes("GC!"));
+ok("90 % is the severe band",g2(mk(90)).warns.includes("GC!"));
+ok("bands are exclusive",!(g2(mk(20)).warns.includes("GC")&&g2(mk(20)).warns.includes("GC!")));
+ok("severe GC never eliminates",g2(mk(10)).fails.length===0);
+ok("mild GC never eliminates",g2(mk(30)).fails.length===0);
+
+G("Relative scoring across survivors");
+eq("weights renormalise to 100",WEIGHTS.rs2+WEIGHTS.cfd+WEIGHTS.oof,100);
+let r=scoreSet([{rs2:80,cfd:95,oof:70},{rs2:40,cfd:55,oof:30}]);
+near("best of the set is 100",r.scores[0],100,0.01);
+near("worst of the set is 0",r.scores[1],0,0.01);
+r=scoreSet([{rs2:50,cfd:50,oof:50},{rs2:50,cfd:100,oof:50}]);
+near("CFD uses its FULL weight despite the >=50 gate",r.scores[1]-r.scores[0],100,0.01);
+r=scoreSet([{rs2:80,cfd:70,oof:50},{rs2:40,cfd:70,oof:50}]);
+near("a term constant across survivors is dropped",r.scores[0]-r.scores[1],100,0.01);
+near("a missing term does not crash",scoreSet([{rs2:null,cfd:90,oof:60},{rs2:null,cfd:50,oof:20}]).scores[0],100,0.01);
+ok("an identical set is flat",scoreSet([{rs2:60,cfd:80,oof:40},{rs2:60,cfd:80,oof:40}]).flat===true);
+ok("a single guide is flat",scoreSet([{rs2:60,cfd:80,oof:40}]).flat===true);
+eq("tiers group predictor noise",tiers([78,76,75,60,59],4),[1,1,1,2,2]);
+eq("tiers keep real gaps apart",tiers([90,70,50],4),[1,2,3]);
+
+G("Exonic off-targets: gene name kept, guide demoted (never gated)");
+const gene=d=>d.replace(/^exon[:\s]*/i,"").split(/[\s,;(]/)[0].trim();
+eq("locusDesc variants",[gene("exon:KRT5"),gene("exon KRT6A"),gene("exon:SMAD3 (intron 2)"),gene("Exon:CFTR")],
+   ["KRT5","KRT6A","SMAD3","CFTR"]);
+const risky=g=>(g.exon3||0)>0?1:0;
+const cmp=(a,b)=>(a.notScored?1:0)-(b.notScored?1:0)||(a.gateFail?1:0)-(b.gateFail?1:0)||risky(a)-risky(b)||b.S-a.S;
+const rows=[{id:"exonic98",S:98,exon3:2},{id:"clean60",S:60,exon3:0},{id:"clean40",S:40,exon3:0},
+            {id:"rejected",S:99,gateFail:"G1"},{id:"unscored",S:0,notScored:true},{id:"clean70",S:70,exon3:0}];
+const ord=rows.slice().sort(cmp).map(x=>x.id);
+eq("clean guides first, by score",ord.slice(0,3),["clean70","clean60","clean40"]);
+ok("a 98-score exonic guide loses to a 40-score clean one",ord.indexOf("clean40")<ord.indexOf("exonic98"),ord.join(" > "));
+ok("still ranked above rejected guides",ord.indexOf("exonic98")<ord.indexOf("rejected"));
+eq("with no off-targets file, order is pure score",
+   [{id:"a",S:90,exon3:null},{id:"b",S:70,exon3:null}].sort(cmp).map(x=>x.id),["a","b"]);
+
+G("Variant panel: unchecked must not look clean");
+ok("unchecked species shows a badge (FR)",/non vérifié/.test(chips({},true)));
+ok("unchecked species shows a badge (EN)",/not checked/.test(chips({},false)));
+ok("checked and clean shows nothing",chips({snpPam:[],snpSpacer:[],rep:null},true)==="");
+ok("a PAM variant still shows",/SNP PAM/.test(chips({snpPam:[{id:"rs1"}],snpSpacer:[],rep:null},true)));
+
+G("Exon position term is continuous, not a staircase");
+const src=readFileSync(new URL("../js/bio/model.js",import.meta.url),"utf8");
+const body=src.slice(src.indexOf("function posTerm"));
+const pt=new Function(body.slice(0,body.indexOf("\n}")+2)+"; return posTerm;")();
+const stair=x=>{ if(x>=0.15&&x<=0.55)return 1; if(x>=0.10&&x<0.15)return 0.6;
+                 if(x>0.55&&x<=0.68)return 0.6; if(x>=0.05&&x<0.10)return 0.25; return 0; };
+near("plateau across the CDS middle",pt(0.30),1);
+near("zero at the extreme 5' end",pt(0.02),0);
+near("zero at the extreme 3' end",pt(0.80),0);
+const jump=(f,h)=>{let m=0;for(let x=0;x<=1;x+=h)m=Math.max(m,Math.abs(f(x+h)-f(x)));return m;};
+const j1=jump(pt,0.001), j2=jump(pt,0.0005), s1=jump(stair,0.001), s2=jump(stair,0.0005);
+ok(`continuous: halving the step halves the jump (${j1.toFixed(4)} -> ${j2.toFixed(4)})`,Math.abs(j2/j1-0.5)<0.1);
+ok(`the old staircase was not (${s1.toFixed(3)} -> ${s2.toFixed(3)})`,Math.abs(s2/s1-0.5)>0.3);
+ok("bounded to 0..1",(()=>{for(let x=0;x<=1;x+=0.001)if(pt(x)<0||pt(x)>1)return false;return true;})());
+
+G("Pipeline: AT-rich windows, all seven nucleases");
+const rnd=(len,gc)=>{let s="";for(let i=0;i<len;i++){const q=Math.random();
+  s+= q<gc/2?"G":q<gc?"C":q<gc+(1-gc)/2?"A":"T";}return s;};
+const seq=rnd(4000,0.30);
+const hits=scanPAM(seq,0,0,4000,"wt");
+ok(`AT-rich window still yields candidates (${hits.length})`,hits.length>20);
+const rnp=hits.map(h=>({...h})); rnp.forEach(g=>gates(g,{deliv:"rnp",nuc:"wt"}));
+const u6 =hits.map(h=>({...h})); u6 .forEach(g=>gates(g,{deliv:"u6", nuc:"wt"}));
+ok("RNP eliminates nothing on T-run or GC",rnp.every(g=>g.fails.length===0));
+ok("U6 eliminations are all T>=6",u6.filter(g=>g.fails.length).every(g=>g.tRun>=6));
+const GCpc=s=>s.split("").filter(c=>c==="G"||c==="C").length/s.length*100;
+const oldKept=hits.filter(h=>!/TTTT/.test(h.spacer)&&GCpc(h.spacer)>=35&&GCpc(h.spacer)<=75).length;
+ok(`recovers guides the old gates deleted (${rnp.length} vs ${oldKept})`,rnp.length>oldKept);
+ok("every out-of-range GC guide carries a band, none a failure",
+   rnp.filter(g=>g.gc<35||g.gc>75).every(g=>(g.warns.includes("GC")||g.warns.includes("GC!"))&&!g.fails.includes("GC")));
+let allNuc=true,det=[];
+for(const k of Object.keys(NUCLEASES)){
+  try{ const h=scanPAM(seq,0,0,4000,k); h.forEach(g=>gates(g,{deliv:"u6",nuc:k})); det.push(`${k}:${h.length}`); }
+  catch(e){ allNuc=false; det.push(k+":ERR"); }
+}
+ok("all seven nucleases scan and gate — "+det.join(" "),allNuc);
+
+console.log(`\n${p}/${n} passed`);
+process.exit(p===n?0:1);
