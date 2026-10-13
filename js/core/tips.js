@@ -150,7 +150,7 @@ export function showTip(el){
 
 export function hideTip(){tipEl.hidden=true;}
 
-export const METHOD_IDS=["m-h1","m-p1","m-h2","m-p2","m-p3","m-h2b","m-p2b","m-r1","m-r2","m-r3","m-r4","m-h3","m-p4","m-h4","m-p5","m-p6","m-h5","m-p7","m-p8","m-h6","m-p9","m-h7","m-m1","m-m2","m-m3","m-h9","m-p10","m-p11","m-p12","m-p13","m-h8","m-src2","m-src","d-h1","d-p1","d-t1","d-t2","d-t3","d-nb","d-nt","d-p2","f-txt"];
+export const METHOD_IDS=["m-h1","m-p1","m-h2","m-p2","m-p3","m-h2b","m-p2b","m-r1","m-r2","m-r3","m-r4","m-h3","m-p4","m-h4","m-p5","m-p6","m-h5","m-p7","m-p8","m-h6","m-p9","m-h7","m-m1","m-m2","m-m3","m-h9","m-p10","m-p11","m-p12","m-p13","m-h8","m-src2","m-src","d-h1","d-p1","d-t1","d-t2","d-t3","d-sponl","d-nb","d-nt","d-p2","f-txt"];
 
 const METHOD_EN={
  "m-h1":"What this site does, and what it does not",
@@ -189,7 +189,8 @@ const METHOD_EN={
  "d-h1":"Keeping the site alive",
  "d-p1":"The site is free, with no account and no tracking. There is no server and no database: every calculation runs in your browser, and the only outbound requests go to the public UCSC Genome Browser API. Donations cover the domain name and hosting.",
  "d-t1":"The domain name for one year.","d-t2":"Hosting and the certificate for one year.","d-t3":"A year of domain name, hosting and certificate, and the development time that goes with it.",
- "d-nb":"Not active yet.","d-nt":"The donation platform is not in place yet. Nothing is collected on this page and no payment is possible for now.",
+ "d-spon":"Support on GitHub Sponsors","d-sponl":"Support on GitHub Sponsors",
+ "d-nb":"Not active yet.","d-nt":"The GitHub Sponsors account is not validated yet: the button leads to the page, but no payment is possible until enrolment is complete. Nothing is collected on this site, which has neither a server nor a database.",
  "d-p2":"If you use this site in published work, a line in the acknowledgements helps more than a donation.",
  "f-txt":"No data is stored. Calculations run in your browser. Genomic data: UCSC Genome Browser.",
 };

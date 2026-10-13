@@ -1,0 +1,5 @@
+# Renders the Sponsor button on the repository page.
+# It only does anything once GitHub Sponsors onboarding is complete for this
+# account (Stripe details and tax forms); until then the button leads to an
+# enrolment page rather than a working checkout.
+github: [olbernard87]

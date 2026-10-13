@@ -116,7 +116,10 @@ td.num-c,th.num-c{text-align:right;font-variant-numeric:tabular-nums;font-family
 .kv b{font-family:var(--font-mono);font-weight:600}
 
 /* prose */
-.prose{max-width:66ch}
+/* The Method tab is long-form prose and shares the Donate view's measure: the
+   same 72ch column, centred in the page. The text itself stays left-aligned —
+   centring a page of running text is unreadable. */
+.prose{max-width:72ch;margin-left:auto;margin-right:auto}
 .prose h2{font-size:18px;margin:30px 0 9px}
 .prose h3{font-size:14.5px;margin:22px 0 5px}
 .prose p,.prose li{color:var(--fg-dim);font-size:14.5px}
@@ -136,6 +139,11 @@ td.num-c,th.num-c{text-align:right;font-variant-numeric:tabular-nums;font-family
 .donate>p{color:var(--fg-dim);max-width:72ch;margin-left:auto;margin-right:auto}
 .donate .note{text-align:left;max-width:72ch;margin-left:auto;margin-right:auto}
 .donate .cite{margin-top:18px}
+.sponsor{display:inline-flex;align-items:center;gap:9px;background:var(--accent);color:var(--accent-fg);
+  border:0;border-radius:calc(var(--radius) - 3px);padding:11px 20px;font-size:15px;font-weight:600;
+  text-decoration:none;margin:4px 0 2px}
+.sponsor:hover{filter:brightness(1.08)}
+.sponsor svg{width:17px;height:17px;fill:currentColor;flex:none}
 .tier{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:22px 0}
 .tier div{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px 16px;text-align:center}
 .tier b{display:block;font-family:var(--font-mono);font-size:25px;color:var(--accent);font-weight:600;margin-bottom:5px}
