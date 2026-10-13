@@ -4,17 +4,30 @@ import {S} from "../core/state.js";
 export function tableRows(){
   const fr=S.lang==="fr";
   const hdr=fr
-   ?["Rang","Score S","Gène","Espèce","Génome","Exon","Transcrits ciblés","Longueur exon","% CDS","Brin","Chrom","Coupure (1-based)","Spacer 20 nt À COMMANDER","PAM NGG — NE PAS COMMANDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM","Off-targets exoniques à 3 MM","Délivrance","Nucléase","Source des scores"]
-   :["Rank","Score S","Gene","Species","Genome","Exon","Transcripts hit","Exon length","% CDS","Strand","Chrom","Cut (1-based)","Spacer 20 nt TO ORDER","PAM NGG — DO NOT ORDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM","Exonic off-targets at 3 MM","Delivery","Nuclease","Score source"];
-  const keep=S.final.filter(g=>g.finalRank&&g.finalRank<=S.cfg.n).sort((a,b)=>a.finalRank-b.finalRank);
-  const rows=keep.map((g,i)=>[
-    i+1, +g.S.toFixed(1), S.cfg.gene, {hg38:"Homo sapiens",mm39:"Mus musculus",rn7:"Rattus norvegicus"}[S.cfg.species], S.cfg.species,
+   ?["Rang","Verdict","Score S","Gène","Espèce","Génome","Exon","Transcrits ciblés","Longueur exon","% CDS","Brin","Chrom","Coupure (1-based)","Spacer 20 nt À COMMANDER","PAM NGG — NE PAS COMMANDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM","Off-targets exoniques à 3 MM","Délivrance","Nucléase","Source des scores"]
+   :["Rank","Verdict","Score S","Gene","Species","Genome","Exon","Transcripts hit","Exon length","% CDS","Strand","Chrom","Cut (1-based)","Spacer 20 nt TO ORDER","PAM NGG — DO NOT ORDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM","Exonic off-targets at 3 MM","Delivery","Nuclease","Score source"];
+  /* Every RANKED guide, not just the first cfg.n. The screen tells the user
+     "les prédicteurs on-target sont faibles : la réserve existe pour ça", and
+     then the file they actually order from silently dropped every backup -
+     so the one artefact that leaves the browser contradicted the advice given
+     beside it. The Verdict column carries the distinction instead, which is
+     also what the screen shows. Guides that failed a gate stay out: those are
+     rejected, not ranked. */
+  const keep=S.final.filter(g=>g.finalRank).sort((a,b)=>a.finalRank-b.finalRank);
+  const rows=keep.map(g=>[
+    g.finalRank,
+    g.finalRank<=S.cfg.n ? (fr?`choix n° ${g.finalRank}`:`choice ${g.finalRank}`)
+                         : (fr?"réserve":"backup"),
+    +g.S.toFixed(1), S.cfg.gene, {hg38:"Homo sapiens",mm39:"Mus musculus",rn7:"Rattus norvegicus"}[S.cfg.species], S.cfg.species,
     S.exon.n, `${S.exon.nTx}/${S.exon.nTot}`, S.exon.len, Math.round(100*S.exon.pos)+"%",
     g.strand, S.ref.chrom, g.cut+1,
     (g.needG?"g":"")+g.spacer, g.pam, Math.round(g.gc),
     g.rs2==null?"":Math.round(g.rs2), g.cfd==null?"":Math.round(g.cfd), g.mit==null?"":Math.round(g.mit),
     g.oofFinal==null?"":Math.round(g.oofFinal), g.mm?g.mm.join("/"):(g.offTotal!=null?"total "+g.offTotal:""),
-    g.exon3==null?"":g.exon3,
+    /* The count alone is not the actionable part: the screen shows
+       "3MM exon. STAC" and the paralogue's NAME is what tells you whether the
+       off-target matters. Carry it into the file too. */
+    g.exon3==null?"":(g.exon3+((g.exon3Genes&&g.exon3Genes.length)?" ("+g.exon3Genes.join(", ")+")":"")),
     S.cfg.deliv==="u6"?"U6 (plasmide/lentivirus)":"RNP", NUC(S.cfg.nuc).label,
     "CRISPOR + crispr-design.fr"
   ]);
