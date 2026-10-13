@@ -3,6 +3,7 @@
    Every assertion here exists because a specific rule changed and the change
    had to be shown to do what was claimed. */
 import {gates,tRun,scanPAM,NUCLEASES} from "../js/bio/nucleases.js";
+import {tMax,polyRank,typeIIS,nickFromPam} from "../js/tabs/prime.js";
 import {scoreSet,tiers,WEIGHTS} from "../js/bio/score.js";
 import {chips} from "../js/data/variants.js";
 import {readFileSync} from "fs";
@@ -165,15 +166,38 @@ G("Prime editing bounds (Doman 2022, Nat Protoc, PMC9799714)");
    sat below the protocol's ~20 nt minimum downstream homology, and no setting
    let the user raise it. */
 const homoFor=edLen => edLen===0 ? [7,12,17] : edLen>=5 ? [20,25,30] : [10,15,20];
-const RTT_MAX=74, PBSL=[8,10,12,13,15];
+/* Read the constants out of the SOURCE, not a copy. The previous version of
+   this block hard-coded PBSL here, so when the shipped file carried five PBS
+   lengths the tests still passed while the UI rendered a 15-row panel under a
+   heading promising 9. A test that restates the value it is checking tests
+   nothing. */
+const primeSrc=readFileSync(new URL("../js/tabs/prime.js",import.meta.url),"utf8");
+const litArr=(name)=>{
+  const m=primeSrc.match(new RegExp("const\\s+"+name+"\\s*=\\s*\\[([^\\]]*)\\]"));
+  if(!m) throw new Error("constant "+name+" not found in js/tabs/prime.js");
+  return m[1].split(",").map(x=>Number(x.trim()));
+};
+const litNum=(name)=>{
+  const m=primeSrc.match(new RegExp("const\\s+"+name+"\\s*=\\s*(\\d+)"));
+  if(!m) throw new Error("constant "+name+" not found in js/tabs/prime.js");
+  return Number(m[1]);
+};
+const PBSL=litArr("PBSL"), RTT_MAX=litNum("RTT_MAX");
 ok("substitution starts at the protocol's 7 nt minimum",homoFor(0)[0]===7);
 ok("edits >=5 nt start at the protocol's ~20 nt minimum",homoFor(6)[0]===20);
 ok("every indel>=5 option now meets 20 nt",homoFor(9).every(h=>h>=20),JSON.stringify(homoFor(9)));
 ok("the old grid could not: max was 16",Math.max(10,13,16)<20);
 ok("two longer lengths, 4-10 nt above the minimum (protocol)",
    homoFor(0).slice(1).every((h,i)=>h-homoFor(0)[0]>=4&&h-homoFor(0)[0]<=10+5*i));
-ok("PBS floor reaches the protocol's 8 nt",Math.min(...PBSL)===8);
-ok("PBS ceiling stays at 15",Math.max(...PBSL)===15);
+/* "PBS lengths of 10, 13, and 15 are promising candidates for most sites" -
+   Doman et al., Nat Protoc 2022. Three, not five: 8 and 12 belong to the
+   SECOND round, which the same protocol says only follows screen results. */
+ok("PBS panel is exactly the protocol's first-pass triple",
+   PBSL.length===3&&PBSL.join()==="10,13,15",JSON.stringify(PBSL));
+ok("the advertised 3 PBS x 3 RTT panel really is 9 constructs",
+   PBSL.length*homoFor(0).length===9);
+ok("every indel panel is 9 too",
+   PBSL.length*homoFor(6).length===9&&PBSL.length*homoFor(2).length===9);
 ok("RTT ceiling allows the protocol's observed optimum range (10-74)",RTT_MAX>=74);
 /* A 6 nt deletion with 20 nt homology needs reach+20; the old 40 cap left
    almost no room once reach grew. */
@@ -198,13 +222,36 @@ ok("a 45 nt PE3 nick is flagged off-band",offBand(45,false)===true);
 ok("a 60 nt PE3 nick is not",offBand(60,false)===false);
 ok("a PE3b nick is never flagged off-band",offBand(10,true)===false);
 
-G("pegRNA poly-U, which was never checked");
-const polyT=(sp,pbs,rtt)=>[sp,pbs,rtt].some(x=>/TTTT/.test(x));
-ok("TTTT in the spacer is caught",polyT("ACTTTTGCA","ACGT","ACGT"));
-ok("TTTT in the PBS is caught",polyT("ACGT","ACTTTTG","ACGT"));
-ok("TTTT in the RTT is caught",polyT("ACGT","ACGT","TTTTACG"));
-ok("a clean pegRNA is not flagged",!polyT("ACGTACG","ACGTAC","ACGTACG"));
-ok("the scaffold's own TTTT is not counted",!polyT("ACGT","ACGT","ACGT"));
+/* Poly-U, measured as PRIDICT measured it: over the spacer and over the
+   CONCATENATED RTT+PBS extension, graded 3/4/5. The previous version of this
+   block tested a per-component regex, which is the bug it was meant to guard. */
+G("pegRNA poly-U, graded and measured across the RTT/PBS junction");
+ok("tMax counts the longest run",tMax("ATTTTGA")===4&&tMax("TTAGGTTT")===3&&tMax("ACGA")===0);
+const jRTT="GGCATT", jPBS="TTACGA";
+ok("a run straddling the RTT/PBS junction is caught",polyRank("ACGTACGT",jRTT+jPBS).n===4);
+ok("...and the old per-component test provably missed it",
+   !/TTTT/.test(jRTT)&&!/TTTT/.test(jPBS));
+ok("3 consecutive T is mild (55 % -> 43 %)",polyRank("AAA","ACTTTGA").sev==="mild");
+ok("4 is bad (-> 10 %)",polyRank("AAA","ACTTTTGA").sev==="bad");
+ok("5 is dead (-> 1 %)",polyRank("AAA","ACTTTTTGA").sev==="dead");
+ok("a clean pegRNA is not flagged",polyRank("ACGT","ACGTTGA").sev===null);
+ok("the spacer is scanned too",polyRank("ACTTTTGA","ACGT").sev==="bad");
+
+G("Golden Gate Type IIS sites");
+ok("BsaI, both orientations",typeIIS("AAGGTCTCAA")[0]==="BsaI"&&typeIIS("AAGAGACCAA")[0]==="BsaI");
+ok("Esp3I/BsmBI, both orientations",
+   typeIIS("AACGTCTCAA")[0]==="Esp3I/BsmBI"&&typeIIS("AAGAGACGAA")[0]==="Esp3I/BsmBI");
+ok("a clean sequence has none",typeIIS("ACGTACGTACGTACGT").length===0);
+
+/* The U6 5' G, and the reason it must be PREPENDED. PRIDICT's library was
+   "g + 19bp protospacer"; substituting the first base would move the pairing
+   and therefore the nick, which is anchored 3 nt from the PAM. */
+G("U6 5' G");
+const needG=sp=>sp[0]!=="G";
+ok("a non-G spacer is flagged",needG("ATTAAAGAAAATATCATCTT"));
+ok("a G spacer is not",!needG("GTTAAAGAAAATATCATCTT"));
+ok("prepending keeps the nick 3 nt from the PAM, substituting would not",
+   ("G"+"ATTAAAGAAAATATCATCTT").length===21&&nickFromPam(21)===18&&nickFromPam(20)===17);
 
 console.log(`\n${p}/${n} passed`);
 process.exit(p===n?0:1);

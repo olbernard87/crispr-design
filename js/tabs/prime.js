@@ -1,5 +1,4 @@
 import {buildCds, buildExonModel} from "../bio/model.js";
-import {primerTm} from "../bio/primers.js";
 import {GC, RC} from "../bio/seq.js";
 import {$, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
@@ -9,6 +8,41 @@ import {gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 import {pamOk} from "./base.js";
 
 const SGRNA_SCAFFOLD="GTTTTAGAGCTAGAAATAGCAAGTTAAAATAAGGCTAGTCCGTTATCAACTTGAAAAAGTGGCACCGAGTCGGTGC";
+
+/* The nCas9(H840A) nick is 3 nt 5' of the PAM. Anchoring it to the PAM instead
+   of to the protospacer start is what keeps the arithmetic correct when the
+   spacer length is not 20 - which it stops being the moment a 5' G is
+   prepended for U6, giving a 21 nt spacer whose nick sits between 18 and 19.
+   Returns the LAST spacer position 5' of the nick. */
+export const nickFromPam = spacerLen => spacerLen-3;
+const SPACER_LEN=20;
+
+/** Longest run of consecutive T. */
+export function tMax(s){ let b=0,n=0; for(const c of s){ n=c==="T"?n+1:0; if(n>b)b=n; } return b; }
+
+/* Poly-T, measured the way PRIDICT measured it. Mathis et al., Nat Biotechnol
+   2023 define the quantity as "consecutive T bases in the spacer or extension
+   sequence (RTT + PBS)" - the extension CONCATENATED, so a run that straddles
+   the RTT/PBS junction counts. Checking RTT and PBS separately, which is what
+   this file did, misses exactly that case: an RTT ending TT followed by a PBS
+   starting TT is a 4T tract the old test called clean.
+   Their measured median editing efficiency: 55 % with no tract, 43 % at three
+   consecutive T, 10 % at four, 1 % at five. So this is graded, not binary, and
+   the step that matters is 3 -> 4, a 4.3-fold loss.
+   This is a Pol III effect and applies to U6-driven expression only; a
+   chemically synthesised pegRNA is unaffected. */
+export function polyRank(spacer,ext){
+  const n=Math.max(tMax(spacer),tMax(ext));
+  return n>=5?{n,sev:"dead"} : n===4?{n,sev:"bad"} : n===3?{n,sev:"mild"} : {n,sev:null};
+}
+
+/* Type IIS recognition sites that break the standard Golden Gate assembly the
+   protocol uses: BsaI (GGTCTC) for the acceptor plasmids and Esp3I/BsmBI
+   (CGTCTC), which the PRIDICT library cloning itself relies on. Both strands. */
+const TYPEIIS=[["BsaI","GGTCTC","GAGACC"],["Esp3I/BsmBI","CGTCTC","GAGACG"]];
+export function typeIIS(seq){
+  return TYPEIIS.filter(([,f,r])=>seq.includes(f)||seq.includes(r)).map(x=>x[0]);
+}
 
 const CODE={TTT:"F",TTC:"F",TTA:"L",TTG:"L",CTT:"L",CTC:"L",CTA:"L",CTG:"L",ATT:"I",ATC:"I",ATA:"I",ATG:"M",
  GTT:"V",GTC:"V",GTA:"V",GTG:"V",TCT:"S",TCC:"S",TCA:"S",TCG:"S",CCT:"P",CCC:"P",CCA:"P",CCG:"P",
@@ -180,10 +214,14 @@ export async function designPrime(){
     const HOMO = edLen===0   ? [7,12,17]
                : edLen>=5    ? [20,25,30]
                : [10,15,20];                            // 1-4 nt indel: judgement
-    /* PBS: the protocol starts at 10, 13 and 15 and reports optimal lengths
-       "ranged from 8 to 15 nt", so the floor of 10 was cutting off real
-       designs. */
-    const PBSL=[8,10,12,13,15];
+    /* PBS: the protocol's first-pass panel is three lengths, verbatim - "PBS
+       lengths of 10, 13, and 15 are promising candidates for most sites". It
+       also reports optimal lengths "ranged from 8 to 15 nt", but 8 and 12 are
+       the SECOND round ("if the optimal PBS length is found to be 10 nt in the
+       initial screen, PBS lengths of 9 and 11 nt can be tried"). Shipping five
+       lengths turned the advertised 3 PBS x 3 RTT = 9 panel into 15 oligos per
+       protospacer, 30 across the pair, which is not what is cited below. */
+    const PBSL=[10,13,15];
     /* RTT ceiling: the protocol reports "the optimal RTT range is even larger
        (10 to 74 nt)", so the old hard reject at 40 excluded designs its own
        authors found best. Long RTTs are now ranked down, not deleted. */
@@ -201,16 +239,17 @@ export async function designPrime(){
         const nickPlus = strand==="+" ? gEdit-d : gEdit+d;
         // protospacer position from the nick
         let spacer,pam,protoStartPlus;
+        const L=SPACER_LEN, nk=nickFromPam(L), pamLen=3;
         if(strand==="+"){
-          protoStartPlus=nickPlus-16;             // nick after position 17
-          spacer=dna.slice(protoStartPlus-a,protoStartPlus-a+20);
-          pam=dna.slice(protoStartPlus-a+20,protoStartPlus-a+23);
+          protoStartPlus=nickPlus-(nk-1);         // nick after position nk
+          spacer=dna.slice(protoStartPlus-a,protoStartPlus-a+L);
+          pam=dna.slice(protoStartPlus-a+L,protoStartPlus-a+L+pamLen);
         }else{
-          const protoEndPlus=nickPlus+16;
-          spacer=RC(dna.slice(protoEndPlus-a-19,protoEndPlus-a+1));
-          pam=RC(dna.slice(protoEndPlus-a-22,protoEndPlus-a-19));
+          const protoEndPlus=nickPlus+(nk-1);
+          spacer=RC(dna.slice(protoEndPlus-a-(L-1),protoEndPlus-a+1));
+          pam=RC(dna.slice(protoEndPlus-a-(L-1)-pamLen,protoEndPlus-a-(L-1)));
         }
-        if(!spacer||spacer.length!==20||/[^ACGT]/.test(spacer)) continue;
+        if(!spacer||spacer.length!==L||/[^ACGT]/.test(spacer)) continue;
         if(!pamOk(pam,pamKind)) continue;
         // Build the edited sequence read 5'->3' on the protospacer strand,
         // starting one base 3' of the nick.
@@ -259,21 +298,58 @@ export async function designPrime(){
                and heavily penalised - and only surfaced at all when no clean
                design exists. */
             const startsC=RTT[0]==="C";
-            /* Poly-U: under U6 "four or more consecutive uridines in the
-               pegRNA sequence may act as a transcriptional terminator", and the
-               protocol asks that the spacer, PBS and RTT each avoid them. The
-               tool checked this for ordinary sgRNAs and never for pegRNAs. */
-            const polyT=[spacer,PBS,RTT].some(x=>/TTTT/.test(x));
+            /* Poly-U, graded and measured across the RTT/PBS junction. See
+               polyRank above for why the old per-component test was wrong. */
+            const ext=RTT+PBS;
+            const poly=polyRank(spacer,ext);
+            const polyT=poly.sev!==null;
+            /* The base of the genome immediately 3' of where the flap ends,
+               and the last base of the flap itself. PRIDICT's SHAP analysis:
+               "a G after the edited flap (flapbaseafter_G) leading to higher
+               editing efficiency and a G before the edited flap end
+               (flapbasebefore_G) leading to a lower editing efficiency", and
+               flapbaseafter_G moved intended and unintended editing in
+               OPPOSITE directions - consistent with protection against the
+               single-base scaffold insertion, the scaffold ending in C.
+               This is a preference used to choose among homology lengths that
+               are already allowed; it never reopens the homology bound. */
+            const flapAfter = strandSeq[nickIdx+rttLen] || "";
+            const flapBefore= templ[templ.length-1] || "";
+            /* Golden Gate: a Type IIS site anywhere in what you clone kills the
+               assembly, and the spacer and extension are the two parts you
+               order as oligos. */
+            const iis=typeIIS(spacer+ext);
             // Report the distance actually measured on the protospacer strand,
             // from position 18 to the first base the flap changes.
             const dEff=fd-nickIdx+1;
+            /* Does the edit land on a G of the NGG PAM? The nick sits between
+               positions 17 and 18, so dEff 5 and 6 are PAM positions 22 and 23.
+               Mathis 2023 (PRIDICT, 92,423 pegRNAs) found efficiency INCREASED
+               and unintended editing DECREASED when the edited base was one of
+               those G's, because destroying the PAM stops the editor
+               re-targeting the corrected locus. It is the one place where
+               moving the edit AWAY from the nick helps, which the old d/6 term
+               actively penalised. The same screen notes G-to-A underperforms
+               G-to-C and G-to-T there, since SpCas9 tolerates NAG and NGA. */
+            const pamG = (dEff===5||dEff===6) && pam[dEff-4]==="G";
+            const pamWeak = pamG && ed.kind==="sub" && ed.alt==="A";
+            /* Is the EDITED allele still a substrate? Everything 5' of the nick
+               is unchanged by construction, so only spacer positions 18-20 and
+               the PAM can have moved. Read them back off the edited strand
+               rather than inferring from dEff, which gets insertions wrong.
+               If the PAM is still valid and those three seed bases are
+               unchanged, the prime editor can nick the corrected allele again,
+               which drives reversion and indels. The protocol calls PAM- and
+               seed-disrupting silent mutations "almost always beneficial". */
+            const edPam  = strandSeq.slice(nickIdx+3,nickIdx+6);
+            const edSeed = strandSeq.slice(nickIdx,nickIdx+3);
+            const unSeed = unStrand.slice(nickIdx,nickIdx+3);
+            const reNick = pamOk(edPam,pamKind) && edSeed===unSeed;
+            const extGC=GC(ext);
             cands.push({strand,spacer,pam,d:dEff,pbsL,PBS,rttLen,RTT,homo,
-              ext:RTT+PBS, nickPlus, startsC, polyT, edLen,
-              gcPbs:GC(PBS), tmPbs:primerTm(PBS),
-              pen: dEff/6 + Math.abs(pbsL-13)/4 + Math.abs(GC(PBS)-50)/18
-                 + (homo===HOMO[0]?0:0.3)            // protocol minimum first
-                 + rttLen/40                          // long flaps rank lower
-                 + (startsC?6:0) + (polyT?3:0)});
+              ext, nickPlus, startsC, polyT, poly, edLen, pamG, pamWeak, extGC,
+              gcPbs:GC(PBS), flapAfter, flapBefore, iis, reNick,
+              });
           }
         }
       }
@@ -285,19 +361,68 @@ export async function designPrime(){
         :`No usable protospacer with an ${pamKind} PAM places a nick within 35 nt upstream of the edit. Relax the PAM (SpG or SpRY): this is the main use case for those variants in prime editing.`}</div>`;
       return;
     }
-    cands.sort((x,y)=>x.pen-y.pen);
-    /* Prefer designs with no flag at all; fall back to flagged ones rather than
-       reporting "no design found", which is what a hard reject on a single-lab
-       observation produces on an otherwise usable target. */
-    const clean=cands.filter(c=>!c.startsC&&!c.polyT);
-    const take=list=>{ const out=[];
-      for(const c of list){ if(out.every(q=>q.spacer!==c.spacer)) out.push(c); if(out.length===3) break; }
-      return out; };
-    let picked=take(clean);
-    if(picked.length<3){
-      const have=new Set(picked.map(c=>c.spacer));
-      picked=picked.concat(take(cands.filter(c=>!have.has(c.spacer))).slice(0,3-picked.length));
+    /* No score. The old penalty was a distance sort with decoration: d spanned
+       5.67 units while the other three terms together reached 2.85, so nothing
+       could reverse an ordering d had decided by more than ~17 nt - and two of
+       those three pointed the wrong way against the PRIDICT screen of 92,423
+       pegRNAs (Mathis 2023), where higher extension GC RAISED efficiency and
+       longer RTT overhangs raised it further. A hand-weighted linear function
+       of four variables is the weakest member of a family that screen already
+       beat. Candidates are now SORTED by nick-to-edit distance and presented
+       with their parameters.
+
+       Deduplicating by spacer also threw away the wrong axis. Within one
+       spacer d is fixed, so the survivor was whichever sat nearest PBS 13 and
+       homology 13, and three "different" designs were the same point in design
+       space at three spacers - zero PBS or RTT variation. In that screen the
+       median spread between the worst and best pegRNA on the SAME protospacer
+       was 31 percentage points. That is the axis the user must screen. */
+    const bySpacer=new Map();
+    for(const c of cands){ if(!bySpacer.has(c.spacer)) bySpacer.set(c.spacer,[]); bySpacer.get(c.spacer).push(c); }
+    const spacers=[...bySpacer.values()].sort((A,B)=>A[0].d-B[0].d);
+    /* Two protospacers, deliberately diversified rather than the two closest.
+       Picking by smallest d alone can return protospacers offset by one or two
+       nucleotides on the same strand, sharing 18 of 20 bases - which fail
+       together if the cause is chromatin, secondary structure or spacer
+       activity. Prefer the opposite strand, else a nick at least 5 nt away. */
+    const chosen=[];
+    if(spacers.length){
+      chosen.push(spacers[0]);
+      const first=spacers[0][0];
+      const far=spacers.slice(1).find(g=>g[0].strand!==first.strand)
+             || spacers.slice(1).find(g=>Math.abs(g[0].nickPlus-first.nickPlus)>=5);
+      if(far) chosen.push(far);
     }
+    /* For each, the protocol's own first-pass panel: "a 3 PBS x 3 RTT matrix,
+       representing 9 epegRNAs total". One pegRNA is not an experiment. */
+    const picked=chosen.map(group=>{
+      const byKey=new Map();
+      group.forEach(c=>byKey.set(c.pbsL+"|"+c.homo,c));
+      const matrix=[...byKey.values()].sort((x,y)=>x.pbsL-y.pbsL||x.homo-y.homo);
+      /* The head is only the row shown expanded; the whole matrix is ordered.
+         Rank it by how much is measurably lost: a 5T tract costs 54 of 55
+         points of median efficiency, a 4T tract 45, a 3T tract 12, and the
+         C-start is a single-lab observation. A G after the flap end is a
+         tie-break among rows that are otherwise equal. */
+      const cost=c=>(c.poly.sev==="dead"?100:c.poly.sev==="bad"?60:c.poly.sev==="mild"?12:0)
+                  + (c.startsC?8:0) + (c.iis.length?40:0)
+                  + (c.flapAfter==="G"?-2:0) + (c.flapBefore==="G"?2:0);
+      const head=matrix.slice().sort((x,y)=>cost(x)-cost(y))[0]||group[0];
+      /* U6 needs a 5' G to initiate. PRIDICT's own library was built as
+         "g + 19bp protospacer" rather than by substituting the first base,
+         which preserves the protospacer and therefore the nick position. */
+      const needG = head.spacer[0]!=="G";
+      return Object.assign({},head,{matrix,needG});
+    });
+    /* MMR susceptibility of the edit itself, which is a property of the EDIT,
+       not of any one pegRNA. Doman 2022: MMR-evading silent mutations are
+       "particularly useful for desired edits that are point mutations and
+       insertions and deletions of fewer than 13 nt" - larger edits distort the
+       helix enough to evade MMR on their own. PRIDICT measured MLH1dn raising
+       efficiency 3-fold in K562 and 2.1-fold in U2OS, and not at all in
+       MMR-deficient HEK293T, so this changes the transfection mix, not the
+       oligo. */
+    const mmrClass = ed.kind==="sub" || ed.kind==="codon" || (edLen>0 && edLen<13);
     const nDroppedC=cands.filter(c=>c.startsC).length, nPolyT=cands.filter(c=>c.polyT).length;
 
     // Secondary nicking guides, on the strand opposite the pegRNA's.
@@ -368,6 +493,7 @@ export async function designPrime(){
           // and is just a badly placed PE3 guide.
           if(fromEdited&&(refWin.indexOf(sp)>=0||refWin.indexOf(RC(sp))>=0)) continue;
           out.push({spacer:sp,pam:pm,strand:opp,dist,pe3b:fromEdited,
+                    needG:sp[0]!=="G", tRun:tMax(sp),
                     offBand:!fromEdited&&(dist<50)});
         }
       };
@@ -406,25 +532,49 @@ export function renderPrime(){
     : `c.${ed.cdsPos}_${ed.cdsEnd} del`;
   const blocks=P.picked.map((p,i)=>`
     <div class="panel" style="margin-top:14px;background:var(--bg)">
-      <h3 style="font-size:14px;margin-bottom:9px">${fr?`pegRNA n° ${i+1}`:`pegRNA #${i+1}`} ${i===0?'<span class="chip c-pass">'+(fr?"recommandé":"recommended")+'</span>':''}</h3>
-      <div class="well" style="margin-top:0"><table><tbody>
-        <tr><td style="color:var(--fg-dim);width:30%">${fr?"Spacer (protospacer)":"Spacer (protospacer)"}</td><td class="seq" style="white-space:normal">${p.spacer} <span class="pam">${p.pam}</span> · ${fr?"brin":"strand"} ${p.strand}</td></tr>
-        <tr><td style="color:var(--fg-dim)">PBS</td><td class="seq" style="white-space:normal">${p.PBS} · ${p.pbsL} nt · GC ${p.gcPbs.toFixed(0)} % · Tm ${p.tmPbs.toFixed(0)} °C</td></tr>
-        <tr><td style="color:var(--fg-dim)">RTT</td><td class="seq" style="white-space:normal">${p.RTT} · ${p.rttLen} nt · ${fr?"homologie":"homology"} ${p.homo} nt${
-          p.startsC?` <span class="chip c-warn" data-tipkey="x.startc" tabindex="0">${fr?"commence par C":"starts with C"}</span>`:""}${
-          p.polyT?` <span class="chip c-warn" data-tipkey="x.polyt" tabindex="0">TTTT</span>`:""}</td></tr>
-        <tr><td style="color:var(--fg-dim)">${fr?"Extension 3′ (RTT+PBS)":"3′ extension (RTT+PBS)"}</td><td class="seq" style="white-space:normal">${p.ext}</td></tr>
-        <tr><td style="color:var(--fg-dim)">${fr?"Nick → édition":"Nick → edit"}</td><td>${p.d} nt ${p.d<=15?'<span class="chip c-pass">'+(fr?"proche":"close")+'</span>':p.d<=25?'<span class="chip c-warn">'+(fr?"moyen":"moderate")+'</span>':'<span class="chip c-fail">'+(fr?"éloigné":"far")+'</span>'}</td></tr>
-      </tbody></table></div>
-      <details style="margin-top:10px">
-        <summary style="cursor:pointer;font-size:13px;color:var(--accent)">${fr?"pegRNA complet à synthétiser":"full pegRNA to synthesise"}</summary>
+      <h3 style="font-size:14px;margin-bottom:4px">${fr?`Protospacer ${i+1} sur ${P.picked.length}`:`Protospacer ${i+1} of ${P.picked.length}`}</h3>
+      <div class="sorthint" style="margin-bottom:9px">${fr
+        ?"Les 9 pegRNA ci-dessous ne sont pas des alternatives : c'est le panel de criblage à commander en bloc."
+        :"The 9 pegRNAs below are not alternatives: they are the screening panel, ordered together."}</div>
+      <div class="kv">
+        <div class="seq">${p.spacer} <span class="pam">${p.pam}</span> · ${fr?"brin":"strand"} ${p.strand}</div>
+        <div>${fr?"Nick → édition":"Nick → edit"} <b>${p.d} nt</b></div>
+        ${p.pamG?`<div><span class="chip ${p.pamWeak?"c-warn":"c-pass"}" data-tipkey="x.pamg" tabindex="0">${
+          fr?(p.pamWeak?"PAM touché (vers A)":"PAM détruit"):(p.pamWeak?"PAM hit (to A)":"PAM destroyed")}</span></div>`:""}
+        ${p.reNick?`<div><span class="chip c-warn" data-tipkey="x.renick" tabindex="0">${
+          fr?"allèle corrigé re-nickable":"corrected allele re-nickable"}</span></div>`:""}
+        ${p.needG?`<div><span class="chip c-warn" data-tipkey="x.g5" tabindex="0">${
+          fr?"ajouter un G en 5′ (U6)":"prepend a 5′ G (U6)"}</span></div>`:""}
+      </div>
+      <div class="well" style="margin-top:9px"><table>
+        <thead><tr>
+          <th>#</th><th class="num-c"><span data-tipkey="x.pbslen" tabindex="0">PBS</span></th>
+          <th class="num-c">${fr?"Homol.":"Homol."}</th><th class="num-c">RTT</th>
+          <th class="num-c">GC ext.</th><th>${fr?"Extension 3′ (RTT+PBS)":"3′ extension (RTT+PBS)"}</th><th></th>
+        </tr></thead>
+        <tbody>${p.matrix.map((m,k)=>`<tr>
+          <td class="num-c">${k+1}</td>
+          <td class="num-c">${m.pbsL}</td>
+          <td class="num-c">${m.homo}</td>
+          <td class="num-c">${m.rttLen}</td>
+          <td class="num-c">${m.extGC.toFixed(0)}</td>
+          <td class="seq" style="white-space:normal;word-break:break-all;font-size:11.5px">${m.ext}</td>
+          <td>${m.startsC?`<span class="chip c-warn" data-tipkey="x.startc" tabindex="0">C</span> `:""}${
+               m.poly.sev?`<span class="chip ${m.poly.sev==="mild"?"c-warn":"c-fail"}" data-tipkey="x.polyt" tabindex="0">T${m.poly.n}</span> `:""}${
+               m.iis.length?`<span class="chip c-fail" data-tipkey="x.iis" tabindex="0">${m.iis.join(" ")}</span> `:""}${
+               m.flapAfter==="G"?`<span class="chip c-pass" data-tipkey="x.flapg" tabindex="0">+G</span>`:""}</td>
+        </tr>`).join("")}</tbody></table></div>
+      <details style="margin-top:9px">
+        <summary style="cursor:pointer;font-size:13px;color:var(--accent)">${fr?"pegRNA n° 1 en entier":"pegRNA #1 in full"}</summary>
         <div class="seq" style="white-space:normal;word-break:break-all;margin-top:7px;font-size:12px;line-height:1.6">
-          <b>${p.spacer}</b><span style="color:var(--fg-faint)">${SGRNA_SCAFFOLD}</span><span style="color:var(--accent)">${p.RTT}</span><span style="color:var(--pass)">${p.PBS}</span></div>
-        <div class="sorthint">${fr?"spacer · scaffold · RTT · PBS":"spacer · scaffold · RTT · PBS"}</div>
+          <b>${p.spacer}</b><span style="color:var(--fg-faint)">${SGRNA_SCAFFOLD}</span><span style="color:var(--accent)">${p.matrix[0].RTT}</span><span style="color:var(--pass)">${p.matrix[0].PBS}</span></div>
+        <div class="sorthint">${fr?"spacer · scaffold · RTT · PBS — remplacez RTT et PBS par la ligne voulue":"spacer · scaffold · RTT · PBS — swap RTT and PBS for the row you want"}</div>
       </details>
       ${p.nick2&&p.nick2.length?`<div class="well" style="margin-top:10px"><table>
         <thead><tr><th>${fr?"Nick secondaire":"Nicking guide"}</th><th>PAM</th><th>${fr?"Brin":"Strand"}</th><th class="num-c">${fr?"Distance":"Distance"}</th><th></th></tr></thead>
-        <tbody>${p.nick2.map(n=>`<tr><td class="seq">${n.spacer}</td><td class="seq pam">${n.pam}</td><td class="seq">${n.strand}</td><td class="num-c">${n.dist} nt${n.offBand?` <span class="chip c-warn" data-tipkey="x.offband" tabindex="0">40–50</span>`:""}</td>
+        <tbody>${p.nick2.map(n=>`<tr><td class="seq">${n.spacer}${
+          n.needG?` <span class="chip c-warn" data-tipkey="x.g5" tabindex="0">+G</span>`:""}${
+          n.tRun>=4?` <span class="chip c-fail" data-tipkey="x.polyt" tabindex="0">T${n.tRun}</span>`:""}</td><td class="seq pam">${n.pam}</td><td class="seq">${n.strand}</td><td class="num-c">${n.dist} nt${n.offBand?` <span class="chip c-warn" data-tipkey="x.offband" tabindex="0">40–50</span>`:""}</td>
           <td>${n.pe3b?'<span class="chip c-pass">PE3b</span>':'<span class="chip c-mut">PE3</span>'}</td></tr>`).join("")}</tbody></table></div>`:""}
     </div>`).join("");
   $("xOut").innerHTML=`
@@ -434,10 +584,25 @@ export function renderPrime(){
       <div>${fr?"Position génomique":"Genomic position"} <b>${P.chrom}:${(P.gEdit+1).toLocaleString("en-US")}</b></div>
       <div>${fr?"Système":"System"} <b>${P.sys.toUpperCase()}</b> · PAM ${P.pamKind}</div>
     </div>
+    <div class="note warn" style="margin-top:12px">${fr
+      ?`<b>Ce que vous commandez est un panel, pas un pegRNA.</b> Les longueurs de PBS et de bras d'homologie ne se prédisent pas : le protocole de référence (Doman et al., Nat Protoc 2022) demande une matrice 3 PBS × 3 RTT, soit <b>9 constructions par protospacer</b>, en première approche. Le criblage PRIDICT de 92 423 pegRNA (Mathis et al., Nat Biotechnol 2023) donne l'ordre de grandeur de ce qui est en jeu : entre le pire et le meilleur pegRNA d'un <i>même</i> protospacer, l'écart médian d'efficacité est de <b>31 points de pourcentage</b>. C'est l'axe que vous devez cribler — pas le choix du protospacer.`
+      :`<b>What you order is a panel, not a pegRNA.</b> PBS and homology-arm lengths cannot be predicted: the reference protocol (Doman et al., Nat Protoc 2022) calls for a 3 PBS × 3 RTT matrix, <b>9 constructs per protospacer</b>, as a first pass. The PRIDICT screen of 92,423 pegRNAs (Mathis et al., Nat Biotechnol 2023) shows what is at stake: between the worst and best pegRNA on the <i>same</i> protospacer, the median efficiency gap is <b>31 percentage points</b>. That is the axis to screen — not the choice of protospacer.`}</div>
+    <div class="note" style="margin-top:10px">${fr
+      ?`<b>Utilisez des epegRNA.</b> Le protocole est sans ambiguïté : « we strongly suggest the use of epegRNAs for all prime editing applications ». Un motif structural en 3′ (tevopreQ1 ou mpknot) protège l'extension de la dégradation et améliore l'efficacité d'un facteur <b>1,5 à 4</b>. Le site ne le génère pas : entre le PBS et le motif il faut un linker de 8 nt choisi pour ne pas s'apparier avec le spacer, le PBS ou le scaffold, ce que calcule <a href="http://peglit.liugroup.us/" target="_blank" rel="noopener">PegLIT</a> par repliement d'ARN. Réimplémenter cet algorithme dans le navigateur sans pouvoir valider la sortie produirait des oligos faux avec assurance. Prenez la séquence ci-dessus, passez-la par PegLIT, ajoutez le motif.`
+      :`<b>Use epegRNAs.</b> The protocol is unambiguous: "we strongly suggest the use of epegRNAs for all prime editing applications". A 3′ structural motif (tevopreQ1 or mpknot) protects the extension from degradation and improves efficiency <b>1.5 to 4-fold</b>. This site does not generate it: between the PBS and the motif you need an 8 nt linker chosen so it does not pair with the spacer, PBS or scaffold, which <a href="http://peglit.liugroup.us/" target="_blank" rel="noopener">PegLIT</a> computes by RNA folding. Reimplementing that in the browser with no way to validate the output would produce confidently wrong oligos. Take the sequence above, run it through PegLIT, append the motif.`}</div>
     ${blocks}
+    <div class="note" style="margin-top:12px">${fr
+      ?`<b>Avant de commander, passez par <a href="https://pridict.it/" target="_blank" rel="noopener">PRIDICT2.0</a>.</b> Ce site classe par distance nick→édition et vous montre les paramètres ; il ne prédit pas l'efficacité, et il ne prétend pas le faire. PRIDICT est entraîné sur des dizaines de milliers d'éditions mesurées et atteint un R de Spearman de 0,85 sur l'édition voulue ; les pegRNA notés au-dessus de 70 éditent 10 à 12 fois mieux que ceux en dessous. Il ne tourne pas dans un navigateur — c'est un modèle, pas une formule.`
+      :`<b>Before ordering, run these through <a href="https://pridict.it/" target="_blank" rel="noopener">PRIDICT2.0</a>.</b> This site sorts by nick-to-edit distance and shows you the parameters; it does not predict efficiency and does not claim to. PRIDICT is trained on tens of thousands of measured edits and reaches a Spearman R of 0.85 on the intended edit; pegRNAs scoring above 70 edit 10 to 12-fold better than those below. It does not run in a browser — it is a model, not a formula.`}</div>
     <div class="note">${fr
       ?`<b>Ce que le site ne fait pas.</b> Il produit le pegRNA cœur — spacer, scaffold, RTT, PBS — qui se déduit sans ambiguïté de la géométrie. Il ne produit pas d'epegRNA : le motif 3′ stabilisateur (tevopreQ1 ou mpknot) doit être relié au PBS par un <b>linker calculé</b> pour ne pas s'apparier avec le spacer ou le scaffold. Ce linker se détermine avec <a href="https://peglit.liugroup.us/" target="_blank" rel="noopener">PegLIT</a>, pas à la main. Le gain d'un epegRNA est de 3 à 4 fois, donc l'étape vaut la peine.`
       :`<b>What the site does not do.</b> It produces the core pegRNA — spacer, scaffold, RTT, PBS — which follows unambiguously from the geometry. It does not produce an epegRNA: the stabilising 3′ motif (tevopreQ1 or mpknot) must be joined to the PBS by a <b>computed linker</b> that does not pair with the spacer or scaffold. That linker is determined with <a href="https://peglit.liugroup.us/" target="_blank" rel="noopener">PegLIT</a>, not by hand. An epegRNA gains 3 to 4 fold, so the step is worth taking.`}</div>
+    ${mmrClass?`<div class="note warn">${fr
+      ?`<b>Cette édition est de la classe réparée par le MMR.</b> Le protocole situe exactement ici l'intérêt des mutations silencieuses anti-MMR : « particularly useful for desired edits that are point mutations and insertions and deletions of fewer than 13 nt ». Les éditions plus grandes déforment assez l'hélice pour y échapper seules. Conséquence pratique : en cellules compétentes pour le MMR, le criblage PRIDICT mesure un gain de <b>3×</b> en K562 et <b>2,1×</b> en U2OS en co-transfectant MLH1 dominant-négatif (donc PE4 au lieu de PE2, PE5 au lieu de PE3), et <b>aucun gain</b> en HEK293T, qui est déficient pour le MMR. Un criblage réussi en HEK293T ne prédit donc pas le résultat en cellules primaires. Le site ne propose pas de mutations silencieuses anti-MMR : le protocole demande d'optimiser d'abord PBS et RTT sans elles, et note que leur effet est moins constant que celui d'une mutation du PAM.`
+      :`<b>This edit is in the MMR-repaired class.</b> The protocol places the value of MMR-evading silent mutations exactly here: "particularly useful for desired edits that are point mutations and insertions and deletions of fewer than 13 nt". Larger edits distort the helix enough to evade MMR unaided. What follows in practice: in MMR-proficient cells the PRIDICT screen measures <b>3-fold</b> in K562 and <b>2.1-fold</b> in U2OS from co-transfecting dominant-negative MLH1 (so PE4 instead of PE2, PE5 instead of PE3), and <b>no gain</b> in HEK293T, which is MMR-deficient. A screen that succeeds in HEK293T therefore does not predict primary cells. The site does not propose MMR-evading silent mutations: the protocol says to optimise PBS and RTT without them first, and notes their effect is less consistent than a PAM mutation.`}</div>`:""}
+    ${pamKind!=="NGG"?`<div class="note warn">${fr
+      ?`<b>Ce PAM impose un autre éditeur.</b> Les candidats ci-dessus utilisent un PAM ${pamKind}, qui n'est pas reconnu par le SpCas9 du prime editor standard. Il vous faut une construction prime editor portant le domaine correspondant (SpG pour NG, SpRY pour NRN) — à cloner ou à acheter en plus. Le protocole note que ces variants éditent moins efficacement que SpCas9 sur un PAM NGG. Vérifiez que vous disposez du plasmide avant de commander les oligos.`
+      :`<b>This PAM requires a different editor.</b> The candidates above use a ${pamKind} PAM, which the standard prime editor's SpCas9 does not recognise. You need a prime editor construct carrying the matching domain (SpG for NG, SpRY for NRN) — cloned or bought separately. The protocol notes these variants edit less efficiently than SpCas9 on an NGG PAM. Check you have the plasmid before ordering the oligos.`}</div>`:""}
     <div class="note warn">${fr
       ?`<b>Choix du système.</b> PE2 n'utilise que le pegRNA : le moins d'indels, le moins efficace. PE3 ajoute un nick sur le brin non édité et gagne en efficacité au prix d'indels. <b>PE3b</b> est le meilleur compromis quand il est disponible : son spacer chevauche la base éditée, donc il ne coupe qu'une fois l'édition installée — même gain, bien moins d'indels. En cellules compétentes pour la réparation des mésappariements, co-exprimer MLH1 dominant-négatif (PE4 ou PE5) apporte encore environ un facteur 2.`
       :`<b>Choosing the system.</b> PE2 uses the pegRNA alone: fewest indels, lowest efficiency. PE3 adds a nick on the non-edited strand, gaining efficiency at the cost of indels. <b>PE3b</b> is the best compromise where available: its spacer overlaps the edited base, so it only cuts once the edit is installed — same gain, far fewer indels. In mismatch-repair-proficient cells, co-expressing dominant-negative MLH1 (PE4 or PE5) adds roughly another twofold.`}</div>

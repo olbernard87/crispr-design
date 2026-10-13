@@ -140,21 +140,40 @@ function primeEdit(fr){
     [fr?"Édition demandée":"Requested edit",edTxt],
     [fr?"Exon":"Exon",P.exon==null?"":P.exon],
     [fr?"Système":"System",P.sys.toUpperCase()],[fr?"PAM autorisé":"PAM allowed",P.pamKind],
+    [fr?"À commander":"To order",
+     (P.picked||[]).reduce((n,p)=>n+((p.matrix||[p]).length),0)+(fr?" pegRNA (panel de criblage 3 PBS × 3 RTT)":" pegRNAs (3 PBS x 3 RTT screening panel)")],
+    [fr?"Efficacité prédite":"Predicted efficiency",
+     fr?"non calculée — passez par PRIDICT2.0 (pridict.it)":"not computed — use PRIDICT2.0 (pridict.it)"],
+    [fr?"Scaffold":"Scaffold",fr?"pegRNA simple — epegRNA recommandé, linker par PegLIT":"plain pegRNA — epegRNA recommended, linker from PegLIT"],
     [fr?"Outil":"Tool","crispr-design.fr"],[]
   ];
   const hdr=fr
-   ?["pegRNA","Élément","Séquence 5'->3'","Longueur (nt)","GC %","Tm (°C)","Brin","PAM","Nick -> édition (nt)","Type"]
-   :["pegRNA","Element","Sequence 5'->3'","Length (nt)","GC %","Tm (C)","Strand","PAM","Nick -> edit (nt)","Type"];
+   ?["Protospacer","Élément","Séquence 5'->3'","Longueur (nt)","GC extension %","PBS / brin","Homologie / PAM","RTT / distance","Remarques"]
+   :["Protospacer","Element","Sequence 5'->3'","Length (nt)","Extension GC %","PBS / strand","Homology / PAM","RTT / distance","Notes"];
+  /* The whole 3x3 panel, not one design per protospacer. If the sheet carried
+     only the top row the screening matrix would exist on screen and vanish at
+     the point it matters - the order form. */
   const rows=P.picked.flatMap((p,i)=>{
-    const out=[
-      [i+1,"SPACER",p.spacer,p.spacer.length,"","",p.strand,p.pam,p.d,i===0?(fr?"recommandé":"recommended"):""],
-      [i+1,"PBS",p.PBS,p.pbsL,n1(p.gcPbs),n1(p.tmPbs),"","","",""],
-      [i+1,"RTT",p.RTT,p.rttLen,"","","","","",""],
-      [i+1,fr?"EXTENSION 3' (RTT+PBS)":"3' EXTENSION (RTT+PBS)",p.ext,p.ext.length,"","","","","",""]
-    ];
+    const spFlags=[p.pamG?(p.pamWeak?(fr?"PAM touché (vers A)":"PAM hit (to A)"):(fr?"PAM détruit":"PAM destroyed")):"",
+                   p.reNick?(fr?"allèle corrigé re-nickable":"corrected allele re-nickable"):"",
+                   p.needG?(fr?"ajouter un G en 5' (U6)":"prepend a 5' G (U6)"):""].filter(Boolean).join(" · ");
+    const out=[[i+1,"SPACER",p.spacer,p.spacer.length,"",p.strand,p.pam,p.d,
+                spFlags]];
+    (p.matrix||[p]).forEach((m,k)=>{
+      const flags=[m.startsC?(fr?"RTT commence par C":"RTT starts with C"):"",
+                   m.poly&&m.poly.sev?"T"+m.poly.n+(fr?" (Pol-III, U6)":" (Pol-III, U6)"):"",
+                   m.iis&&m.iis.length?(fr?"site "+m.iis.join("/"):m.iis.join("/")+" site"):"",
+                   m.flapAfter==="G"?(fr?"G après le flap":"G after flap"):""
+                  ].filter(Boolean).join(" · ");
+      out.push([i+1,(fr?"pegRNA ":"pegRNA ")+(k+1)+" — "+(fr?"extension 3'":"3' extension"),
+                m.ext,m.ext.length,n1(m.extGC),"PBS "+m.pbsL,
+                (fr?"homol. ":"homol. ")+m.homo,"RTT "+m.rttLen,flags]);
+    });
     (p.nick2||[]).forEach(nk=>out.push(
-      [i+1,fr?"NICK SECONDAIRE":"NICKING GUIDE",nk.spacer,nk.spacer.length,"","",nk.strand,nk.pam,nk.dist,
-       nk.pe3b?"PE3b":"PE3"]));
+      [i+1,fr?"NICK SECONDAIRE":"NICKING GUIDE",nk.spacer,nk.spacer.length,"",nk.strand,nk.pam,nk.dist,
+       [nk.pe3b?"PE3b":"PE3", nk.offBand?"40-50":"",
+        nk.needG?(fr?"ajouter un G en 5'":"prepend a 5' G"):"",
+        nk.tRun>=4?"T"+nk.tRun:""].filter(Boolean).join(" · ")]));
     return out;
   });
   return {aoa:ctx.concat([hdr],rows), sheet:fr?"Prime editing":"Prime editing",
