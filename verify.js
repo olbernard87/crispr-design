@@ -228,13 +228,15 @@
   /* --- driving the page -------------------------------------------------- */
   const $ = id => document.getElementById(id);
 
-  /* index.html declares its state as a top-level `const S`. A top-level const
-     is NOT a property of window, so `window.S` is undefined even though the
-     binding is perfectly reachable from another classic script sharing the
-     global lexical scope. Read it as a bare identifier. */
+  /* The application is a module graph, so its state is module-scoped and not
+     reachable as a bare identifier or as a window property. app.js publishes a
+     deliberately small debug handle for exactly this purpose. Reading it here
+     keeps the harness honest: it touches the same seam any other outside
+     observer would, not the module internals. */
   function getS() {
-    if (typeof S === "undefined" || !S) throw new Error("index.html is not loaded in this page");
-    return S;
+    const h = window.__crisprDesign;
+    if (!h || !h.S) throw new Error("the application is not loaded in this page (window.__crisprDesign missing)");
+    return h.S;
   }
 
   async function runPrime(gene, species, edit, pam) {

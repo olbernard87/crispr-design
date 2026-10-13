@@ -37,6 +37,16 @@ is made against the actual target sequence rather than by reputation.
 - **It does not predict prime-editing efficiency.** No published model
   transfers between cell types with useful reliability.
 
+## Layout
+
+One page, native ES modules, no build step. `index.html` is markup only; the
+logic lives in `js/` under a strict downward dependency rule. See
+[ARCHITECTURE.md](ARCHITECTURE.md) — and `node tools/audit.js`, which fails if
+that rule is broken.
+
+Because it uses ES modules, the page must be **served over HTTP**; opening the
+file directly will not work. Any static server does, including GitHub Pages.
+
 ## Verifying it
 
 `verify.js` is an independent harness: it re-derives transcripts, nuclease

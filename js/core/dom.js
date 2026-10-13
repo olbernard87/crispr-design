@@ -1,0 +1,31 @@
+import {F} from "./i18n.js";
+
+export const $=id=>document.getElementById(id);
+
+export function setStep(n){for(let i=1;i<=5;i++){const e=$("s"+i);e.classList.toggle("on",i<=n);e.classList.toggle("off",i>n);}}
+
+export function say(id,msg,err){const e=$(id);e.textContent=msg||"";e.classList.toggle("err",!!err);}
+
+function flash(btn,msg){
+  if(!btn) return;
+  if(btn.dataset.orig==null) btn.dataset.orig=btn.textContent;
+  btn.textContent=msg;
+  btn.classList.add("ok");
+  clearTimeout(btn._t);
+  btn._t=setTimeout(()=>{btn.textContent=btn.dataset.orig;btn.classList.remove("ok");},2200);
+}
+
+export function copy(txt,statusId,btn){
+  const win=()=>{say(statusId,F().copied);flash(btn,F().copiedBtn);};
+  try{
+    navigator.clipboard.writeText(txt).then(win,fallback);
+  }catch(e){ fallback(); }
+  function fallback(){
+    const ta=document.createElement("textarea");
+    ta.value=txt; ta.style.position="fixed"; ta.style.opacity="0";
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand("copy"); win(); }
+    catch(_){ say(statusId,F().copyFail,true); }
+    ta.remove();
+  }
+}

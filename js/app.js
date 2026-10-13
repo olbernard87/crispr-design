@@ -1,0 +1,150 @@
+/* app.js — composition root.
+   Every other module is a leaf or a layer; this is the only file that wires
+   them together. It owns three things: the event subscriptions that let the
+   render layer stay ignorant of flow and io, the DOM wiring for every button,
+   and the debug handle the test harness reads.
+   Layering, enforced by tools/audit.js: app > flow > io > ui > bio|data > core.
+*/
+import {$, copy, say, setStep} from "./core/dom.js";
+import {F} from "./core/i18n.js";
+import {S} from "./core/state.js";
+import {METHOD_FR, METHOD_IDS, applyLang, hideTip, showTip, tipEl} from "./core/tips.js";
+import {chooseExon, runGene} from "./flow.js";
+import {loadCrisporFile, loadOfftargetFile, parseCrispor} from "./io/crispor.js";
+import {tableRows} from "./io/export.js";
+import {exportProject} from "./io/project.js";
+import {restoreFromHash, stateToHash} from "./io/share.js";
+import {designBase} from "./tabs/base.js";
+import {designExcision} from "./tabs/excision.js";
+import {revLookup} from "./tabs/guide.js";
+import {designPrime} from "./tabs/prime.js";
+import {designPrimers} from "./tabs/primers.js";
+import {designQpcr} from "./tabs/qpcr.js";
+import {renderExons, renderFinal, renderGateTable, renderGuides} from "./ui/render.js";
+import {SORT} from "./ui/sort.js";
+
+async function handOff(kind,spacer){
+  const fr=S.lang==="fr";
+  const gene=(S.cfg&&S.cfg.gene)||$("gene").value;
+  const sp=(S.cfg&&S.cfg.species)||$("species").value;
+  const an=(S.cfg&&S.cfg.annot)||$("annot").value;
+  if(!spacer) return;
+  if(kind==="sanger"){
+    $("pGene").value=gene; $("pSpecies").value=sp; $("pSeq").value=spacer;
+    if($("pAnnot")) $("pAnnot").value=an;
+    document.querySelector('[data-tab="primers"]').click();
+    $("viewPrimers").scrollIntoView({block:"start"});
+    say("stP",fr?`Depuis le guide ${spacer} — conception en cours…`
+                :`From guide ${spacer} — designing…`);
+    await designPrimers();
+  }else{
+    $("qGene").value=gene; $("qSpecies").value=sp; $("qSeq").value=spacer;
+    document.querySelector('[data-tab="qpcr"]').click();
+    $("viewQpcr").scrollIntoView({block:"start"});
+    say("stQ",fr?`Depuis le guide ${spacer} — conception en cours…`
+                :`From guide ${spacer} — designing…`);
+    await designQpcr();
+  }
+}
+
+"use strict";
+tipEl.className="tip";
+tipEl.hidden=true;
+tipEl.setAttribute("role","tooltip");
+document.body.appendChild(tipEl);
+document.addEventListener("mouseover",e=>{const el=e.target.closest&&e.target.closest("[data-tipkey]");if(el)showTip(el);});
+document.addEventListener("mouseout",e=>{if(e.target.closest&&e.target.closest("[data-tipkey]"))hideTip();});
+document.addEventListener("focusin",e=>{const el=e.target.closest&&e.target.closest("[data-tipkey]");if(el)showTip(el);});
+document.addEventListener("focusout",hideTip);
+document.addEventListener("keydown",e=>{if(e.key==="Escape")hideTip();});
+window.addEventListener("scroll",hideTip,true);
+window.addEventListener("resize",hideTip);
+METHOD_IDS.forEach(id=>{const e=$(id); if(e) METHOD_FR[id]=e.innerHTML;});
+document.querySelectorAll(".lang button").forEach(b=>{
+  b.onclick=()=>{ if(S.lang===b.dataset.lang) return; S.lang=b.dataset.lang; hideTip(); applyLang(); };
+});
+$("themeBtn").onclick=()=>{
+  const r=document.documentElement;
+  const cur=r.getAttribute("data-theme");
+  const sysDark=matchMedia("(prefers-color-scheme: dark)").matches;
+  r.setAttribute("data-theme", cur? (cur==="dark"?"light":"dark") : (sysDark?"light":"dark"));
+};
+document.addEventListener("click",e=>{
+  const b=e.target.closest&&e.target.closest("[data-handoff]");
+  if(!b) return;
+  e.preventDefault();
+  handOff(b.getAttribute("data-handoff"), b.getAttribute("data-seq"));
+});
+document.querySelectorAll('[role="tab"]').forEach(b=>{
+  b.onclick=()=>{
+    document.querySelectorAll('[role="tab"]').forEach(x=>x.setAttribute("aria-selected", x===b?"true":"false"));
+    const views={design:"viewDesign",guide:"viewGuide",primers:"viewPrimers",excision:"viewExc",base:"viewBase",prime:"viewPrime",qpcr:"viewQpcr",method:"viewMethod",donate:"viewDonate"};
+    Object.entries(views).forEach(([k,id])=>{const el=$(id); if(el) el.hidden=b.dataset.tab!==k;});
+    hideTip();
+    window.scrollTo({top:0,behavior:"instant"});
+  };
+});
+document.addEventListener("click",e=>{
+  const el=e.target.closest&&e.target.closest("[data-sort]");
+  if(!el) return;
+  const [tbl,ix]=el.dataset.sort.split(":"), i=+ix, st=SORT[tbl];
+  if(!st||st.col!==i) SORT[tbl]={col:i,dir:1};
+  else if(st.dir===1) SORT[tbl]={col:i,dir:-1};
+  else SORT[tbl]=null;
+  hideTip();
+  if(tbl==="exon") renderExons(); else if(tbl==="guide") renderGuides(); else renderFinal();
+});
+document.addEventListener("keydown",e=>{
+  if(e.key!=="Enter"&&e.key!==" ") return;
+  const el=e.target.closest&&e.target.closest("[data-sort]");
+  if(!el) return;
+  e.preventDefault(); el.click();
+});
+$("goExc").onclick=designExcision;
+$("goBase").onclick=designBase;
+$("goPrime").onclick=designPrime;
+$("goQpcr").onclick=designQpcr;
+$("qSeq").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();designQpcr();}});
+$("goPrimers").onclick=designPrimers;
+$("pSeq").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();designPrimers();}});
+$("goRev").onclick=revLookup;
+$("revSeq").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();revLookup();}});
+$("goGene").onclick=runGene;
+$("dlXlsx").onclick=()=>{
+  try{
+    const aoa=tableRows();
+    const wb=XLSX.utils.book_new();
+    const ws=XLSX.utils.aoa_to_sheet(aoa);
+    ws["!cols"]=aoa[0].map((h,i)=>({wch:i===12||i===13?26:Math.max(10,String(h).length+2)}));
+    XLSX.utils.book_append_sheet(wb,ws,"guides");
+    XLSX.writeFile(wb,`${S.cfg.gene}_guides_${S.cfg.species}.xlsx`);
+    say("st5","");
+  }catch(e){ say("st5",F().dlBlocked,true); }
+};
+$("cpTsv").onclick=e=>copy(tableRows().map(r=>r.join("\t")).join("\n"),"st5",e.currentTarget);
+$("shareBtn").onclick=e=>{
+  const url=stateToHash();
+  try{ history.replaceState(null,"",url); }catch(_){}
+  copy(url,"st1",e.currentTarget);
+};
+$("exportBtn").onclick=exportProject;
+/* ---------- event subscriptions ----------
+   ui/render.js and ui/map.js announce intent rather than calling upward. */
+document.addEventListener("exon:choose", e => chooseExon(e.detail.n));
+document.addEventListener("crispor:parse", () => parseCrispor());
+document.addEventListener("crispor:file", e => {
+  const { file, kind } = e.detail;
+  (kind === "guides" ? loadCrisporFile : loadOfftargetFile)(file);
+});
+
+/* ---------- debug handle ----------
+   Module scope is not the global scope, so verify.js can no longer read a bare
+   `S`. Rather than leak the whole module graph, expose exactly what the harness
+   needs. This is a test seam, documented as such, not a public API. */
+window.__crisprDesign = { S, chooseExon, runGene, designPrime, designPrimers, designQpcr,
+                          designBase, designExcision, revLookup };
+
+/* ---------- boot ---------- */
+renderGateTable();
+setStep(1);
+restoreFromHash();

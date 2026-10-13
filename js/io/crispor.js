@@ -1,0 +1,173 @@
+import {RC} from "../bio/seq.js";
+import {$, say, setStep} from "../core/dom.js";
+import {F} from "../core/i18n.js";
+import {S} from "../core/state.js";
+import {fetchLiterature, renderLiterature} from "../data/literature.js";
+import {renderFinal} from "../ui/render.js";
+import {SORT} from "../ui/sort.js";
+
+async function fileToText(file){
+  const buf=await file.arrayBuffer();
+  const u=new Uint8Array(buf.slice(0,8));
+  const isZip=u[0]===0x50&&u[1]===0x4B;                                // .xlsx
+  const isOle=u[0]===0xD0&&u[1]===0xCF&&u[2]===0x11&&u[3]===0xE0;      // legacy .xls
+  if(isZip||isOle){
+    const wb=XLSX.read(buf,{type:"array"});
+    return XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]],{FS:"\t"});
+  }
+  return new TextDecoder("utf-8").decode(buf);
+}
+
+export async function loadCrisporFile(file){
+  try{
+    say("st4",F().reading(file.name));
+    const txt=await fileToText(file);
+    const box=$("crisporIn"); if(box) box.value=txt;
+    say("st4",F().fileLoaded(file.name));
+    parseCrispor(txt);
+  }catch(e){ say("st4",F().fileFail,true); }
+}
+
+function readMeta(lines){
+  const meta={};
+  lines.forEach(l=>{
+    const m=/^#\s*(Genome|Position|Name|PAM)\b[\t ,;]+(.+)$/i.exec(l);
+    if(m) meta[m[1].toLowerCase()]=m[2].trim().replace(/[\t,;].*$/,"");
+  });
+  return meta;
+}
+
+function metaProblem(meta){
+  if(meta.genome && meta.genome.toLowerCase()!==S.cfg.species.toLowerCase())
+    return F().wrongGenome(meta.genome,S.cfg.species);
+  const mp=/^(chr[\w.]+):([\d,]+)[-–]([\d,]+)/.exec(meta.position||"");
+  if(mp){
+    const c=mp[1], a=+mp[2].replace(/,/g,""), b=+mp[3].replace(/,/g,"");
+    const myA=S.seqStart, myB=S.seqStart+S.seq.length;
+    // Overlap, not equality: UCSC is 0-based and CRISPOR prints 1-based, so
+    // an exact comparison would reject a perfectly valid file by one base.
+    if(!((c===S.ref.chrom)&&(Math.min(b,myB)-Math.max(a,myA)>0)))
+      return F().wrongLocus(`${c}:${a.toLocaleString("en-US")}–${b.toLocaleString("en-US")}`,
+        `${S.ref.chrom}:${(myA+1).toLocaleString("en-US")}–${myB.toLocaleString("en-US")}`);
+  }
+  return null;
+}
+
+function parseOfftargets(text){
+  const lines=text.split(/\r?\n/);
+  const hi=lines.findIndex(l=>/guideseq/i.test(l)&&/mismatchcount/i.test(l));
+  if(hi<0) return null;
+  const h=lines[hi].split("\t").map(s=>s.trim().toLowerCase());
+  const iG=h.indexOf("guideseq"), iM=h.indexOf("mismatchcount"), iL=h.indexOf("locusdesc");
+  if(iG<0||iM<0) return null;
+  const agg={};
+  for(let i=hi+1;i<lines.length;i++){
+    const c=lines[i].split("\t");
+    if(c.length<3) continue;
+    const seq=String(c[iG]||"").toUpperCase().replace(/[^ACGT]/g,"");
+    if(seq.length<20) continue;
+    const mm=parseInt(c[iM],10);
+    if(!isFinite(mm)) continue;
+    const key=seq.slice(0,20);
+    const a=agg[key]||(agg[key]={counts:[0,0,0,0,0],exon3:0,total:0});
+    if(mm<=4) a.counts[mm]++;
+    a.total++;
+    if(mm===3 && iL>=0 && /^exon/i.test(String(c[iL]||"").trim())) a.exon3++;
+  }
+  return Object.keys(agg).length?agg:null;
+}
+
+export async function loadOfftargetFile(file){
+  try{
+    say("st4",F().reading(file.name));
+    const txt=await fileToText(file);
+    const lines=txt.split(/\r?\n/);
+    const bad=metaProblem(readMeta(lines));
+    if(bad){ say("st4",bad,true); return; }
+    const agg=parseOfftargets(txt);
+    if(!agg){ say("st4",F().offtFail,true); return; }
+    S.offt=agg;
+    const n=Object.keys(agg).length;
+    if(S.guidesRaw){ parseCrispor(S.guidesRaw); say("st4",F().offtOk(n)); }
+    else say("st4",F().offtWait(n));
+    if($("otState")) $("otState").textContent=F().offtLoaded(n);
+  }catch(e){ say("st4",F().offtFail,true); }
+}
+
+export function parseCrispor(rawIn){
+  const raw=String(rawIn!=null?rawIn:$("crisporIn").value).trim();
+  if(!raw){say("st4",F().parseFail,true);return;}
+  const lines=raw.split(/\r?\n/).filter(l=>l.trim());
+  const meta=readMeta(lines);
+  const bad=metaProblem(meta);
+  if(bad){say("st4",bad,true);return;}
+  const locusNote=meta.position?(meta.genome||S.cfg.species):"";
+  S.guidesRaw=raw;
+  let hdrIdx=lines.findIndex(l=>/targetseq|guideseq|guideid/i.test(l));
+  if(hdrIdx<0) hdrIdx=0;
+  const split=l=>l.split(/\t|(?:\s{2,})/).map(x=>x.trim());
+  const hdr=split(lines[hdrIdx]).map(h=>h.toLowerCase());
+  const find=(...pats)=>hdr.findIndex(h=>pats.some(p=>h.includes(p)));
+  const iSeq=find("targetseq","guideseq","sequence");
+  const iCfd=find("cfdspec","cfd spec","cfd");
+  const iMit=find("mitspec","mit spec","mit");
+  const iDoe=find("doench","rule set","azimuth","deephf");
+  const iOof=find("out-of-frame","outofframe","out of frame");
+  const iOff=find("offtargetcount","off-target count","mismatch");
+  if(iSeq<0){say("st4",F().parseFail,true);return;}
+
+  const map=new Map();
+  for(let i=hdrIdx+1;i<lines.length;i++){
+    const c=split(lines[i]);
+    if(c.length<2) continue;
+    let s=(c[iSeq]||"").toUpperCase().replace(/[^ACGT]/g,"");
+    if(s.length>20) s=s.slice(0,20);
+    if(s.length!==20) continue;
+    const num=j=>{if(j<0||c[j]==null)return null;const v=parseFloat(String(c[j]).replace(",","."));return isFinite(v)?v:null;};
+    // CRISPOR's results page shows a per-mismatch breakdown ("0 - 0 - 1 - 12");
+    // its downloadable TSV gives offtargetCount as a single total. Three or
+    // more numbers means a real breakdown; one number is only a total and
+    // must never be read as "n off-targets at 0 mismatches".
+    const mmTxt=iOff>=0?String(c[iOff]||""):"";
+    const nums=(mmTxt.match(/\d+/g)||[]).map(Number);
+    const mm=nums.length>=3?nums.slice(0,4):null;
+    const offTotal=nums.length===1?nums[0]:null;
+    map.set(s,{cfd:num(iCfd),mit:num(iMit),rs2:num(iDoe),oof:num(iOof),mm,offTotal});
+  }
+  if(!map.size){say("st4",F().noRows,true);return;}
+
+  const pool=S.guides.filter(g=>!g.fails.length);
+  let matched=0;
+  const out=pool.map(g=>{
+    const r=map.get(g.spacer)||map.get(RC(g.spacer))||null;
+    if(r) matched++;
+    const cfd=r?r.cfd:null, mit=r?r.mit:null, rs2=r?r.rs2:null;
+    const oofFinal=(r&&r.oof!=null)?r.oof:g.oof;
+    // The off-targets file, when loaded, supersedes the Guides file's single
+    // total: only it carries the per-mismatch breakdown the gate needs.
+    const ot=S.offt?S.offt[g.spacer]:null;
+    let mm=r?r.mm:null, offTotal=r?r.offTotal:null, exon3=null;
+    if(ot){ mm=ot.counts.slice(0,4); offTotal=ot.total; exon3=ot.exon3; }
+    // Absent from the pasted table is "not assessed", never "rejected":
+    // a partial paste must not look like a wall of failures.
+    let gateFail=null, unverified=null, notScored=false;
+    if(!r) notScored=true;
+    else{
+      if(cfd!=null&&cfd<50) gateFail="G1";
+      else if(cfd==null) unverified="CFD";
+      if(mm){ if(((mm[0]||0)+(mm[1]||0)+(mm[2]||0))>0) gateFail="G1"; }
+      else if(!unverified) unverified="MM";
+    }
+    const nz=v=>v==null?0:Math.max(0,Math.min(1,v/100));
+    const exonScore=S.exon?S.exon.score:0;
+    const Sv=40*nz(rs2)+25*nz(cfd)+20*nz(oofFinal)+10*exonScore+5*1;
+    return Object.assign({},g,{cfd,mit,rs2,oofFinal,mm,offTotal,exon3,gateFail,unverified,notScored,S:Sv});
+  });
+  if(!matched){say("st4",F().noMatch,true);return;}
+  out.sort((a,b)=>(a.notScored?1:0)-(b.notScored?1:0)||(a.gateFail?1:0)-(b.gateFail?1:0)||b.S-a.S);
+  let k=0; out.forEach(g=>{ if(!g.gateFail&&!g.notScored) g.finalRank=++k; });
+  SORT.final=null;
+  S.final=out;renderFinal();setStep(5);
+  say("st4", locusNote?F().parsedOk(matched,locusNote):F().parsed(matched));
+  fetchLiterature(S.cfg.gene).then(renderLiterature).catch(()=>{});
+}

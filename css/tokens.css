@@ -1,0 +1,156 @@
+/* tokens.css — the design system.
+   Borrowed from Stat'astic: the same Slate neutral ramp and 0.625rem radius,
+   with a violet accent so the two products are not confused. Nothing in here
+   knows about this application's components; it is the palette only. */
+
+/* Layout: instrument console — fixed masthead, numbered workflow rails, data tables at full bleed inside their own scroll wells. */
+/* ---------------------------------------------------------------------------
+   Design system, borrowed from Stat'astic: the same Slate neutral ramp and the
+   same 0.625rem corner radius, so the two products read as siblings. The accent
+   is deliberately different — violet here, where Stat'astic sets its own accent
+   at runtime — so nobody confuses the two.
+
+   WHY @supports AND NOT A TWO-DECLARATION FALLBACK.
+   The usual trick — write the hex first and the modern value second, and let an
+   old parser drop the second as invalid — DOES NOT WORK for custom properties.
+   A custom property accepts any token sequence, so `--bg: oklch(...)` parses
+   successfully even where oklch means nothing; it simply wins, and every
+   `background: var(--bg)` that uses it then becomes invalid at computed-value
+   time, which resolves to `unset` rather than to the earlier hex. Measured in
+   the browser: with an unparseable second value the custom property kept it and
+   the colour came out inherited, not the hex.
+
+   So the hex values below stand alone, and the oklch values are applied only
+   inside @supports, where they are known to be understood. Browsers without
+   oklch (Safari below 15.4, Firefox below 113, older Android webviews) get the
+   hex ramp, which is the same colour to the eye. Both ramps are kept in sync by
+   construction: each hex is the sRGB rendering of the oklch value beside it.
+   --------------------------------------------------------------------------- */
+:root{
+  --bg:#f1f5f9;
+  --surface:#ffffff;
+  --surface-2:#f8fafc;
+  --line:#e2e8f0;
+  --line-strong:#90a1b9;
+  --fg:#020618;
+  --fg-dim:#4c5f7a;
+  --fg-faint:#5e7089;
+  --accent:#7041cf;
+  --accent-soft:#edeaff;
+  --accent-fg:#ffffff;
+  --pass:#007b43;
+  --pass-soft:#d9f5e1;
+  --warn:#935f00;
+  --warn-soft:#ffecc5;
+  --fail:#c10007;
+  --fail-soft:#ffe2de;
+  --radius:0.625rem;
+  --font-ui:"IBM Plex Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#020618;
+    --surface:#0f172b;
+    --surface-2:#1d293d;
+    --line:#2b3a53;
+    --line-strong:#6a7282;
+    --fg:#f8fafc;
+    --fg-dim:#90a1b9;
+    --fg-faint:#8891a2;
+    --accent:#a88cff;
+    --accent-soft:#2d234b;
+    --accent-fg:#0f0a1f;
+    --pass:#40c786;
+    --pass-soft:#0c3722;
+    --warn:#e9b452;
+    --warn-soft:#412f0d;
+    --fail:#f47a79;
+    --fail-soft:#541f20;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#020618;
+  --surface:#0f172b;
+  --surface-2:#1d293d;
+  --line:#2b3a53;
+  --line-strong:#6a7282;
+  --fg:#f8fafc;
+  --fg-dim:#90a1b9;
+  --fg-faint:#8891a2;
+  --accent:#a88cff;
+  --accent-soft:#2d234b;
+  --accent-fg:#0f0a1f;
+  --pass:#40c786;
+  --pass-soft:#0c3722;
+  --warn:#e9b452;
+  --warn-soft:#412f0d;
+  --fail:#f47a79;
+  --fail-soft:#541f20;
+  color-scheme:dark;
+}
+
+/* Wider-gamut ramp, applied only where oklch is actually understood. */
+@supports (color: oklch(0.5 0.1 290)){
+  :root{
+    --bg:oklch(0.968 0.007 247.896);
+    --surface:oklch(1 0 0);
+    --surface-2:oklch(0.984 0.003 247.858);
+    --line:oklch(0.929 0.013 255.508);
+    --line-strong:oklch(0.704 0.04 256.788);
+    --fg:oklch(0.129 0.042 264.695);
+    --fg-dim:oklch(0.48 0.05 257);
+    --fg-faint:oklch(0.54 0.045 257);
+    --accent:oklch(0.512 0.206 293);
+    --accent-soft:oklch(0.946 0.03 293);
+    --accent-fg:oklch(1 0 0);
+    --pass:oklch(0.51 0.13 155);
+    --pass-soft:oklch(0.945 0.04 155);
+    --warn:oklch(0.53 0.12 75);
+    --warn-soft:oklch(0.95 0.055 85);
+    --fail:oklch(0.505 0.213 27.325);
+    --fail-soft:oklch(0.945 0.045 25);
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --bg:oklch(0.129 0.042 264.695);
+      --surface:oklch(0.208 0.042 265.755);
+      --surface-2:oklch(0.279 0.041 260.031);
+      --line:oklch(0.32 0.035 260);
+      --line-strong:oklch(0.551 0.027 264.364);
+      --fg:oklch(0.984 0.003 247.858);
+      --fg-dim:oklch(0.704 0.04 256.788);
+      --fg-faint:oklch(0.655 0.027 264.364);
+      --accent:oklch(0.714 0.165 293);
+      --accent-soft:oklch(0.29 0.07 293);
+      --accent-fg:oklch(0.17 0.03 293);
+      --pass:oklch(0.74 0.15 158);
+      --pass-soft:oklch(0.3 0.06 158);
+      --warn:oklch(0.8 0.13 80);
+      --warn-soft:oklch(0.32 0.055 80);
+      --fail:oklch(0.72 0.15 22);
+      --fail-soft:oklch(0.32 0.08 22);
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:oklch(0.129 0.042 264.695);
+    --surface:oklch(0.208 0.042 265.755);
+    --surface-2:oklch(0.279 0.041 260.031);
+    --line:oklch(0.32 0.035 260);
+    --line-strong:oklch(0.551 0.027 264.364);
+    --fg:oklch(0.984 0.003 247.858);
+    --fg-dim:oklch(0.704 0.04 256.788);
+    --fg-faint:oklch(0.655 0.027 264.364);
+    --accent:oklch(0.714 0.165 293);
+    --accent-soft:oklch(0.29 0.07 293);
+    --accent-fg:oklch(0.17 0.03 293);
+    --pass:oklch(0.74 0.15 158);
+    --pass-soft:oklch(0.3 0.06 158);
+    --warn:oklch(0.8 0.13 80);
+    --warn-soft:oklch(0.32 0.055 80);
+    --fail:oklch(0.72 0.15 22);
+    --fail-soft:oklch(0.32 0.08 22);
+  }
+}

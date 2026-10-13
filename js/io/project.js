@@ -1,0 +1,75 @@
+import {$, say} from "../core/dom.js";
+import {F} from "../core/i18n.js";
+import {S} from "../core/state.js";
+
+export function exportProject(){
+  const fr=S.lang==="fr";
+  if(typeof XLSX==="undefined"){ alert("XLSX"); return; }
+  const wb=XLSX.utils.book_new();
+  const add=(name,aoa)=>{ if(aoa&&aoa.length>1) XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),name.slice(0,31)); };
+  const gene=(S.cfg&&S.cfg.gene)||$("gene").value||"projet";
+  const now=new Date().toISOString().slice(0,16).replace("T"," ");
+
+  add(fr?"Résumé":"Summary",[
+    [fr?"Champ":"Field",fr?"Valeur":"Value"],
+    [fr?"Gène":"Gene",gene],
+    [fr?"Espèce":"Species",(S.cfg&&S.cfg.species)||$("species").value],
+    [fr?"Annotation":"Annotation",S.src||""],
+    [fr?"Transcrit de référence":"Reference transcript",(S.ref&&S.ref.name)||""],
+    [fr?"Exon ciblé":"Target exon",S.exon?S.exon.n:""],
+    [fr?"Exon recommandé":"Recommended exon",S.reco||""],
+    ["UniProt",(S.dom&&S.dom.ok)?`${S.dom.acc} (${S.dom.len} aa, ${S.dom.n} ${fr?"éléments":"elements"})`:(fr?"non appliqué":"not applied")],
+    [fr?"Délivrance":"Delivery",(S.cfg&&S.cfg.deliv)||""],
+    [fr?"Nucléase":"Nuclease",(S.cfg&&S.cfg.nuc)||""],
+    [fr?"Généré le":"Generated",now],
+    [fr?"Outil":"Tool","crispr-design.fr"]
+  ]);
+
+  if(S.exons&&S.exons.length) add(fr?"Exons":"Exons",
+    [[fr?"Exon":"Exon",fr?"Transcrits":"Transcripts",fr?"Longueur":"Length",fr?"Codant":"Coding","% CDS","≢3","NMD",fr?"Domaines":"Domains",fr?"Score":"Score"]]
+    .concat(S.exons.map(e=>[e.n,`${e.nTx}/${e.nTot}`,e.len,e.cl,Math.round(100*e.pos)+"%",e.mod3?"oui":"non",e.nmdRisk?"risque":"ok",
+      (e.dom||[]).map(d=>d.desc||d.type).join("; "),+e.score.toFixed(2)])));
+
+  if(S.final&&S.final.length) add(fr?"Guides classés":"Ranked guides",
+    [[fr?"Rang":"Rank","S",fr?"Spacer 20 nt":"Spacer 20 nt","PAM",fr?"Brin":"Strand","RS2","CFD","MIT","OOF","0/1/2/3 MM",fr?"Verdict":"Verdict"]]
+    .concat(S.final.map(g=>[g.finalRank||"",g.notScored?"":+g.S.toFixed(1),(g.needG?"g":"")+g.spacer,g.pam,g.strand,
+      g.rs2==null?"":Math.round(g.rs2),g.cfd==null?"":Math.round(g.cfd),g.mit==null?"":Math.round(g.mit),
+      g.oofFinal==null?"":Math.round(g.oofFinal),g.mm?g.mm.join("/"):"",
+      g.notScored?(fr?"non évalué":"not assessed"):(g.gateFail?(fr?"écarté ":"rejected ")+g.gateFail:(g.finalRank<=S.cfg.n?(fr?"choix ":"choice ")+g.finalRank:(fr?"réserve":"backup")))])));
+  else if(S.guides&&S.guides.length) add(fr?"Guides candidats":"Candidate guides",
+    [[fr?"Rang":"Rank",fr?"Brin":"Strand",fr?"Spacer 20 nt":"Spacer 20 nt","PAM","GC %","OOF",fr?"Coupure":"Cut",fr?"Critères":"Gates"]]
+    .concat(S.guides.map(g=>[g.rank,g.strand,(g.needG?"g":"")+g.spacer,g.pam,Math.round(g.gc),g.oof==null?"":Math.round(g.oof),g.cut+1,g.fails.join(",")||"ok"])));
+
+  if(S.primers&&S.primers.picked) add(fr?"Primers Sanger":"Sanger primers",
+    [[fr?"Paire":"Pair",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Amplicon":"Amplicon",fr?"Coupure depuis F":"Cut from F",fr?"Hybridation":"Annealing"]]
+    .concat(S.primers.picked.flatMap((p,i)=>{
+      const ta=Math.round(Math.min(p.F.tm,p.R.tm)+(S.primers.pol==="q5"?3:1));
+      return [[i+1,"FORWARD",p.F.seq,+p.F.tm.toFixed(1),Math.round(p.F.gc),p.amp,p.toCut,ta+" C"],
+              [i+1,"REVERSE",p.R.seq,+p.R.tm.toFixed(1),Math.round(p.R.gc),p.amp,"",""]];
+    })));
+
+  if(S.qpcr&&S.qpcr.picked&&S.qpcr.chem!=="probe") add(fr?"Amorces qPCR":"qPCR primers",
+    [[fr?"Paire":"Pair",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Amplicon ADNc":"cDNA amplicon",fr?"Jonction":"Junction",fr?"Produit ADNg":"gDNA product"]]
+    .concat(S.qpcr.picked.flatMap((p,i)=>[
+      [i+1,"FORWARD",p.F.seq,+p.F.tm.toFixed(1),Math.round(p.F.gc),p.amp,`${p.J.leftExon}-${p.J.rightExon}`,p.gSize],
+      [i+1,"REVERSE",p.R.seq,+p.R.tm.toFixed(1),Math.round(p.R.gc),"","",""]])));
+
+  if(S.qpcr&&S.qpcr.chem==="probe"&&S.qpcr.okJunc) add(fr?"Jonctions qPCR":"qPCR junctions",
+    [[fr?"Exons":"Exons",fr?"nt après coupure":"nt after cut",fr?"Position ARNm":"mRNA position",fr?"Coordonnée":"Coordinate",fr?"Intron":"Intron"]]
+    .concat(S.qpcr.okJunc.map(J=>[`${J.left}-${J.right}`,J.dCut,J.mPos,`${S.qpcr.chrom}:${J.gPos}`,J.intron])));
+
+  if(S.exc&&S.exc.picked) add(fr?"Excision":"Excision",
+    [[fr?"Paire":"Pair",fr?"Guide":"Guide",fr?"Spacer":"Spacer","PAM",fr?"Brin":"Strand","GC %",fr?"Coupure":"Cut",fr?"Délétion":"Deletion",fr?"PCR sauvage":"PCR WT",fr?"PCR délété":"PCR deleted"]]
+    .concat(S.exc.picked.flatMap((p,i)=>[
+      [i+1,fr?"amont":"upstream",(p.g1.needG?"g":"")+p.g1.spacer,p.g1.pam,p.g1.strand,Math.round(p.g1.gc),p.g1.cut+1,p.del,p.pcr?p.pcr.wt:"",p.pcr?p.pcr.mut:""],
+      [i+1,fr?"aval":"downstream",(p.g2.needG?"g":"")+p.g2.spacer,p.g2.pam,p.g2.strand,Math.round(p.g2.gc),p.g2.cut+1,"","",""]])));
+
+  if(S.lit&&(S.lit.papers.length||S.lit.preprints.length)) add(fr?"Littérature":"Literature",
+    [[fr?"Type":"Type",fr?"Identifiant":"Identifier",fr?"Titre":"Title",fr?"Source":"Source",fr?"Année":"Year"]]
+    .concat(S.lit.papers.map(x=>["PubMed",x.pmid,x.title,x.src,x.year]))
+    .concat(S.lit.preprints.map(x=>[fr?"préprint":"preprint",x.doi,x.title,"",x.year])));
+
+  if(!wb.SheetNames.length){ say("st1",fr?"Rien à exporter : lancez d'abord une analyse.":"Nothing to export: run an analysis first.",true); return; }
+  try{ XLSX.writeFile(wb,`${gene}_crispr-design_${new Date().toISOString().slice(0,10)}.xlsx`); }
+  catch(e){ say("st1",F().dlBlocked,true); }
+}

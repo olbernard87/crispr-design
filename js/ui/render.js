@@ -1,0 +1,300 @@
+/* ui/render.js — turns state into DOM. Nothing here reaches upward.
+   The render layer must not call flow or io directly: that was the one real
+   architectural cycle in the original single file (renderExons called
+   chooseExon, which called renderExons back). Instead this module announces
+   intent as DOM events and app.js, which sits above everything, decides what
+   runs. Outbound interface:
+       exon:choose    {n}                            exon picked in the table
+       crispor:parse                                 parse the pasted table
+       crispor:file   {file, kind:"guides"|"offtargets"}
+*/
+const emit=(name,detail)=>document.dispatchEvent(new CustomEvent(name,{detail}));
+
+import {bestExon} from "../bio/model.js";
+import {NUC} from "../bio/nucleases.js";
+import {$, copy} from "../core/dom.js";
+import {F, L} from "../core/i18n.js";
+import {S} from "../core/state.js";
+import {renderMap} from "./map.js";
+import {sortHint, sortRows, th} from "./sort.js";
+
+export function renderGateTable(){
+  const fr=S.lang==="fr";
+  const rows=[
+    ["G1", fr?"CFD specificity ≥ 50 et zéro off-target à 0, 1 ou 2 mismatches":"CFD specificity ≥ 50 and zero off-target at 0, 1 or 2 mismatches", fr?"CRISPOR, fichiers Guides + Off-targets":"CRISPOR, Guides + Off-targets files"],
+    ["G1b", fr?"Off-targets exoniques à 3 mismatches : signalés, pas éliminatoires":"Exonic off-targets at 3 mismatches: flagged, not disqualifying", fr?"CRISPOR, fichier Off-targets":"CRISPOR, Off-targets file"],
+    ["G2", fr?"Pas de TTTT dans le spacer (terminateur Pol-III)":"No TTTT in the spacer (Pol-III terminator)", fr?"ce site":"this site"],
+    ["G3", fr?"GC entre 35 % et 75 %":"GC between 35% and 75%", fr?"ce site":"this site"],
+    ["G4", fr?"Pas de SNP commun dans le PAM ni les 12 nt seed":"No common SNP in the PAM or the 12 nt seed", "CRISPOR"],
+    ["G5", fr?"Coupure dans un exon codant constitutif, hors dernier exon et zone NMD":"Cut in a constitutive coding exon, outside the last exon and NMD zone", fr?"ce site":"this site"],
+    ["G6", fr?"Si U6 : première base = G, sinon ajouter un G en 5′":"If U6: first base = G, otherwise prepend a G", fr?"ce site":"this site"]
+  ];
+  $("gateTable").innerHTML="<thead><tr><th>"+(fr?"Critère":"Gate")+"</th><th>"+(fr?"Condition":"Criterion")+"</th><th>"+(fr?"Calculé par":"Computed by")+"</th></tr></thead><tbody>"+
+    rows.map(r=>`<tr><td class="seq">${r[0]}</td><td style="white-space:normal">${r[1]}</td><td>${r[2]}</td></tr>`).join("")+"</tbody>";
+}
+
+export function renderExons(){
+  const fr=S.lang==="fr";
+  const t=S.ref;
+  $("txInfo").innerHTML=[
+    // Say which rule chose this transcript: it is what every exon number and
+    // every c. coordinate on the site is relative to, and "longest CDS" is a
+    // fallback the user should see rather than a decision made for them.
+    `${fr?"Référence":"Reference"} <b>${t.name}</b> ${
+      S.refHow==="mane"  ? '<span class="chip c-pass">MANE Select</span>'
+    : S.refHow==="canon" ? `<span class="chip c-pass">${fr?"canonique":"canonical"}</span>`
+    : `<span class="chip c-warn" data-tipkey="ex.how" tabindex="0">${fr?"plus long CDS":"longest CDS"}</span>`}`,
+    `${fr?"Brin":"Strand"} <b>${t.strand}</b>`,
+    `<b>${t.chrom}:${(t.txStart+1).toLocaleString("en-US")}–${t.txEnd.toLocaleString("en-US")}</b>`,
+    `<span data-tipkey="ex.src" tabindex="0">${fr?"Transcrits codants":"Coding transcripts"}</span> <b>${S.tx.length}</b> · ${S.src||"—"}`
+  ].map(x=>`<div>${x}</div>`).join("");
+
+  const head=fr
+    ?["Exon","Transcrits","Longueur","Codant","% CDS","≢ 3","NMD","Domaines","Score"]
+    :["Exon","Transcripts","Length","Coding","% CDS","≢ 3","NMD","Domains","Score"];
+  const D=S.dom||{};
+  const abbr=f=>{
+    const t={Domain:"dom",Repeat:"rep",Motif:"motif","Active site":"site actif","Binding site":"liaison",
+             Transmembrane:"TM","Zinc finger":"Zn","Coiled coil":"coil","DNA binding":"ADN"}[f.type]||f.type;
+    return (f.desc?f.desc.replace(/\s*\d+$/,""):t).slice(0,14);
+  };
+  const body=sortRows("exon",S.exons).map(e=>{
+    const isSel=S.exon&&S.exon.n===e.n, isReco=S.reco===e.n;
+    const sel=(isSel?"sel ":"")+(isReco?"reco ":"")+(!isSel&&e.score===0?"dead":"");
+    const nmd=e.nmdRisk?`<span class="chip c-fail">${fr?"risque":"risk"}</span>`:`<span class="chip c-pass">ok</span>`;
+    const m3=e.mod3?`<span class="chip c-pass">${fr?"oui":"yes"}</span>`:`<span class="chip c-warn">${fr?"non":"no"}</span>`;
+    return `<tr class="${sel}" data-exon="${e.n}" style="cursor:pointer">
+      <td class="seq">${e.n}${e.isLast?" ⌁":""}${isReco?`<span class="star" data-tipkey="ex.reco" tabindex="0">★</span>`:""}</td>
+      <td class="num-c">${e.nTx}/${e.nTot}</td>
+      <td class="num-c">${e.len}</td>
+      <td class="num-c">${e.cl}</td>
+      <td class="num-c">${(100*e.pos).toFixed(0)}%</td>
+      <td>${m3}</td><td>${nmd}</td>
+      <td>${!D.ok?'<span class="chip c-mut">—</span>'
+            :e.cl<=0?''
+            :e.dom.length?`<span class="chip c-pass">${[...new Set(e.dom.map(abbr))].slice(0,2).join(", ")}${e.dom.length>2?" +"+(e.dom.length-2):""}</span>`
+            :e.afterAll?`<span class="chip c-warn">${fr?"après tout":"after all"}</span>`
+            :`<span class="chip c-mut">${fr?"aucun":"none"}</span>`}</td>
+      <td class="num-c">${e.score.toFixed(2)}${D.ok&&e.afterAll&&e.base>0?`<span class="star" title="×0.6">↓</span>`:""}</td></tr>`;
+  }).join("");
+  const hk=["ex.n","ex.tx","ex.len","ex.cds","ex.pct","ex.mod3","ex.nmd","ex.dom","ex.score"];
+  const domNote=!D.ok
+    ? `<div class="note warn" style="margin-top:12px"><b>${fr?"Domaines protéiques non appliqués.":"Protein domains not applied."}</b> ${
+        D.reason==="length"
+          ? (fr?`L'entrée UniProt fait ${D.got} acides aminés, le transcrit de référence en prédit ${D.expected}. Les coordonnées porteraient sur une autre isoforme et chaque attribution d'exon serait fausse, donc rien n'est affiché et le score n'est pas modifié.`
+               :`The UniProt entry is ${D.got} amino acids, the reference transcript predicts ${D.expected}. The coordinates would belong to a different isoform and every exon assignment would be wrong, so nothing is shown and the score is untouched.`)
+          : D.reason==="nofeat"
+          ? (fr?"UniProt ne décrit aucun domaine, répétition, site actif ni segment transmembranaire pour cette protéine."
+               :"UniProt describes no domain, repeat, active site or transmembrane segment for this protein.")
+          : (fr?"Aucune entrée UniProt trouvée pour ce gène et cette espèce."
+               :"No UniProt entry found for this gene and species.")}</div>`
+    : `<div class="note" style="margin-top:12px"><b>${D.acc}</b> · ${D.len} ${fr?"acides aminés":"amino acids"} · ${D.n} ${fr?"éléments fonctionnels":"functional elements"} · ${fr?"dernier se terminant en":"last ending at"} ${D.lastEnd}
+        ${D.reviewed?`<span class="chip c-pass">${fr?"relu (Swiss-Prot)":"reviewed (Swiss-Prot)"}</span>`
+                    :`<span class="chip c-warn">${fr?"non relu (TrEMBL)":"unreviewed (TrEMBL)"}</span>`}
+        <br>${fr?`Un exon situé entièrement en aval du dernier élément voit son score multiplié par 0,6 : y tronquer la protéine laisse toute sa machinerie intacte.`
+                 :`An exon lying entirely downstream of the last element has its score multiplied by 0.6: truncating the protein there leaves all its machinery intact.`}</div>`;
+  const reco=S.exons.find(e=>e.n===S.reco);
+  const legend=`<div class="legend">
+    <i><span class="bar"></span>${fr?"★ exon recommandé":"★ recommended exon"}</i>
+    <i><span class="swatch"></span>${fr?"exon actuellement ciblé":"exon currently targeted"}</i>
+    <i>${fr?"⌁ dernier exon":"⌁ last exon"}</i>
+  </div>`;
+  let moved="";
+  if(reco&&S.exon&&S.exon.n!==reco.n){
+    moved=`<div class="note">${fr
+      ?`Vous ciblez l'<b>exon ${S.exon.n}</b> (score ${S.exon.score.toFixed(2)}, ${S.exon.cl} pb codantes). Le mieux noté reste l'<b>exon ${reco.n}</b> ★ (score ${reco.score.toFixed(2)}, ${reco.cl} pb codantes, ${reco.nTx}/${reco.nTot} transcrits). Un exon plus long offre plus de guides candidats.`
+      :`You are targeting <b>exon ${S.exon.n}</b> (score ${S.exon.score.toFixed(2)}, ${S.exon.cl} coding bp). The best-scoring one remains <b>exon ${reco.n}</b> ★ (score ${reco.score.toFixed(2)}, ${reco.cl} coding bp, ${reco.nTx}/${reco.nTot} transcripts). A longer exon offers more candidate guides.`}</div>`;
+  }
+  let alt="";
+  if(S.alt&&S.alt.best){
+    const mine=bestExon(S.exons);
+    const same=mine&&S.alt.best.start===mine.start&&S.alt.best.end===mine.end;
+    const pos=e=>`${S.ref.chrom}:${(e.start+1).toLocaleString("en-US")}–${e.end.toLocaleString("en-US")}`;
+    alt=same
+      ? `<div class="note">${fr
+          ?`Les deux catalogues désignent le même exon génomique. <b>${S.alt.source}</b> (${S.alt.n} transcrits, référence ${S.alt.ref}) le numérote autrement, mais c'est la même séquence : votre choix d'annotation ne change rien ici.`
+          :`Both catalogues point at the same genomic exon. <b>${S.alt.source}</b> (${S.alt.n} transcripts, reference ${S.alt.ref}) numbers it differently, but it is the same sequence: your annotation choice changes nothing here.`}</div>`
+      : `<div class="note warn">${fr
+          ?`<b>Les deux catalogues ne désignent pas le même exon.</b> Avec ${S.src} : exon ${mine?mine.n:"—"}, ${mine?pos(mine):"—"}. Avec ${S.alt.source} (${S.alt.n} transcrits) : exon ${S.alt.best.n}, ${pos(S.alt.best)}. Vous ne couperez pas au même endroit selon l'annotation retenue. Les guides eux-mêmes et leurs off-targets ne dépendent pas de ce choix.`
+          :`<b>The two catalogues point at different exons.</b> With ${S.src}: exon ${mine?mine.n:"—"}, ${mine?pos(mine):"—"}. With ${S.alt.source} (${S.alt.n} transcripts): exon ${S.alt.best.n}, ${pos(S.alt.best)}. You would not cut in the same place depending on the annotation. The guides themselves and their off-targets do not depend on this choice.`}</div>`;
+  }
+  $("exonWell").innerHTML=`<div class="well"><table><thead><tr>${head.map((h,i)=>th("exon",i,h,i>0&&i<6?"num-c":"",hk[i])).join("")}</tr></thead><tbody>${body}</tbody></table></div>${legend}${sortHint()}${domNote}${moved}${alt}`;
+  $("exonWell").querySelectorAll("tr[data-exon]").forEach(tr=>{
+    tr.onclick=()=>emit("exon:choose",{n:+tr.dataset.exon});
+  });
+  renderMap();
+}
+
+export function renderGuides(){
+  const fr=S.lang==="fr";
+  const head=fr?["#","Brin","Spacer 20 nt (à commander)","PAM","GC %","OOF","Coupure","Critères"]
+               :["#","Strand","Spacer 20 nt (to order)","PAM","GC %","OOF","Cut","Gates"];
+  const body=sortRows("guide",S.guides).map(g=>{
+    const chips=g.fails.length
+      ? g.fails.map(f=>`<span class="chip c-fail">${f}</span>`).join(" ")
+      : (g.needG?`<span class="chip c-warn">+G 5′</span>`:`<span class="chip c-pass">ok</span>`);
+    return `<tr class="${g.fails.length?"dead":""}">
+      <td class="num-c">${g.rank}</td><td class="seq">${g.strand}</td>
+      <td class="seq">${g.needG?'<span style="color:var(--warn)">g</span>':''}${g.spacer}</td>
+      <td class="seq pam">${g.pam}</td>
+      <td class="num-c">${g.gc.toFixed(0)}</td>
+      <td class="num-c">${g.oof==null?"—":g.oof.toFixed(0)}</td>
+      <td class="num-c">${(g.cut+1).toLocaleString("en-US")}</td>
+      <td>${chips}</td></tr>`;
+  }).join("");
+  const hk=["g.n","g.strand","g.spacer","g.pam","g.gc","g.oof","g.cut","g.gates"];
+  $("guideWell").innerHTML=`<div class="well"><table><thead><tr>${head.map((h,i)=>th("guide",i,h,"",hk[i])).join("")}</tr></thead><tbody>${body}</tbody></table></div>${sortHint()}
+    ${nucPanel(fr)}
+    <div class="note">${(()=>{const z=NUC(S.cfg&&S.cfg.nuc);return fr
+      ? `Nucléase : <b>${z.label}</b> — PAM <b>${z.pam}</b> en ${z.side===5?"5′ du protospacer":"3′ du protospacer"}, spacer de ${z.spacer} nt, coupure ${z.stagger?"décalée (extrémités cohésives de "+(z.stagger-z.cut)+" nt)":"franche"}. Le PAM est du contexte génomique : il ne fait pas partie de ce que vous commandez.${z.u6G?" Un <b>g</b> minuscule signale le G à ajouter en 5′ pour l'expression U6.":" L'ARN guide portant son répétition directe en 5′, la contrainte du G initial ne s'applique pas."}`
+      : `Nuclease: <b>${z.label}</b> — PAM <b>${z.pam}</b> ${z.side===5?"5′ of the protospacer":"3′ of the protospacer"}, ${z.spacer} nt spacer, ${z.stagger?"staggered cut ("+(z.stagger-z.cut)+" nt cohesive ends)":"blunt cut"}. The PAM is genomic context: it is not part of what you order.${z.u6G?" A lowercase <b>g</b> marks the G to prepend for U6 expression.":" The guide RNA carries its direct repeat at the 5′ end, so the initial-G constraint does not apply."}`;})()}</div>`;
+  renderMap();
+}
+
+const NUC_WHY={
+ spcas9:{fr:"La référence. C'est pour elle qu'existent les modèles d'efficacité, les librairies publiées et la plupart des protocoles. À prendre par défaut quand elle trouve des sites convenables.",
+         en:"The reference. The efficiency models, the published libraries and most protocols exist for this enzyme. Take it by default whenever it finds workable sites."},
+ hifi:{fr:"Même PAM que SpCas9 WT, moins d'off-targets, un peu moins d'activité. À prendre quand la cible a des parents proches dans le génome, ou pour toute application thérapeutique.",
+       en:"Same PAM as SpCas9 WT, fewer off-targets, slightly less activity. Take it when the target has close relatives in the genome, or for anything therapeutic."},
+ relaxed:{fr:"PAM élargi : des sites là où NGG n'en offre aucun, et le seul moyen de placer une coupure à une position précise. En contrepartie la spécificité baisse, parce qu'un PAM permissif reconnaît aussi beaucoup plus d'off-targets. À réserver aux cas où la position compte plus que la propreté.",
+          en:"A relaxed PAM: sites where NGG offers none, and the only way to place a cut at an exact position. Specificity drops in return, because a permissive PAM also matches far more off-targets. Keep it for cases where position matters more than cleanliness."},
+ compact:{fr:"Assez petite pour tenir dans un AAV avec son promoteur, ce que SpCas9 ne permet pas. C'est le seul argument décisif : en culture, SpCas9 reste préférable. Le PAM est long, donc les sites sont rares.",
+          en:"Small enough to fit in an AAV together with its promoter, which SpCas9 cannot. That is the one decisive argument: in culture SpCas9 remains preferable. The PAM is long, so sites are sparse."},
+ cas12a:{fr:"Son intérêt n'est pas le nombre de sites : TTTV est plus rare que NGG dans presque tout exon humain, et le tableau ci-dessus le montre. Il est positionnel et mécanique — elle offre une coupure là où aucun NGG ne tombe au bon endroit, elle coupe loin du PAM en laissant des extrémités cohésives de 5 nt, ce qui aide pour une insertion orientée, et son ARN guide court et auto-maturé rend le multiplexage simple. L'écart avec SpCas9 se resserre quand la séquence s'appauvrit en G/C.",
+         en:"Its value is not site count: TTTV is rarer than NGG in nearly any human exon, as the table above shows. It is positional and mechanical — it offers a cut where no NGG falls in the right place, it cuts far from the PAM leaving 5 nt cohesive ends, which helps for directional insertion, and its short self-processing guide RNA makes multiplexing simple. The gap with SpCas9 narrows as the sequence gets poorer in G/C."}
+};
+
+function nucPanel(fr){
+  const L=S.nucScan; if(!L||!L.length) return "";
+  const cur=(S.cfg&&S.cfg.nuc)||"wt";
+  const mine=L.find(x=>x.key===cur)||L[0];
+  const best=L.slice().sort((a,b)=>b.passing-a.passing)[0];
+  const rows=L.map(x=>{
+    const sel=x.key===cur;
+    return `<tr${sel?' class="sel"':''}><td>${sel?"<b>"+x.label+"</b>":x.label}</td>
+      <td class="seq">${x.pam}</td>
+      <td class="num-c">${x.total}</td>
+      <td class="num-c">${x.passing?x.passing:'<span class="chip c-fail">0</span>'}</td>
+      <td class="wrapcol" style="font-size:12px;color:var(--fg-dim)">${(NUC_WHY[x.note]||{})[fr?"fr":"en"]||""}</td></tr>`;
+  }).join("");
+  let verdict;
+  if(mine.passing===0){
+    verdict=fr?`<b>Aucun guide utilisable avec ${mine.label} sur cet exon.</b> Ce n'est pas un défaut de la cible, c'est l'absence de PAM ${mine.pam} à portée. ${best.passing?`${best.label} en trouve ${best.passing} ici.`:"Aucune nucléase du catalogue n'en trouve : changez d'exon."}`
+            :`<b>No usable guide with ${mine.label} in this exon.</b> That is not a flaw in the target, it is the absence of a ${mine.pam} PAM within reach. ${best.passing?`${best.label} finds ${best.passing} here.`:"No nuclease in the catalogue finds one: change exon."}`;
+  }else if(best.passing>=3*mine.passing&&best.key!==cur){
+    verdict=fr?`${mine.label} donne ${mine.passing} guide${mine.passing>1?"s":""} retenu${mine.passing>1?"s":""} ici, ${best.label} en donnerait ${best.passing}. Un choix plus large n'est utile que si vous devez placer la coupure à un endroit précis : au-delà de trois ou quatre bons guides, le nombre cesse d'être le critère et la spécificité reprend la main.`
+            :`${mine.label} yields ${mine.passing} kept guide${mine.passing>1?"s":""} here, ${best.label} would yield ${best.passing}. A wider choice only helps if you must place the cut at a precise spot: past three or four good guides, count stops being the criterion and specificity takes over.`;
+  }else{
+    verdict=fr?`${mine.label} donne ${mine.passing} guide${mine.passing>1?"s":""} retenu${mine.passing>1?"s":""} sur cet exon, ce qui suffit. Élargir le PAM n'apporterait rien ici et coûterait de la spécificité.`
+            :`${mine.label} yields ${mine.passing} kept guide${mine.passing>1?"s":""} in this exon, which is enough. Relaxing the PAM would gain nothing here and would cost specificity.`;
+  }
+  const head=fr?["Nucléase","PAM","Sites","Retenus","Quand la choisir"]
+               :["Nuclease","PAM","Sites","Kept","When to choose it"];
+  return `<details style="margin-top:14px"><summary style="cursor:pointer;font-size:13px;color:var(--accent)">
+      <span data-tipkey="g.nucscan" tabindex="0">${fr?"Comparer les nucléases sur cette cible":"Compare nucleases on this target"}</span></summary>
+    <div class="well" style="margin-top:9px"><table><thead><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr></thead>
+      <tbody>${rows}</tbody></table></div>
+    <div class="note">${verdict}</div></details>`;
+}
+
+export function renderCrispor(){
+  const fr=S.lang==="fr";
+  const nucTxt=NUC(S.cfg.nuc).crispor;
+  const fasta=`>${S.cfg.gene}_exon${S.exon.n}_${S.cfg.species}\n${S.seq}`;
+  const locus=`${S.ref.chrom}:${(S.seqStart+1).toLocaleString("en-US")}–${(S.seqStart+S.seq.length).toLocaleString("en-US")}`;
+  $("crisporBox").innerHTML=`
+    <ol style="padding-left:19px;margin:0 0 12px;color:var(--fg-dim);font-size:13.5px">
+      <li>${fr?"Copiez la séquence ci-dessous.":"Copy the sequence below."}</li>
+      <li>${fr?'Ouvrez <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> et collez-la dans l\'étape 1.':'Open <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> and paste it into step 1.'}</li>
+      <li>${fr?"Étape 2, génome : ":"Step 2, genome: "}<b>${S.cfg.species}</b>. ${fr?"Étape 3, PAM : ":"Step 3, PAM: "}<b>${nucTxt}</b>.</li>
+      <li>${fr?'Sur la page de résultats, cliquez <b>Download as Excel tables : Guides</b>, ouvrez le fichier, sélectionnez tout (Ctrl+A) et copiez (Ctrl+C). Ne copiez pas une séquence — c\'est le tableau de scores qu\'il faut.':'On the results page, click <b>Download as Excel tables: Guides</b>, open the file, select all (Ctrl+A) and copy (Ctrl+C). Do not copy a sequence — the score table is what is needed.'}</li>
+      <li>${fr?"Collez-le dans le champ plus bas.":"Paste it into the field below."}</li>
+    </ol>
+    <div class="note warn">${fr
+      ?`<b>Vérifiez le génome sur la page CRISPOR.</b> Son titre doit indiquer <b>${S.cfg.species}</b> et un locus proche de <b>${locus}</b>. S'il affiche un autre assemblage, par exemple hg19 au lieu de hg38, les off-targets ne correspondent pas à ce design et le classement sera faux. Les coordonnées diffèrent de plusieurs centaines de milliers de bases entre assemblages.`
+      :`<b>Check the genome on the CRISPOR page.</b> Its title must show <b>${S.cfg.species}</b> and a locus close to <b>${locus}</b>. If it shows another assembly, for example hg19 instead of hg38, the off-targets do not match this design and the ranking will be wrong. Coordinates differ by hundreds of thousands of bases between assemblies.`}</div>
+    <label class="f"><span>${fr?"Séquence de l'exon ciblé (± 50 pb)":"Target exon sequence (± 50 bp)"}</span>
+      <textarea id="fastaOut" rows="4" readonly>${fasta}</textarea></label>
+    <div class="row"><button class="btn ghost" id="cpFasta" type="button">${fr?"Copier la séquence":"Copy sequence"}</button></div>
+    <label class="drop" id="dropZone">
+      <input type="file" id="crisporFile" accept=".tsv,.txt,.csv,.xls,.xlsx" hidden>
+      <b>${fr?"Déposez ici le fichier Guides de CRISPOR":"Drop the CRISPOR Guides file here"}</b>
+      <span>${fr?"ou cliquez pour le choisir — .xls, .xlsx, .tsv ou .txt":"or click to choose — .xls, .xlsx, .tsv or .txt"}</span>
+    </label>
+    <label class="drop" id="dropOt" style="margin-top:10px">
+      <input type="file" id="otFile" accept=".tsv,.txt,.csv,.xls,.xlsx" hidden>
+      <b>${fr?"Puis le fichier Off-targets (recommandé)":"Then the Off-targets file (recommended)"}</b>
+      <span id="otState">${fr?"Sans lui, le critère G1 ne vérifie que le score CFD, pas le nombre de mismatches.":"Without it, gate G1 checks only the CFD score, not the mismatch counts."}</span>
+    </label>
+    <div class="orsep">${fr?"ou":"or"}</div>
+    <label class="f"><span>${fr?"Collez le tableau à la main":"Paste the table by hand"}</span>
+      <textarea id="crisporIn" rows="4" placeholder="guideId&#9;targetSeq&#9;mitSpecScore&#9;cfdSpecScore&#9;…"></textarea></label>
+    <div class="row"><button class="btn" id="goParse" type="button">${fr?"Calculer le classement":"Compute ranking"}</button></div>`;
+  $("cpFasta").onclick=e=>copy(fasta,"st4",e.currentTarget);
+  $("goParse").onclick=()=>emit("crispor:parse");
+  $("crisporFile").onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)emit("crispor:file",{file:f,kind:"guides"});};
+  $("otFile").onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)emit("crispor:file",{file:f,kind:"offtargets"});};
+  const wire=(zone,fn)=>{
+    ["dragenter","dragover"].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.add("over");}));
+    ["dragleave","dragend"].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.remove("over");}));
+    zone.addEventListener("drop",e=>{
+      e.preventDefault(); zone.classList.remove("over");
+      const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];
+      if(f) fn(f);
+    });
+  };
+  wire($("dropZone"),f=>emit("crispor:file",{file:f,kind:"guides"}));
+  wire($("dropOt"),f=>emit("crispor:file",{file:f,kind:"offtargets"}));
+  if(S.offt&&$("otState")) $("otState").textContent=F().offtLoaded(Object.keys(S.offt).length);
+}
+
+export function renderFinal(){
+  const fr=S.lang==="fr";
+  if(!S.final.length){$("finalWell").innerHTML="";$("exportRow").hidden=true;return;}
+  const nNot=S.final.filter(g=>g.notScored).length;
+  const nOk=S.final.filter(g=>g.finalRank).length;
+  const short=nOk<S.cfg.n && S.exon;
+  const altEx=short
+    ? S.exons.filter(e=>e.score>0&&e.n!==S.exon.n).sort((a,b)=>b.score-a.score||b.cl-a.cl).slice(0,3)
+    : [];
+  const head=fr?["Rang","S","Spacer 20 nt","PAM","Brin","RS2","CFD","MIT","OOF","0/1/2/3 MM","Verdict","Valider"]
+               :["Rank","S","Spacer 20 nt","PAM","Strand","RS2","CFD","MIT","OOF","0/1/2/3 MM","Verdict","Validate"];
+  const body=sortRows("final",S.final).map(g=>{
+    const top=g.finalRank&&g.finalRank<=S.cfg.n;
+    const out=g.notScored||g.gateFail;
+    const v=g.notScored
+      ? `<span class="chip c-mut">${fr?"non évalué":"not assessed"}</span>`
+      : g.gateFail
+      ? `<span class="chip c-fail">${fr?"écarté":"rejected"} ${g.gateFail}</span>`
+      : (top
+          ? `<span class="chip c-pass">${fr?`Choix n° ${g.finalRank}`:`Choice #${g.finalRank}`}</span>`
+          : `<span class="chip c-mut">${fr?"réserve":"backup"}</span>`)
+        +(g.unverified?` <span class="chip c-warn">G1 ${fr?"partiel":"partial"}</span>`:"")
+        +(g.exon3?` <span class="chip c-warn">${g.exon3} ${fr?"exon. 3MM":"exonic 3MM"}</span>`:"");
+    return `<tr class="${out?"dead":(top?"sel":"")}">
+      <td class="num-c">${g.finalRank||"—"}</td>
+      <td class="num-c"><b>${g.notScored?"—":g.S.toFixed(1)}</b></td>
+      <td class="seq">${g.needG?'<span style="color:var(--warn)">g</span>':''}${g.spacer}</td>
+      <td class="seq pam">${g.pam}</td><td class="seq">${g.strand}</td>
+      <td class="num-c">${fmt(g.rs2)}</td><td class="num-c">${fmt(g.cfd)}</td><td class="num-c">${fmt(g.mit)}</td>
+      <td class="num-c">${fmt(g.oofFinal)}</td>
+      <td class="num-c">${g.mm?g.mm.join("/"):(g.offTotal!=null?"Σ "+g.offTotal:"—")}</td>
+      <td>${v}</td>
+      <td class="num-c">${out?"":`<button class="mini-btn" data-handoff="sanger" data-seq="${g.spacer}" type="button"
+          title="${fr?"Dessiner les primers Sanger pour ce guide":"Design the Sanger primers for this guide"}">Sanger</button>
+        <button class="mini-btn" data-handoff="qpcr" data-seq="${g.spacer}" type="button"
+          title="${fr?"Dessiner les amorces RT-qPCR pour ce guide":"Design the RT-qPCR primers for this guide"}">qPCR</button>`}</td></tr>`;
+  }).join("");
+  const hk=["f.rank","f.S","g.spacer","g.pam","g.strand","f.rs2","f.cfd","f.mit","g.oof","f.mm","f.verdict","f.handoff"];
+  $("finalWell").innerHTML=`<div class="well"><table><thead><tr>${head.map((h,i)=>th("final",i,h,"",hk[i])).join("")}</tr></thead><tbody>${body}</tbody></table></div>${sortHint()}
+   <div class="note">${fr?`Commandez les choix n° 1 à ${S.cfg.n}. Les prédicteurs on-target sont faibles : la réserve existe pour ça. Un score S élevé en face d'un guide écarté montre seulement ce que vous auriez choisi sans contrôle des off-targets.`:`Order choices 1 to ${S.cfg.n}. On-target predictors are weak: that is what the backups are for. A high S beside a rejected guide only shows what you would have picked without the off-target check.`}</div>
+   ${short?`<div class="note warn">${fr
+      ?`<b>Seulement ${nOk} guide${nOk>1?"s":""} exploitable${nOk>1?"s":""} sur les ${S.cfg.n} demandés</b> dans l'exon ${S.exon.n}. Les prédicteurs d'efficacité étant faibles, un guide unique est un pari. Exons alternatifs les mieux notés : ${altEx.map(e=>`<b>exon ${e.n}</b> (score ${e.score.toFixed(2)}, ${e.cl} pb codantes, ${e.nTx}/${e.nTot} transcrits)`).join(", ")}. Cliquez la ligne correspondante dans le tableau de l'étape 2 pour y basculer.`
+      :`<b>Only ${nOk} usable guide${nOk>1?"s":""} out of the ${S.cfg.n} requested</b> in exon ${S.exon.n}. Efficiency predictors being weak, a single guide is a gamble. Best-scoring alternative exons: ${altEx.map(e=>`<b>exon ${e.n}</b> (score ${e.score.toFixed(2)}, ${e.cl} coding bp, ${e.nTx}/${e.nTot} transcripts)`).join(", ")}. Click that row in the step 2 table to switch.`}</div>`:""}
+   <div id="litBox"></div>
+   ${nNot?`<div class="note warn">${fr?`<b>${nNot} guides non évalués.</b> Ils ne figurent pas dans le tableau collé, donc leur spécificité est inconnue — ce n'est pas un rejet. Collez le tableau CRISPOR complet pour les départager.`:`<b>${nNot} guides not assessed.</b> They are absent from the pasted table, so their specificity is unknown — this is not a rejection. Paste the full CRISPOR table to rank them.`}</div>`:""}`;
+  $("exportRow").hidden=false;
+  renderMap();
+}
+
+const fmt=v=>v==null?"—":(typeof v==="number"?v.toFixed(0):v);
