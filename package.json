@@ -14,6 +14,7 @@
     "audit": "node tools/audit.js js",
     "test": "node tools/test.mjs",
     "smoke": "node tools/smoke.mjs",
-    "check": "node tools/audit.js js && node tools/test.mjs && node tools/smoke.mjs"
+    "check": "node tools/audit.js js && node tools/test.mjs && node tools/smoke-all.mjs",
+    "smoke:all": "node tools/smoke-all.mjs"
   }
 }
