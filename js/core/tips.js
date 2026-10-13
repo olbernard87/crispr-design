@@ -129,16 +129,19 @@ const TIP={
           en:"MIT specificity score, an older specificity measure. Shown for comparison; it does not enter the S calculation."},
  "f.mm":{fr:"Nombre d'off-targets à 0, 1, 2 et 3 mismatches, reconstruit depuis le fichier Off-targets de CRISPOR. Un seul off-target à 0, 1 ou 2 mismatches élimine le guide. À 3 mismatches, le clivage est rare : ils ne sont pas éliminatoires, mais ceux qui tombent dans un exon sont signalés à part. « Σ » signale un total sans ventilation, faute du fichier Off-targets : la spécificité n'a pas pu être vérifiée complètement.",
          en:"Off-target counts at 0, 1, 2 and 3 mismatches, rebuilt from CRISPOR's Off-targets file. A single off-target at 0, 1 or 2 mismatches eliminates the guide. At 3 mismatches cleavage is rare: those are not disqualifying, but the ones falling inside an exon are flagged separately. “Σ” marks a total with no breakdown, for lack of the Off-targets file: specificity could not be fully verified."},
- "f.verdict":{fr:"« Choix n° 1, 2, 3 » : passe tous les critères éliminatoires et figure dans l'Excel. « réserve » : passe aussi, mais classé plus bas. « écarté » : échoue un critère, quel que soit son score S. « non évalué » : absent du tableau CRISPOR, donc spécificité inconnue — ce n'est pas un rejet.",
-              en:"“Choice #1, #2, #3”: passes every gate and appears in the Excel file. “backup”: also passes, ranked lower. “rejected”: fails a gate whatever its S score. “not assessed”: absent from the CRISPOR table, so specificity is unknown — this is not a rejection."}
+ "f.verdict":{fr:"« Choix n° 1, 2, 3 » : passe tous les critères éliminatoires et figure dans l'Excel. « réserve » : passe aussi, mais classé plus bas. « écarté » : échoue un critère, quel que soit son score S. « non évalué » : absent du tableau CRISPOR, donc spécificité inconnue — ce n'est pas un rejet. Survolez l'étiquette d'une ligne : elle donne le motif exact pour ce guide-là, avec ses propres chiffres.",
+              en:"“Choice #1, #2, #3”: passes every gate and appears in the Excel file. “backup”: also passes, ranked lower. “rejected”: fails a gate whatever its S score. “not assessed”: absent from the CRISPOR table, so specificity is unknown — this is not a rejection. Hover a row's label: it gives the exact reason for that guide, with its own numbers."}
 };
 
 export const tipEl=document.createElement("div");
 
 export function showTip(el){
-  const d=TIP[el.getAttribute("data-tipkey")];
-  if(!d){hideTip();return;}
-  tipEl.textContent=d[S.lang]||d.fr;
+  // data-tip carries text computed for one row (a verdict's reason, which
+  // depends on that guide's numbers); data-tipkey looks up a fixed entry.
+  const lit=el.getAttribute("data-tip");
+  const d=lit?null:TIP[el.getAttribute("data-tipkey")];
+  if(!lit&&!d){hideTip();return;}
+  tipEl.textContent=lit||d[S.lang]||d.fr;
   tipEl.hidden=false; tipEl.style.left="0px"; tipEl.style.top="0px";
   const r=el.getBoundingClientRect(), t=tipEl.getBoundingClientRect();
   let x=r.left+r.width/2-t.width/2;

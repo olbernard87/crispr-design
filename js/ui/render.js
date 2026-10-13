@@ -248,6 +248,66 @@ export function renderCrispor(){
   if(S.offt&&$("otState")) $("otState").textContent=F().offtLoaded(Object.keys(S.offt).length);
 }
 
+/* Why this guide carries this verdict, in words, with its own numbers.
+   Built per row rather than looked up in TIP: the whole point is the values.
+   Attribute-escaped by `att` at the call site. */
+function verdictWhy(g,fr){
+  const n=S.cfg.n;
+  if(g.notScored) return fr
+    ? "Ce spacer n'apparaît pas dans le tableau CRISPOR collé, donc sa spécificité n'a jamais été mesurée. Ce n'est pas un rejet, c'est une absence de donnée : collez le tableau CRISPOR complet pour le départager."
+    : "This spacer is absent from the pasted CRISPOR table, so its specificity was never measured. That is not a rejection but missing data: paste the complete CRISPOR table to rank it.";
+
+  const mmPart=w=>{
+    const d=w.d||[0,0,0], s=w.v>1?"s":"";
+    return fr
+      ? `${w.v} off-target${s} à au plus 2 mismatches (${d[0]} identique${d[0]>1?"s":""}, ${d[1]} à 1 MM, ${d[2]} à 2 MM)`
+      : `${w.v} off-target${s} at 2 mismatches or fewer (${d[0]} identical, ${d[1]} at 1 MM, ${d[2]} at 2 MM)`;
+  };
+  const cfdPart=w=>fr
+    ? `la spécificité CFD vaut ${w.v.toFixed(0)}, sous le seuil de 50`
+    : `CFD specificity is ${w.v.toFixed(0)}, below the threshold of 50`;
+
+  if(g.gateFail){
+    const r=(g.why||[]).map(w=>w.k==="cfd"?cfdPart(w):mmPart(w));
+    const joined=r.length?r.join(fr?", et ":", and "):(fr?"une condition du critère G1 a échoué":"a G1 condition failed");
+    return (fr
+      ? `Écarté par le critère G1 : ${joined}. Un seul de ces deux motifs suffit, quel que soit le score S (${g.S.toFixed(1)} ici) : S mesure l'efficacité prédite sur la cible, pas ce que le guide coupe ailleurs dans le génome.`
+      : `Rejected by gate G1: ${joined}. Either reason alone is enough, whatever the S score (${g.S.toFixed(1)} here): S measures predicted on-target efficiency, not what the guide cuts elsewhere in the genome.`);
+  }
+
+  /* Kept. Only RS2, CFD and OOF differ between rows: the exon term is the same
+     for every guide in this exon, and the constitutivity term is a constant 5.
+     Saying otherwise would dress up 15 points that never rank anything. */
+  const nz=v=>v==null?0:Math.max(0,Math.min(1,v/100));
+  const t=[{l:"RS2",max:40,v:40*nz(g.rs2)},
+           {l:"CFD",max:25,v:25*nz(g.cfd)},
+           {l:"OOF",max:20,v:20*nz(g.oofFinal)}];
+  const worst=t.reduce((a,b)=>(b.v/b.max<a.v/a.max?b:a));
+  /* Only claim what was actually checked. With no per-mismatch breakdown, "no
+     off-target at 0, 1 or 2 mismatches" is not a result — it is an untested
+     half of G1, and asserting it would be the worst kind of false reassurance. */
+  const cfdTxt=g.cfd==null?"—":g.cfd.toFixed(0);
+  const pass=g.unverified==="MM"
+    ? (fr?`Passe la seule moitié de G1 vérifiable ici : spécificité CFD ${cfdTxt} (seuil 50). Le détail par nombre de mismatches manque dans le tableau collé, donc l'absence d'off-target proche n'est pas établie — chargez le fichier Off-targets de CRISPOR pour la contrôler.`
+         :`Passes the only half of G1 that can be checked here: CFD specificity ${cfdTxt} (threshold 50). The per-mismatch breakdown is missing from the pasted table, so the absence of close off-targets is not established — load CRISPOR's Off-targets file to check it.`)
+    : g.unverified==="CFD"
+    ? (fr?`Aucun off-target à 0, 1 ou 2 mismatches. En revanche le score CFD manque dans le tableau collé, donc cette moitié de G1 n'est pas vérifiée.`
+         :`No off-target at 0, 1 or 2 mismatches. The CFD score, however, is missing from the pasted table, so that half of G1 is unverified.`)
+    : (fr?`Passe les deux conditions du critère G1 : spécificité CFD ${cfdTxt} (seuil 50) et aucun off-target à 0, 1 ou 2 mismatches.`
+         :`Passes both G1 conditions: CFD specificity ${cfdTxt} (threshold 50) and no off-target at 0, 1 or 2 mismatches.`);
+  const rank=(g.finalRank&&g.finalRank<=n)
+    ? (fr?`Classé n° ${g.finalRank} et donc exporté.`:`Ranked #${g.finalRank} and therefore exported.`)
+    // Not "it passes everything": with half of G1 unverified that would be false.
+    : (fr?`Classé au-delà des ${n} guides demandés, d'où « réserve » — un rang, pas un rejet.`
+         :`Ranked beyond the ${n} guides requested, hence “backup” — a rank, not a rejection.`);
+  const decomp=fr
+    ? `Son rang vient de S = ${g.S.toFixed(1)}, dont seuls trois termes séparent les guides de cet exon : RS2 ${t[0].v.toFixed(1)}/40, CFD ${t[1].v.toFixed(1)}/25, OOF ${t[2].v.toFixed(1)}/20. Les 10 points d'exon et les 5 de constitutivité sont identiques sur toutes les lignes et ne classent rien. Ici c'est ${worst.l} qui le tire le plus vers le bas.`
+    : `Its rank comes from S = ${g.S.toFixed(1)}, of which only three terms differ between guides in this exon: RS2 ${t[0].v.toFixed(1)}/40, CFD ${t[1].v.toFixed(1)}/25, OOF ${t[2].v.toFixed(1)}/20. The 10 exon points and the 5 constitutivity points are identical on every row and rank nothing. Here ${worst.l} is what pulls it down most.`;
+  return `${pass} ${rank} ${decomp}`;
+}
+
+const att=s=>String(s).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+
 export function renderFinal(){
   const fr=S.lang==="fr";
   if(!S.final.length){$("finalWell").innerHTML="";$("exportRow").hidden=true;return;}
@@ -262,13 +322,17 @@ export function renderFinal(){
   const body=sortRows("final",S.final).map(g=>{
     const top=g.finalRank&&g.finalRank<=S.cfg.n;
     const out=g.notScored||g.gateFail;
+    // The reason rides on the verdict chip itself, keyboard-reachable like the
+    // other tips. data-tip (literal) rather than data-tipkey (lookup): the text
+    // is this guide's own numbers.
+    const w=` data-tip="${att(verdictWhy(g,fr))}" tabindex="0"`;
     const v=g.notScored
-      ? `<span class="chip c-mut">${fr?"non évalué":"not assessed"}</span>`
+      ? `<span class="chip c-mut"${w}>${fr?"non évalué":"not assessed"}</span>`
       : g.gateFail
-      ? `<span class="chip c-fail">${fr?"écarté":"rejected"} ${g.gateFail}</span>`
+      ? `<span class="chip c-fail"${w}>${fr?"écarté":"rejected"} ${g.gateFail}</span>`
       : (top
-          ? `<span class="chip c-pass">${fr?`Choix n° ${g.finalRank}`:`Choice #${g.finalRank}`}</span>`
-          : `<span class="chip c-mut">${fr?"réserve":"backup"}</span>`)
+          ? `<span class="chip c-pass"${w}>${fr?`Choix n° ${g.finalRank}`:`Choice #${g.finalRank}`}</span>`
+          : `<span class="chip c-mut"${w}>${fr?"réserve":"backup"}</span>`)
         +(g.unverified?` <span class="chip c-warn">G1 ${fr?"partiel":"partial"}</span>`:"")
         +(g.exon3?` <span class="chip c-warn">${g.exon3} ${fr?"exon. 3MM":"exonic 3MM"}</span>`:"");
     return `<tr class="${out?"dead":(top?"sel":"")}">

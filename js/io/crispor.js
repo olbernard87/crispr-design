@@ -150,18 +150,26 @@ export function parseCrispor(rawIn){
     if(ot){ mm=ot.counts.slice(0,4); offTotal=ot.total; exon3=ot.exon3; }
     // Absent from the pasted table is "not assessed", never "rejected":
     // a partial paste must not look like a wall of failures.
-    let gateFail=null, unverified=null, notScored=false;
+    // `why` records WHICH of G1's two conditions failed and with what value, so
+    // the verdict can be explained rather than merely asserted. "G1" alone was
+    // the whole reason until now, and it is the same string either way.
+    let gateFail=null, unverified=null, notScored=false; const why=[];
     if(!r) notScored=true;
     else{
-      if(cfd!=null&&cfd<50) gateFail="G1";
+      if(cfd!=null&&cfd<50){ gateFail="G1"; why.push({k:"cfd",v:cfd}); }
       else if(cfd==null) unverified="CFD";
-      if(mm){ if(((mm[0]||0)+(mm[1]||0)+(mm[2]||0))>0) gateFail="G1"; }
+      if(mm){
+        const near=(mm[0]||0)+(mm[1]||0)+(mm[2]||0);
+        if(near>0){ gateFail="G1"; why.push({k:"mm",v:near,d:mm.slice(0,3)}); }
+      }
       else if(!unverified) unverified="MM";
     }
     const nz=v=>v==null?0:Math.max(0,Math.min(1,v/100));
     const exonScore=S.exon?S.exon.score:0;
     const Sv=40*nz(rs2)+25*nz(cfd)+20*nz(oofFinal)+10*exonScore+5*1;
-    return Object.assign({},g,{cfd,mit,rs2,oofFinal,mm,offTotal,exon3,gateFail,unverified,notScored,S:Sv});
+    // exonScore is carried per guide so the verdict tooltip can decompose S
+    // later, after the user may have moved on to another exon.
+    return Object.assign({},g,{cfd,mit,rs2,oofFinal,mm,offTotal,exon3,gateFail,unverified,notScored,why,exonScore,S:Sv});
   });
   if(!matched){say("st4",F().noMatch,true);return;}
   out.sort((a,b)=>(a.notScored?1:0)-(b.notScored?1:0)||(a.gateFail?1:0)-(b.gateFail?1:0)||b.S-a.S);
