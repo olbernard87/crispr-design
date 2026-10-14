@@ -11,6 +11,7 @@ import {BE_EDITOR,BE_WINDOW} from "../js/tabs/base.js";
 import {scoreSet,tiers,WEIGHTS} from "../js/bio/score.js";
 import {chips} from "../js/data/variants.js";
 import {readFileSync, readdirSync} from "fs";
+import {buildHash,storedVersion,pkgVersion} from "./stamp.mjs";
 import {RC as RC2} from "../js/bio/seq.js";
 
 let n=0,p=0,group="";
@@ -841,6 +842,47 @@ G("Base editing: the window is attributed to the editor it belongs to");
   ok("...and the window with it",
      /window:BE_WINDOW\[editor\]/.test(bSrc)
      &&/B\.window/.test(readFileSync("js/io/export.js","utf8")));
+}
+
+G("Build stamp: a result can be attributed to the code that produced it");
+/* The whole point of a build id is that it is never stale. Checked by
+   recomputing it here, so a source change that ships unstamped fails rather
+   than publishing a workbook that names the wrong version. */
+{
+  const want=buildHash(), have=storedVersion();
+  ok("js/version.js exists and parses",!!have,have);
+  ok("...and matches the current source",have&&have.build===want,{stored:have&&have.build,source:want});
+  ok("...with a plausible date",!!have&&/^20\d\d-\d\d-\d\d$/.test(have.date),have&&have.date);
+  /* The human version is what someone cites in a methods section; the build
+     is what pins the exact code. Both are needed, and the human one must have
+     exactly one home - package.json - or it becomes the next number that
+     drifts away from what it describes. */
+  ok("the released version is semver",!!have&&/^\d+\.\d+\.\d+$/.test(have.version),have&&have.version);
+  ok("...and matches package.json, its only home",have&&have.version===pkgVersion(),
+     {stored:have&&have.version,pkg:pkgVersion()});
+  /* The point is that no DISPLAYED version is typed out; the one literal
+     allowed is the "0.0.0" sentinel that means no release has been declared,
+     and comments are not code. */
+  {
+    const appCode=readFileSync("js/app.js","utf8")
+      .replace(/\/\*[\s\S]*?\*\//g,"").replace(/(?<!:)\/\/[^\n]*/g,"");
+    const vers=(appCode.match(/\d+\.\d+\.\d+/g)||[]).filter(v=>v!=="0.0.0");
+    ok("no version number is written out in app.js",vers.length===0,vers);
+    ok("...and the only literal is the unreleased sentinel",
+       (appCode.match(/"0\.0\.0"/g)||[]).length<=1);
+  }
+  /* Every sheet has to carry it, or the one the user actually keeps is the
+     one without provenance. */
+  const exp=readFileSync("js/io/export.js","utf8");
+  const builders=(exp.match(/fr\?"Outil":"Tool"/g)||[]).length;
+  const stamped=(exp.match(/fr\?"Version du site":"Site version"/g)||[]).length;
+  ok(`all ${builders} export sheets carry the version`,builders>0&&stamped===builders,{builders,stamped});
+  ok("...and the export date",(exp.match(/"Exported on"/g)||[]).length===builders);
+  ok("the footer has somewhere to show it",/id="f-build"/.test(readFileSync("index.html","utf8")));
+  ok("...and app.js fills it in",/VERSION\.build/.test(readFileSync("js/app.js","utf8")));
+  /* version.js must not hash itself, or stamping would never settle. */
+  ok("version.js is excluded from its own hash",
+     !readFileSync("tools/stamp.mjs","utf8").includes("out.push(VERSION_FILE)"));
 }
 
 G("scanPAM: the window is half-open, like every coordinate fed to it");

@@ -24,6 +24,10 @@ export const BE_WINDOW={cbe:[4,8],abe:[4,8]};
 export const BE_EDITOR={cbe:"BE4max",abe:"ABE8e"};
 
 const PAM_RX={NGG:/^.GG$/,NG:/^.G./,NRN:/^.[AG]./};
+/* Every PAM this tab offers belongs to an SpCas9 variant, so the spacer is
+   always 20 nt - but the table header said so in digits while the scan said
+   so in arithmetic, which is two places to change and one to forget. */
+export const BE_SPACER=20;
 
 export function pamOk(p,kind){ const rx=PAM_RX[kind]; return !!p&&p.length===3&&rx.test(p); }
 
@@ -141,14 +145,14 @@ export async function designBase(){
         let spacer,pam,protoStart;
         if(c.strand==="+"){
           protoStart=c.g-(pos-1);
-          spacer=dna.slice(protoStart-a,protoStart-a+20);
-          pam=dna.slice(protoStart-a+20,protoStart-a+23);
+          spacer=dna.slice(protoStart-a,protoStart-a+BE_SPACER);
+          pam=dna.slice(protoStart-a+BE_SPACER,protoStart-a+BE_SPACER+3);
         }else{
           const end=c.g+(pos-1);
-          spacer=RC(dna.slice(end-a-19,end-a+1));
-          pam=RC(dna.slice(end-a-22,end-a-19));
+          spacer=RC(dna.slice(end-a-(BE_SPACER-1),end-a+1));
+          pam=RC(dna.slice(end-a-(BE_SPACER+2),end-a-(BE_SPACER-1)));
         }
-        if(!spacer||spacer.length!==20||/[^ACGT]/.test(spacer)) continue;
+        if(!spacer||spacer.length!==BE_SPACER||/[^ACGT]/.test(spacer)) continue;
         if(!pamOk(pam,pamKind)) continue;
         if(spacer[pos-1]!==tgtBase) continue;
         const win=spacer.slice(w1-1,w2);
@@ -222,8 +226,8 @@ export function renderBase(){
       <td class="num-c">${h.gc.toFixed(0)}</td></tr>`;
   }).join("");
   const head=fr
-    ?["#","Spacer 20 nt","PAM","Brin","Pos.","Bystanders","Effet","aa","Exon","GC %"]
-    :["#","Spacer 20 nt","PAM","Strand","Pos.","Bystanders","Effect","aa","Exon","GC %"];
+    ?["#",`Spacer ${BE_SPACER} nt`,"PAM","Brin","Pos.","Bystanders","Effet","aa","Exon","GC %"]
+    :["#",`Spacer ${BE_SPACER} nt`,"PAM","Strand","Pos.","Bystanders","Effect","aa","Exon","GC %"];
   $("bOut").innerHTML=`
     <div class="kv" style="margin-top:4px">
       <div>${fr?"Transcrit":"Transcript"} <b>${B.ref}</b></div>

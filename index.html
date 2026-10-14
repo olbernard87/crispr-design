@@ -447,6 +447,11 @@
 
 <footer>
   <span id="f-txt">Aucune donnée n'est enregistrée. Les calculs tournent dans votre navigateur. Données génomiques : UCSC Genome Browser.</span>
+  <!-- The build identifies the code a result came from. Without it a workbook
+       found months later cannot be attributed to the rules that produced it,
+       which for a tool whose Tm parameters have already changed once is the
+       difference between a result and an anecdote. -->
+  <span id="f-build" style="display:block;margin-top:6px;color:var(--fg-faint);font-size:12px"></span>
 </footer>
 </main>
 

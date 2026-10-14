@@ -37,6 +37,10 @@ export async function designPrimers(){
     const gA=plus?pos:pos-3, gB=plus?pos+22:pos+19;   // guide + PAM footprint, to avoid
     say("stP",fr?"Calcul des primers…":"Computing primers…");
 
+    /* Named once, used by both the filter and the sentence that explains it.
+       These four bounds were written out as digits in the failure message, so
+       changing a bound silently made the explanation wrong. */
+    const DTM_MAX=2, AMP_MIN=450, AMP_MAX=900, TOCUT_MIN=170, TOCUT_MAX=320, AFTER_MIN=280;
     const cands=[];
     /* Forward primer: 3' end before the cut. The old upper bound of 350 bp was
        unreachable - toCut (measured from the primer's 5' end) is capped at 320
@@ -78,14 +82,14 @@ export async function designPrimers(){
     const pairs=[];
     for(const F2 of cands) for(const R2 of revs){
       const dTm=Math.abs(F2.tm-R2.tm);
-      if(dTm>2){ killed.dTm++; continue; }
+      if(dTm>DTM_MAX){ killed.dTm++; continue; }
       const amp=R2.end-F2.start+1;
-      if(amp<450||amp>900){ killed.amp++; continue; }
+      if(amp<AMP_MIN||amp>AMP_MAX){ killed.amp++; continue; }
       if(dimer3(F2.seq,R2.seq)){ killed.dimer++; continue; }
       const toCut=cut-F2.start;                      // Sanger read reaches the cut here
       const after=amp-toCut;
-      if(toCut<170||toCut>320){ killed.toCut++; continue; }
-      if(after<280){ killed.after++; continue; }
+      if(toCut<TOCUT_MIN||toCut>TOCUT_MAX){ killed.toCut++; continue; }
+      if(after<AFTER_MIN){ killed.after++; continue; }
       const pen = dTm*3
         + Math.abs((F2.tm+R2.tm)/2-61)*2
         + Math.abs(toCut-230)/20
@@ -101,11 +105,11 @@ export async function designPrimers(){
     if(!pairs.length){
       say("stP","");
       const LBL={
-        dTm:  [`l'écart de Tm maximal de 2 °C`,`the 2 °C maximum Tm difference`],
-        amp:  [`la taille d'amplicon 450–900 pb`,`the 450–900 bp amplicon size`],
+        dTm:  [`l'écart de Tm maximal de ${DTM_MAX} °C`,`the ${DTM_MAX} °C maximum Tm difference`],
+        amp:  [`la taille d'amplicon ${AMP_MIN}–${AMP_MAX} pb`,`the ${AMP_MIN}–${AMP_MAX} bp amplicon size`],
         dimer:[`le test de dimère en 3′`,`the 3′ dimer test`],
-        toCut:[`la coupure à 170–320 pb du forward`,`the cut 170–320 bp from the forward primer`],
-        after:[`les 280 pb de trace exigées après la coupure`,`the 280 bp of trace required after the cut`]};
+        toCut:[`la coupure à ${TOCUT_MIN}–${TOCUT_MAX} pb du forward`,`the cut ${TOCUT_MIN}–${TOCUT_MAX} bp from the forward primer`],
+        after:[`les ${AFTER_MIN} pb de trace exigées après la coupure`,`the ${AFTER_MIN} bp of trace required after the cut`]};
       const worst=Object.keys(killed).sort((a,b)=>killed[b]-killed[a])[0];
       const tot=Object.values(killed).reduce((a,b)=>a+b,0);
       const pct=tot?Math.round(100*killed[worst]/tot):0;

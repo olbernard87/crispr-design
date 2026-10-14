@@ -1,5 +1,6 @@
 import {NUC} from "../bio/nucleases.js";
 import {S} from "../core/state.js";
+import {VERSION} from "../version.js";
 
 export function tableRows(){
   const fr=S.lang==="fr";
@@ -75,7 +76,12 @@ function sanger(fr){
     [fr?"Paires indépendantes":"Independent pairs",
      P.sep==null?"":(P.independent?(fr?"oui":"yes"):(fr?"non — variantes du même amplicon":"no — variants of one amplicon"))],
     [fr?"Lecture":"Read out","ICE / TIDE (Synthego / Desktop Genetics)"],
-    [fr?"Outil":"Tool","crispr-design.fr"],[]
+    [fr?"Outil":"Tool","crispr-design.fr"],
+    /* Which code produced these numbers, and when. The Tm parameters of
+       this tool have already changed once; a workbook that does not say
+       which build it came from cannot be reproduced. */
+    [fr?"Version du site":"Site version",(VERSION.version!=="0.0.0"?"v"+VERSION.version+" ":"")+"build "+VERSION.build+" ("+VERSION.date+")"],
+    [fr?"Date d'export":"Exported on",new Date().toISOString().slice(0,10)],[]
   ];
   const hdr=fr
    ?["Paire","Sens","Séquence 5'->3'","Longueur","Tm (°C)","GC %","Amplicon (pb)","Coupure depuis F (pb)","Hybridation (°C)"]
@@ -106,7 +112,12 @@ function excision(fr){
            :`identical for all ${E.picked.length} pairs — one couple to order`)
       : (fr?"différentes selon la paire":"different for each pair")],
     [fr?"Annotation":"Annotation",E.src||""],
-    [fr?"Outil":"Tool","crispr-design.fr"],[]
+    [fr?"Outil":"Tool","crispr-design.fr"],
+    /* Which code produced these numbers, and when. The Tm parameters of
+       this tool have already changed once; a workbook that does not say
+       which build it came from cannot be reproduced. */
+    [fr?"Version du site":"Site version",(VERSION.version!=="0.0.0"?"v"+VERSION.version+" ":"")+"build "+VERSION.build+" ("+VERSION.date+")"],
+    [fr?"Date d'export":"Exported on",new Date().toISOString().slice(0,10)],[]
   ];
   const hdr=fr
    ?["Paire","Guide","Spacer À COMMANDER","PAM — NE PAS COMMANDER","Brin","GC %","Coupure (1-based)",
@@ -133,7 +144,12 @@ function baseEdit(fr){
     [fr?"Fenêtre d'édition":"Editing window",B.window?`${B.window[0]}-${B.window[1]}`:""],
     [fr?"PAM autorisé":"PAM allowed",B.pamKind],
     [fr?"Candidats évalués":"Candidates assessed",B.nCand],
-    [fr?"Outil":"Tool","crispr-design.fr"],[]
+    [fr?"Outil":"Tool","crispr-design.fr"],
+    /* Which code produced these numbers, and when. The Tm parameters of
+       this tool have already changed once; a workbook that does not say
+       which build it came from cannot be reproduced. */
+    [fr?"Version du site":"Site version",(VERSION.version!=="0.0.0"?"v"+VERSION.version+" ":"")+"build "+VERSION.build+" ("+VERSION.date+")"],
+    [fr?"Date d'export":"Exported on",new Date().toISOString().slice(0,10)],[]
   ];
   const hdr=fr
    ?["#","Spacer À COMMANDER","PAM — NE PAS COMMANDER","Brin","Position éditée","Bystanders","Nb bystanders",
@@ -168,7 +184,12 @@ function primeEdit(fr){
     [fr?"Efficacité prédite":"Predicted efficiency",
      fr?"non calculée — passez par PRIDICT2.0 (pridict.it)":"not computed — use PRIDICT2.0 (pridict.it)"],
     [fr?"Scaffold":"Scaffold",fr?"pegRNA simple — epegRNA recommandé, linker par PegLIT":"plain pegRNA — epegRNA recommended, linker from PegLIT"],
-    [fr?"Outil":"Tool","crispr-design.fr"],[]
+    [fr?"Outil":"Tool","crispr-design.fr"],
+    /* Which code produced these numbers, and when. The Tm parameters of
+       this tool have already changed once; a workbook that does not say
+       which build it came from cannot be reproduced. */
+    [fr?"Version du site":"Site version",(VERSION.version!=="0.0.0"?"v"+VERSION.version+" ":"")+"build "+VERSION.build+" ("+VERSION.date+")"],
+    [fr?"Date d'export":"Exported on",new Date().toISOString().slice(0,10)],[]
   ];
   const hdr=fr
    ?["Protospacer","Élément","Séquence 5'->3'","Longueur (nt)","GC extension %","PBS / brin","Homologie / PAM","RTT / distance","Remarques"]
@@ -229,6 +250,11 @@ function guideCheck(fr){
     [fr?"Score out-of-frame":"Out-of-frame score",R.oof==null?"":n1(R.oof)],
     [fr?"Conclusion":"Conclusion",R.verdict],
     [fr?"Outil":"Tool","crispr-design.fr"],
+    /* Which code produced these numbers, and when. The Tm parameters of
+       this tool have already changed once; a workbook that does not say
+       which build it came from cannot be reproduced. */
+    [fr?"Version du site":"Site version",(VERSION.version!=="0.0.0"?"v"+VERSION.version+" ":"")+"build "+VERSION.build+" ("+VERSION.date+")"],
+    [fr?"Date d'export":"Exported on",new Date().toISOString().slice(0,10)],
     []
   ];
   const push=(label,arr)=>{ if(arr&&arr.length){ aoa.push([label,""]); arr.forEach(x=>aoa.push(["",x])); } };

@@ -11,7 +11,14 @@ import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.j
 /* Both cuts sit at least 30 bp outside their exon edge (upHi = start-30,
    dnLo = end+30), so the smallest deletion this tab can ever propose is
    exonLen+60. Exported so the window below can be shown never to exclude it. */
-export const minPossibleDel = exonLen => exonLen+60;
+/* The two fixed geometry rules, named once. Both were written out as digits
+   in the notes that explain them, so a change to either left the explanation
+   quietly wrong. */
+export const EXON_CLEAR=30;     // nt a cut must stay outside the exon edge
+export const INTRON_KEEP=80;    // nt of each intron left intact so it still splices
+export const PAIR_SEP=25;       // nt two retained pairs must differ by on one cut
+
+export const minPossibleDel = exonLen => exonLen+2*EXON_CLEAR;
 
 /* Deletion window. The lower bound is about resolving two bands on a gel,
    the upper bound about amplifying without a long-range polymerase: bench
@@ -91,8 +98,8 @@ export async function designExcision(){
     const dna=String(j.dna||"").toUpperCase();
 
     // Leave at least 80 nt of each intron so the hybrid intron still splices.
-    const upLo=Math.max(prev.end+80, target.start-280), upHi=target.start-30;
-    const dnLo=target.end+30, dnHi=Math.min(next.start-80, target.end+280);
+    const upLo=Math.max(prev.end+INTRON_KEEP, target.start-280), upHi=target.start-EXON_CLEAR;
+    const dnLo=target.end+EXON_CLEAR, dnHi=Math.min(next.start-INTRON_KEEP, target.end+280);
     const cfg={deliv,nuc:nucKey};
     const collect=(lo,hi)=>{
       const out=[];
@@ -144,7 +151,7 @@ export async function designExcision(){
     for(const p of pairs){
       // Either cut being distinct is enough: requiring both to differ starves
       // the list when valid intronic guides are scarce.
-      if(picked.every(q=>Math.abs(q.g1.cut-p.g1.cut)>=25||Math.abs(q.g2.cut-p.g2.cut)>=25)) picked.push(p);
+      if(picked.every(q=>Math.abs(q.g1.cut-p.g1.cut)>=PAIR_SEP||Math.abs(q.g2.cut-p.g2.cut)>=PAIR_SEP)) picked.push(p);
       if(picked.length===3) break;
     }
     // Screening PCR: one pair outside both cuts, so WT and deleted alleles
@@ -259,8 +266,8 @@ export function renderExcision(){
       <div>${E.nucLabel} · ${fr?"fenêtre de délétion":"deletion window"} ${E.delMin}–${E.delMax} ${fr?"pb":"bp"}</div>
     </div>
     ${E.delMax>900?`<div class="note">${fr
-      ?`Cet exon fait ${t.len} pb : les coupures étant placées au moins 30 pb hors de ses bords, la plus petite délétion possible est de ${t.len+60} pb. La fenêtre haute a donc été élargie de 900 à ${E.delMax} pb pour cet exon, et l'amplicon de criblage avec elle. Ces deux bornes relèvent du confort de manipulation — lire deux bandes sur un gel, amplifier sans polymérase longue — et non de la biologie.`
-      :`This exon is ${t.len} bp: because the cuts sit at least 30 bp outside its edges, the smallest possible deletion is ${t.len+60} bp. The upper bound was therefore widened from 900 to ${E.delMax} bp for this exon, and the screening amplicon with it. Both bounds are matters of bench convenience — reading two bands on a gel, amplifying without a long-range polymerase — not of biology.`}</div>`:""}
+      ?`Cet exon fait ${t.len} pb : les coupures étant placées au moins ${EXON_CLEAR} pb hors de ses bords, la plus petite délétion possible est de ${t.len+60} pb. La fenêtre haute a donc été élargie de 900 à ${E.delMax} pb pour cet exon, et l'amplicon de criblage avec elle. Ces deux bornes relèvent du confort de manipulation — lire deux bandes sur un gel, amplifier sans polymérase longue — et non de la biologie.`
+      :`This exon is ${t.len} bp: because the cuts sit at least ${EXON_CLEAR} bp outside its edges, the smallest possible deletion is ${t.len+60} bp. The upper bound was therefore widened from 900 to ${E.delMax} bp for this exon, and the screening amplicon with it. Both bounds are matters of bench convenience — reading two bands on a gel, amplifying without a long-range polymerase — not of biology.`}</div>`:""}
     ${inFrame?`<div class="note warn"><b>${fr?"Cet exon est un multiple de 3.":"This exon is a multiple of 3."}</b> ${fr
       ?`Sa longueur codante de ${t.cl} pb est divisible par 3 : l'exciser retire des acides aminés sans décaler le cadre de lecture. Vous obtiendrez une protéine raccourcie, potentiellement fonctionnelle, pas un knock-out. Choisissez un exon dont la longueur n'est pas multiple de 3, ou une paire qui en excise deux consécutifs.`
       :`Its coding length of ${t.cl} bp is divisible by 3: excising it removes amino acids without shifting the reading frame. You get a shortened, potentially functional protein, not a knockout. Pick an exon whose length is not a multiple of 3, or a pair excising two consecutive ones.`}</div>`
@@ -277,11 +284,11 @@ export function renderExcision(){
       ${pcrTable(shared)}
     </div>`:""}
     ${E.picked.length<3?`<div class="note warn">${fr
-      ?`<b>${E.picked.length} paire${E.picked.length>1?"s":""} seulement.</b> ${E.nPairs} combinaison${E.nPairs>1?"s":""} de guides tombai${E.nPairs>1?"ent":"t"} dans la fenêtre de délétion, mais les paires retenues doivent différer d'au moins 25 pb sur l'une des deux coupures pour ne pas proposer trois fois la même expérience. ${E.nUp} guide${E.nUp>1?"s":""} valide${E.nUp>1?"s":""} en amont et ${E.nDn} en aval : les introns encadrants sont probablement courts, très répétitifs, ou pauvres en PAM pour cette nucléase.`
-      :`<b>Only ${E.picked.length} pair${E.picked.length>1?"s":""}.</b> ${E.nPairs} guide combination${E.nPairs>1?"s":""} fell inside the deletion window, but retained pairs must differ by at least 25 bp on one of the two cuts, so as not to offer the same experiment three times. ${E.nUp} valid upstream guide${E.nUp>1?"s":""} and ${E.nDn} downstream: the flanking introns are probably short, highly repetitive, or PAM-poor for this nuclease.`}</div>`:""}
+      ?`<b>${E.picked.length} paire${E.picked.length>1?"s":""} seulement.</b> ${E.nPairs} combinaison${E.nPairs>1?"s":""} de guides tombai${E.nPairs>1?"ent":"t"} dans la fenêtre de délétion, mais les paires retenues doivent différer d'au moins ${PAIR_SEP} pb sur l'une des deux coupures pour ne pas proposer trois fois la même expérience. ${E.nUp} guide${E.nUp>1?"s":""} valide${E.nUp>1?"s":""} en amont et ${E.nDn} en aval : les introns encadrants sont probablement courts, très répétitifs, ou pauvres en PAM pour cette nucléase.`
+      :`<b>Only ${E.picked.length} pair${E.picked.length>1?"s":""}.</b> ${E.nPairs} guide combination${E.nPairs>1?"s":""} fell inside the deletion window, but retained pairs must differ by at least ${PAIR_SEP} bp on one of the two cuts, so as not to offer the same experiment three times. ${E.nUp} valid upstream guide${E.nUp>1?"s":""} and ${E.nDn} downstream: the flanking introns are probably short, highly repetitive, or PAM-poor for this nuclease.`}</div>`:""}
     <div class="note">${fr
-      ?`<b>Pourquoi cette stratégie.</b> Un guide unique produit un spectre d'indels dont une partie reste en phase — c'est tout le sens du score out-of-frame. L'excision supprime cette incertitude : l'allèle est soit sauvage, soit délété, et la PCR de criblage le montre directement sur gel. En contrepartie il faut deux nucléofections efficaces simultanées, donc une efficacité globale plus faible, et il reste à vérifier par séquençage que la jonction est bien celle attendue. Les coupures sont placées à au moins 30 pb des bords de l'exon et laissent au moins 80 pb de chaque intron, pour que l'intron hybride résiduel puisse encore être épissé.`
-      :`<b>Why this strategy.</b> A single guide yields an indel spectrum, part of it in frame — that is what the out-of-frame score is about. Excision removes that uncertainty: an allele is either wild-type or deleted, and the screening PCR shows it directly on a gel. The cost is that two nucleofections must succeed at once, so overall efficiency is lower, and the junction still has to be confirmed by sequencing. Cuts are placed at least 30 bp from the exon edges and leave at least 80 bp of each intron, so the residual hybrid intron can still be spliced.`}</div>
+      ?`<b>Pourquoi cette stratégie.</b> Un guide unique produit un spectre d'indels dont une partie reste en phase — c'est tout le sens du score out-of-frame. L'excision supprime cette incertitude : l'allèle est soit sauvage, soit délété, et la PCR de criblage le montre directement sur gel. En contrepartie il faut deux nucléofections efficaces simultanées, donc une efficacité globale plus faible, et il reste à vérifier par séquençage que la jonction est bien celle attendue. Les coupures sont placées à au moins ${EXON_CLEAR} pb des bords de l'exon et laissent au moins ${INTRON_KEEP} pb de chaque intron, pour que l'intron hybride résiduel puisse encore être épissé.`
+      :`<b>Why this strategy.</b> A single guide yields an indel spectrum, part of it in frame — that is what the out-of-frame score is about. Excision removes that uncertainty: an allele is either wild-type or deleted, and the screening PCR shows it directly on a gel. The cost is that two nucleofections must succeed at once, so overall efficiency is lower, and the junction still has to be confirmed by sequencing. Cuts are placed at least ${EXON_CLEAR} bp from the exon edges and leave at least ${INTRON_KEEP} bp of each intron, so the residual hybrid intron can still be spliced.`}</div>
     <div class="sorthint">${fr
       ?"Spécificité non évaluée : passez chaque spacer par CRISPOR comme pour un guide unique."
       :"Specificity not assessed: run each spacer through CRISPOR as you would a single guide."}</div>

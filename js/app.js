@@ -8,6 +8,7 @@
 import {$, copy, say, setStep} from "./core/dom.js";
 import {F} from "./core/i18n.js";
 import {S} from "./core/state.js";
+import {VERSION} from "./version.js";
 import {METHOD_FR, METHOD_IDS, applyLang, hideTip, showTip, tipEl} from "./core/tips.js";
 import {chooseExon, runGene} from "./flow.js";
 import {loadCrisporFile, loadOfftargetFile, parseCrispor} from "./io/crispor.js";
@@ -215,6 +216,16 @@ document.addEventListener("crispor:file", e => {
    Module scope is not the global scope, so verify.js can no longer read a bare
    `S`. Rather than leak the whole module graph, expose exactly what the harness
    needs. This is a test seam, documented as such, not a public API. */
+/* Build stamp, shown in the footer and carried into every export. */
+{
+  const e=$("f-build");
+  /* 0.0.0 means no release has been declared yet, so the build alone is
+     shown: a version number on an undeployed site is a promise nobody made.
+     Setting package.json's version and re-stamping makes it appear here and
+     in every export, with no other edit. */
+  const rel=VERSION.version!=="0.0.0";
+  if(e) e.textContent=`crispr-design ${rel?"v"+VERSION.version+" · ":""}build ${VERSION.build} · ${VERSION.date}`;
+}
 window.__crisprDesign = { S, chooseExon, runGene, designPrime, designPrimers, designQpcr,
                           designBase, designExcision, revLookup };
 

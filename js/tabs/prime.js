@@ -20,6 +20,12 @@ const SPACER_LEN=20;
    larger (10 to 74 nt)". Module scope because the renderer has to quote it
    when the ceiling is what trimmed the screening matrix. */
 export const RTT_MAX=74;
+/* Doman 2022 puts MMR-evading silent mutations at "insertions and deletions
+   of fewer than 13 nt". The prose quotes that sentence verbatim, inside
+   quotation marks, so it is a citation and stays literal; the constant is
+   named here and pinned to the quoted figure by the test suite, which is what
+   stops the code drifting away from the sentence beside it. */
+export const MMR_MAX_NT=13;
 
 /** Longest run of consecutive T. */
 export function tMax(s){ let b=0,n=0; for(const c of s){ n=c==="T"?n+1:0; if(n>b)b=n; } return b; }
@@ -461,7 +467,7 @@ export async function designPrime(){
        efficiency 3-fold in K562 and 2.1-fold in U2OS, and not at all in
        MMR-deficient HEK293T, so this changes the transfection mix, not the
        oligo. */
-    const mmrClass = ed.kind==="sub" || ed.kind==="codon" || (edLen>0 && edLen<13);
+    const mmrClass = ed.kind==="sub" || ed.kind==="codon" || (edLen>0 && edLen<MMR_MAX_NT);
     const nDroppedC=cands.filter(c=>c.startsC).length, nPolyT=cands.filter(c=>c.polyT).length;
 
     // Secondary nicking guides, on the strand opposite the pegRNA's.
