@@ -3,7 +3,7 @@ import {GC, RC} from "./seq.js";
 const IUPAC={A:"A",C:"C",G:"G",T:"T",R:"[AG]",Y:"[CT]",S:"[GC]",W:"[AT]",
              K:"[GT]",M:"[AC]",B:"[CGT]",D:"[AGT]",H:"[ACT]",V:"[ACG]",N:"[ACGT]"};
 
-const pamRegex=p=>new RegExp("^"+p.split("").map(c=>IUPAC[c]||c).join("")+"$");
+export const pamRegex=p=>new RegExp("^"+p.split("").map(c=>IUPAC[c]||c).join("")+"$");
 
 export const NUCLEASES={
   wt:    {label:"SpCas9 WT",                  pam:"NGG",    side:3, spacer:20, cut:17, stagger:0, u6G:true,
@@ -37,12 +37,17 @@ function scanStrand(s,nz,rx){
   return out;
 }
 
+/* [exStart, exEnd) is HALF-OPEN, like every UCSC coordinate fed to it.
+ * It used to be inclusive, while flow.js passes min(exon.end, cdsEnd) - an
+ * exclusive end - so one guide per exon per strand, the one cutting exactly
+ * at the first base after the coding exon, was reported as cutting inside it
+ * and scored with the exonic out-of-frame model. */
 export function scanPAM(seq,offset,exStart,exEnd,nucKey){
   const nz=NUC(nucKey), rx=pamRegex(nz.pam), unit=nz.spacer+nz.pam.length;
   const out=[];
   const push=(h,cut,strand,gStart)=>{
     if(/[^ACGT]/.test(h.spacer+h.pam)) return;
-    if(cut<exStart||cut>exEnd) return;
+    if(cut<exStart||cut>=exEnd) return;
     out.push({spacer:h.spacer,pam:h.pam,cut,strand,gStart,nuc:nucKey});
   };
   scanStrand(seq,nz,rx).forEach(h=>push(h,offset+h.cutLocal,"+",offset+h.uStart));

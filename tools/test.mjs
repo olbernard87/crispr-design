@@ -3,10 +3,14 @@
    Every assertion here exists because a specific rule changed and the change
    had to be shown to do what was claimed. */
 import {gates,tRun,scanPAM,NUCLEASES} from "../js/bio/nucleases.js";
+import {allIdx,guideGeom,tRunCell} from "../js/tabs/guide.js";
+import {bestPair,delWindow,minPossibleDel,sharedPcr} from "../js/tabs/excision.js";
+import {dimer3,primerStats} from "../js/bio/primers.js";
 import {tMax,polyRank,typeIIS,nickFromPam} from "../js/tabs/prime.js";
 import {scoreSet,tiers,WEIGHTS} from "../js/bio/score.js";
 import {chips} from "../js/data/variants.js";
 import {readFileSync, readdirSync} from "fs";
+import {RC as RC2} from "../js/bio/seq.js";
 
 let n=0,p=0,group="";
 const G=t=>{group=t;console.log("\n"+t);};
@@ -432,10 +436,24 @@ ok("the 5' G requirement is likewise U6-only",
 /* The label must be in the list applyLang walks, or it stays French in EN. */
 const tipsSrc2=readFileSync("js/core/tips.js","utf8");
 const htmlSrc=readFileSync("index.html","utf8");
+const i18nTxt=readFileSync("js/core/i18n.js","utf8");
 ok("the base-editing delivery selector exists",/id="bDeliv"/.test(htmlSrc));
 ok("...with both delivery options",
    /id="bDeliv"[\s\S]{0,260}value="u6"/.test(htmlSrc)&&/id="bDeliv"[\s\S]{0,260}value="rnp"/.test(htmlSrc));
-ok("...its label is translated by applyLang",/"l-bdeliv"/.test(tipsSrc2));
+/* applyLang used to walk a hand-maintained array of ids, so a new control
+   could carry a perfectly good translation and still display in French. It
+   now derives its list from the dictionary itself; this asserts the
+   mechanism, and the loop below asserts the dictionary is complete. */
+ok("...its label has an entry in both languages",
+   /"l-bdeliv":"/.test(i18nTxt)&&(i18nTxt.match(/"l-bdeliv":"/g)||[]).length===2);
+ok("applyLang derives its id list from the dictionary, not a hand list",
+   /Object\.keys\(d\)\.forEach/.test(tipsSrc2)&&!/\["brandSub","shareBtn"/.test(tipsSrc2));
+/* Every labelled control in the page must be translatable. This is the check
+   that was missing when four new selectors shipped untranslated. */
+const labelIds=[...htmlSrc.matchAll(/<span id="(l-[a-z0-9]+)"/g)].map(m=>m[1]);
+const untranslated=labelIds.filter(id=>(i18nTxt.match(new RegExp('"'+id+'":"','g'))||[]).length!==2);
+ok(`all ${labelIds.length} field labels are defined in French and English`,
+   untranslated.length===0,untranslated.join(", "));
 const i18nSrc=readFileSync("js/core/i18n.js","utf8");
 ok("...and defined in both languages",
    (i18nSrc.match(/"l-bdeliv":/g)||[]).length===2,
@@ -718,6 +736,226 @@ const TIPS_SRC="js/core/tips.js";
 /* A tip key is a short namespace, a dot, then a name: c.gene, x.polyt, ex.how.
    Verified against the tree when this was written: the shape matches the 69
    real keys and nothing else. */
+
+G("scanPAM: the window is half-open, like every coordinate fed to it");
+/* flow.js passes min(exon.end, cdsEnd) - an exclusive end - and excision.js
+   passes an inclusive one and now adds 1. With cut<=exEnd, exactly one guide
+   per exon per strand (the one cutting on the first base after the exon) was
+   returned as exonic and scored with the exonic out-of-frame model. */
+{
+  /* A random fixture is not enough: it only catches the boundary guide if one
+     happens to exist. This plants exactly one, and nothing else. An all-A
+     sequence carries no GG, so the single AGG at 1503 is the only PAM; with
+     cut = spacerStart+17 that guide cuts precisely on 1500. */
+  const seq="A".repeat(1503)+"AGG"+"A".repeat(1494);
+  ok("the fixture holds exactly one PAM",scanPAM(seq,0,0,seq.length,"wt").length===1);
+  const onCut=scanPAM(seq,0,0,seq.length,"wt")[0];
+  ok("...and it cuts exactly on 1500",onCut.cut===1500,onCut.cut);
+  ok("a half-open window ending at 1500 excludes it",
+     scanPAM(seq,0,1000,1500,"wt").length===0,scanPAM(seq,0,1000,1500,"wt").map(g=>g.cut));
+  ok("a window ending at 1501 includes it",
+     scanPAM(seq,0,1000,1501,"wt").length===1);
+  ok("the window's first coordinate is included",
+     scanPAM(seq,0,1500,1501,"wt").length===1);
+}
+
+G("Guide check: the nuclease decides the geometry, not SpCas9 forever");
+/* Round trip: scanPAM derives spacer, PAM and cut independently. Every guide
+   it finds must be rediscovered by guideGeom from the spacer alone, with the
+   same PAM and the same cut coordinate, on both strands and for all seven
+   nucleases. Hard-coded dna.slice(pos+20,pos+23) / pos+17 passes this for
+   SpCas9 only. */
+let gRng=123456789;
+const gRnd=()=>((gRng=(gRng*1103515245+12345)&0x7fffffff)/0x7fffffff);
+const DNA=Array.from({length:4000},()=>"ACGT"[Math.floor(gRnd()*4)]).join("");
+for(const key of Object.keys(NUCLEASES)){
+  const hits=scanPAM(DNA,0,0,DNA.length);
+  const found=scanPAM(DNA,0,0,DNA.length,key);
+  let checked=0, bad=[];
+  for(const h of found){
+    // Only round-trip spacers that occur once, else "first occurrence" wins.
+    if(allIdx(DNA,h.spacer).length+allIdx(DNA,RC2(h.spacer)).length!==1) continue;
+    const g=guideGeom(DNA,h.spacer,key);
+    checked++;
+    if(!g) { bad.push(h.spacer+": not found"); continue; }
+    if(g.pam!==h.pam) bad.push(`${h.spacer}: pam ${g.pam} vs ${h.pam}`);
+    else if(g.cutLocal!==h.cut) bad.push(`${h.spacer}: cut ${g.cutLocal} vs ${h.cut}`);
+    else if(!g.validPam) bad.push(h.spacer+": its own PAM rejected");
+    else if((g.plus?"+":"-")!==h.strand) bad.push(h.spacer+": strand");
+    if(bad.length>3) break;
+  }
+  ok(`${NUCLEASES[key].label}: ${checked} guides round-trip through guideGeom`,
+     checked>5&&bad.length===0, bad.join(" | "));
+  void hits;
+}
+ok("a spacer absent from the sequence returns null",guideGeom(DNA,"GGGGGGGGGGGGGGGGGGGG","wt")===null
+   ||allIdx(DNA,"GGGGGGGGGGGGGGGGGGGG").length>0);
+eq("allIdx finds every occurrence, overlaps included",
+   [allIdx("AAAA","AA").length,allIdx("ACGT","ACGT").length,allIdx("ACGT","TTT").length],[3,1,0]);
+
+G("Guide check: T runs follow delivery, as gates() already does");
+const cellChip=(cls,txt)=>cls+":"+txt;
+ok("T3 is clean whatever the delivery",/c-pass/.test(tRunCell(3,true,false,cellChip)));
+ok("T4 under U6 warns, never fails",/c-warn/.test(tRunCell(4,true,false,cellChip)));
+ok("T5 under U6 warns, never fails",/c-warn/.test(tRunCell(5,true,false,cellChip)));
+ok("T6 under U6 fails",/c-fail/.test(tRunCell(6,true,false,cellChip)));
+ok("T8 in RNP never fails",!/c-fail/.test(tRunCell(8,false,false,cellChip)));
+/* The whole point: the thresholds here must be the ones gates() applies, or
+   the Design tab and this tab disagree about the same spacer. */
+for(const t of [3,4,5,6,7]){
+  const sp="A".repeat(20-t)+"T".repeat(t);
+  const g={spacer:sp,pam:"TGG"}; gates(g,{deliv:"u6",nuc:"wt"});
+  const cell=tRunCell(tRun(sp),true,false,cellChip);
+  ok(`T${t}: gates and the guide-check table agree`,
+     (g.fails.length>0)===/c-fail/.test(cell),`gates ${JSON.stringify(g.fails)} vs ${cell}`);
+}
+
+G("Excision: the deletion window cannot exclude the only possible deletion");
+let impossible=[];
+for(let len=30;len<=3000;len+=1){
+  const w=delWindow(len);
+  if(minPossibleDel(len)>w.max) impossible.push(len);
+}
+ok("no exon length is made impossible by the upper bound",impossible.length===0,
+   `${impossible.length} lengths impossible, first ${impossible[0]}`);
+/* And the fixed 900 ceiling it replaced did exclude them - the regression this
+   guards against, stated as a number rather than an opinion. */
+const flatFail=[];
+for(let len=30;len<=3000;len+=1) if(minPossibleDel(len)>900) flatFail.push(len);
+ok("a flat 900 bp ceiling would exclude every exon above 840 bp",
+   flatFail.length>0&&flatFail[0]===841,`first excluded ${flatFail[0]}`);
+eq("small exons keep exactly the old window",
+   [delWindow(200).min,delWindow(200).max,delWindow(640).max],[150,900,900]);
+ok("the window only ever widens, never narrows",
+   [100,500,840,841,2000].every(l=>delWindow(l).max>=900));
+
+G("Excision: the fast primer pairing returns exactly what brute force does");
+/* Hoisting primerStats out of the inner loop cut a 16.4 s search to 40 ms,
+   but it also moved the dimer3 test after the score comparison. That is the
+   one step that could change the answer, so it is checked against a
+   reference that tests dimer3 first and scores everything, on real primer
+   statistics over random sequence. */
+{
+  const ref=(F,R,{wtMin,wtMax,wtAim})=>{
+    let best=null;
+    for(const {P:P1,st} of F) for(const {P:P2,e2} of R){
+      if(Math.abs(P1.tm-P2.tm)>2) continue;
+      if(dimer3(P1.seq,P2.seq)) continue;
+      const wt=e2-st+1; if(wt<wtMin||wt>wtMax) continue;
+      const ends=(P1.clamp?0:1)+(P2.clamp?0:1)+(P1.run>=4?1.5:0)+(P2.run>=4?1.5:0)
+                +(P1.last5>3?1:0)+(P2.last5>3?1:0);
+      const sc=Math.abs(P1.tm-P2.tm)*3+Math.abs(wt-wtAim)/100+ends;
+      if(!best||sc<best.sc) best={F:P1,R:P2,wt,sc};
+    }
+    return best;
+  };
+  let seed=5150, agree=0, found=0;
+  const nx=()=>((seed=(seed*1103515245+12345)&0x7fffffff)/0x7fffffff);
+  for(let trial=0;trial<6;trial++){
+    const dna=Array.from({length:2600},()=>"ACGT"[Math.floor(nx()*4)]).join("");
+    const F=[],R=[];
+    for(let e=600;e>420;e--) for(let L=18;L<=26;L++){
+      const st=e-L+1; if(st<0) continue;
+      const P=primerStats(dna.slice(st,e+1)); if(P.ok) F.push({P,st});
+    }
+    for(let s2=1300;s2<1480;s2++) for(let L=18;L<=26;L++){
+      const e2=s2+L-1; if(e2>=dna.length) continue;
+      const P=primerStats(RC2(dna.slice(s2,e2+1))); if(P.ok) R.push({P,e2});
+    }
+    const opt={wtMin:500,wtMax:1400,wtAim:900};
+    const a=bestPair(F,R,opt), b=ref(F,R,opt);
+    if(a) found++;
+    const same=(!a&&!b)||(a&&b&&a.F.seq===b.F.seq&&a.R.seq===b.R.seq&&a.wt===b.wt);
+    if(same) agree++; else ok(`trial ${trial}: fast and brute force disagree`,false,
+       {fast:a&&[a.F.seq,a.R.seq,a.wt],ref:b&&[b.F.seq,b.R.seq,b.wt]});
+  }
+  ok("6 random loci: the hoisted search agrees with brute force every time",agree===6,agree);
+  ok("...and the loci were not all empty",found>=4,found);
+  /* Measured: dimer3 rejects 1.4 % of candidate pairs and, over 1.58 million
+     of them in those six loci, never once rejected the winner. So the random
+     loci above cannot tell the two orderings apart - deleting the dimer3 test
+     altogether leaves them all green. The case is therefore built: the
+     best-scoring pair has complementary 3' ends and MUST be passed over. */
+  const cand=(seq,tm)=>({P:{seq,tm,clamp:true,run:1,last5:2},st:0,e2:899});
+  const dimerF=cand("AAAAAAAAAAAAAAAAGGGGG",60.0);     // 3' GGGGG
+  const dimerR=cand("AAAAAAAAAAAAAAAACCCCC",60.0);     // 3' CCCCC -> anneal
+  /* Tm chosen so BOTH straight pairs score 0 and both cross pairs score
+     worse, leaving dimer3 as the only thing that can decide the winner. */
+  const cleanF=cand("AAAAAAAAAAAAAAAAGATCA",61.0);
+  const cleanR=cand("AAAAAAAAAAAAAAAATGCAT",61.0);
+  ok("the planted pair really does dimerise",dimer3(dimerF.P.seq,dimerR.P.seq)===true);
+  ok("...and the alternative really does not",dimer3(cleanF.P.seq,cleanR.P.seq)===false);
+  const F2=[{...dimerF,st:0},{...cleanF,st:0}];
+  const R2=[{...dimerR,e2:899},{...cleanR,e2:899}];
+  const w=bestPair(F2,R2,{wtMin:500,wtMax:1400,wtAim:900});
+  ok("the better-scoring pair is rejected for a 3' dimer, not returned",
+     w&&w.F.seq===cleanF.P.seq&&w.R.seq===cleanR.P.seq,w&&[w.F.seq,w.R.seq]);
+  ok("...and the rejected pair scored at least as well, so only dimer3 decided",
+     Math.abs(dimerF.P.tm-dimerR.P.tm)<=Math.abs(cleanF.P.tm-cleanR.P.tm));
+  ok("...while both cross pairs score strictly worse than either straight pair",
+     Math.abs(dimerF.P.tm-cleanR.P.tm)>0&&Math.abs(cleanF.P.tm-dimerR.P.tm)>0);
+}
+
+G("Excision: one screening PCR is shown only when there really is one");
+/* Collapsing the three identical primer tables into one is right when the
+   search windows overlapped and the same pair won everywhere - and wrong the
+   moment two pairs get different primers, because a single table would then
+   be valid for only one of them. */
+const pcrOf=(f,r)=>({pcr:{F:{seq:f},R:{seq:r},wt:900}});
+ok("three identical primer pairs collapse to one",
+   sharedPcr([pcrOf("AAA","TTT"),pcrOf("AAA","TTT"),pcrOf("AAA","TTT")])!==null);
+ok("one differing forward primer keeps them separate",
+   sharedPcr([pcrOf("AAA","TTT"),pcrOf("AAC","TTT"),pcrOf("AAA","TTT")])===null);
+ok("one differing reverse primer keeps them separate",
+   sharedPcr([pcrOf("AAA","TTT"),pcrOf("AAA","TTG"),pcrOf("AAA","TTT")])===null);
+ok("a pair with no primers at all blocks the collapse",
+   sharedPcr([pcrOf("AAA","TTT"),{pcr:null},pcrOf("AAA","TTT")])===null);
+ok("a single pair is trivially shared",sharedPcr([pcrOf("AAA","TTT")])!==null);
+ok("no pairs is not shared",sharedPcr([])===null);
+ok("the shared table carries the WT band, which is common by construction",
+   sharedPcr([pcrOf("AAA","TTT"),pcrOf("AAA","TTT")]).wt===900);
+/* And the renderer must actually branch on it, in both directions. */
+{
+  const src=readFileSync("js/tabs/excision.js","utf8")
+    .replace(/\/\*[\s\S]*?\*\//g,"").replace(/\/\/[^\n]*/g,"");
+  ok("the per-pair table is suppressed when the primers are shared",
+     /\(p\.pcr&&!shared\)\?pcrTable\(p\.pcr\)/.test(src));
+  ok("...and one shared table is rendered instead",/\$\{shared\?/.test(src)&&/pcrTable\(shared\)/.test(src));
+  ok("the export records which case applied",
+     /pcrShared:!!sharedPcr\(picked\)/.test(src));
+}
+
+G("Excision and guide check: no control is inherited from a hidden tab");
+/* Comments here explain what the old code did, so they must be stripped or
+   the assertion matches my own description of the bug it guards against. */
+const strip=t=>t.replace(/\/\*[\s\S]*?\*\//g,"").replace(/\/\/[^\n]*/g,"");
+const excSrc=strip(readFileSync("js/tabs/excision.js","utf8"));
+const guideSrc=strip(readFileSync("js/tabs/guide.js","utf8"));
+const idxSrc=readFileSync("index.html","utf8");
+ok("the Excision tab has its own nuclease selector",/id="eNuc"/.test(idxSrc));
+ok("the guide-check tab has its own nuclease selector",/id="revNuc"/.test(idxSrc));
+ok("the guide-check tab has its own delivery selector",/id="revDeliv"/.test(idxSrc));
+ok("the guide-check tab has its own annotation selector",/id="revAnnot"/.test(idxSrc));
+ok("excision.js no longer reads S.cfg.nuc",!/S\.cfg\s*&&\s*S\.cfg\.nuc/.test(excSrc));
+ok("guide.js no longer reads the Design tab's annot field",!/\$\("annot"\)/.test(guideSrc));
+ok("excision passes the nuclease to gates, not just the delivery",
+   /cfg=\{deliv,\s*nuc:nucKey\}/.test(excSrc));
+ok("guide.js has no hard-coded NGG test",!/\[ACGT\]GG/.test(guideSrc));
+/* UCSC exon ends are half-open: <=e.end attributed the first intronic base
+   to the exon. */
+ok("the exon lookup treats exon ends as half-open",
+   /cut>=e\.start&&cut<e\.end/.test(guideSrc)&&!/cut<=e\.end/.test(guideSrc));
+/* Same first-match-wins bug that was just fixed in the RT-qPCR picker: the
+   screening-PCR search must score every forward position, not stop at the
+   first that works. */
+ok("the screening-PCR search no longer stops at the first working primer",
+   !/if\(best\)\s*break;/.test(excSrc));
+ok("the screening-PCR score weighs 3'-end quality",
+   /P1\.clamp/.test(excSrc)&&/P1\.run>=4/.test(excSrc)&&/P1\.last5/.test(excSrc));
+ok("GC is not a blocking verdict in the guide check",
+   !/bl\.push\([^)]*GC/.test(guideSrc));
+
+
 const KEY=/^[a-z][a-z0-9]{0,3}\.[A-Za-z][A-Za-z0-9]*$/;
 const used=new Set();
 /* index.html carries about a third of the tipkeys as plain attributes, so a

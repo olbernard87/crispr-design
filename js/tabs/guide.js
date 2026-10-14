@@ -1,4 +1,5 @@
 import {bestExon, buildExonModel} from "../bio/model.js";
+import {NUC, pamRegex, tRun} from "../bio/nucleases.js";
 import {GC, RC, baeOOF} from "../bio/seq.js";
 import {$, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
@@ -6,27 +7,79 @@ import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 
+/* How a T run reads depends on delivery, exactly as gates() decides it on
+   the Design tab: a Pol-III terminator cannot apply to a synthetic sgRNA
+   where no transcription happens, and Gao 2017 / Chey 2025 put full
+   termination at T>=6, not at the four T the old flat /TTTT/ test used. */
+export function tRunCell(tr,u6,fr,chip){
+  if(tr<4) return chip("c-pass",`T${tr} max`);
+  if(!u6)  return `T${tr} ${chip("c-pass",fr?"sans objet en RNP":"irrelevant with RNP")}`;
+  if(tr>=6) return `T${tr} ${chip("c-fail",fr?"terminateur Pol-III":"Pol-III terminator")}`;
+  return `T${tr} ${chip("c-warn",fr?"terminateur partiel":"partial terminator")}`;
+}
+
+/** Every index at which `needle` occurs in `hay`, overlaps included. */
+export function allIdx(hay,needle){
+  const out=[];
+  if(!needle) return out;
+  for(let i=hay.indexOf(needle);i>=0;i=hay.indexOf(needle,i+1)) out.push(i);
+  return out;
+}
+
+/* Where a spacer sits, which PAM the genome actually carries beside it, and
+ * where the enzyme cuts. All three depend on the nuclease: the PAM can be 3'
+ * (Cas9) or 5' (Cas12a) of the protospacer, the spacer is 20, 21 or 23 nt,
+ * and the cut offset differs. This was hard-coded to SpCas9 - slice(pos+20,
+ * pos+23) and pos+17 - so a SaCas9 or Cas12a guide was told it had no PAM
+ * and was given a cut site in the wrong place.
+ *
+ * Kept separate from revLookup, and exported, so it can be round-tripped
+ * against scanPAM, which derives the same coordinates independently.
+ */
+export function guideGeom(dna,spacer,nucKey){
+  const nz=NUC(nucKey), SL=nz.spacer, PL=nz.pam.length;
+  const fwd=allIdx(dna,spacer), rev=allIdx(dna,RC(spacer));
+  const nHits=fwd.length+rev.length;
+  if(!nHits) return null;
+  const plus=fwd.length>0, pos=plus?fwd[0]:rev[0];
+  const pam=plus
+    ? (nz.side===3 ? dna.slice(pos+SL,pos+SL+PL) : dna.slice(Math.max(0,pos-PL),pos))
+    : (nz.side===3 ? RC(dna.slice(Math.max(0,pos-PL),pos)) : RC(dna.slice(pos+SL,pos+SL+PL)));
+  // nz.cut is the offset of the cut from the spacer's own 5' end, so on the
+  // minus strand it is measured back from the far end of the footprint.
+  const cutLocal=plus ? pos+nz.cut : pos+SL-1-nz.cut;
+  return {plus,pos,pam,cutLocal,nHits,fwd,rev,
+          validPam:pam.length===PL&&pamRegex(nz.pam).test(pam)};
+}
+
 export async function revLookup(){
   const fr=S.lang==="fr";
   let gene=$("revGene").value.trim();
   const species=$("revSpecies").value;
-  const annot=$("annot").value;
+  // Was $("annot"), a selector that lives on the Design tab and is hidden
+  // while this one is open: the annotation source was being decided by a
+  // control the user could not see from here.
+  const annot=$("revAnnot").value;
+  const deliv=$("revDeliv").value;
+  const nucKey=$("revNuc").value, nz=NUC(nucKey);
+  const SL=nz.spacer, PL=nz.pam.length, pamRe=pamRegex(nz.pam);
   const raw=$("revSeq").value.toUpperCase().replace(/[^ACGT]/g,"");
   $("revOut").innerHTML="";
   if(!gene){ say("stRev",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
-  if(raw.length<20){ say("stRev",fr?`Séquence trop courte : ${raw.length} nt utilisables, 20 minimum.`:`Sequence too short: ${raw.length} usable nt, 20 required.`,true); return; }
-  const spacer=raw.slice(0,20);
-  const givenPam=raw.length>=23?raw.slice(20,23):null;
+  if(raw.length<SL){ say("stRev",fr?`Séquence trop courte : ${raw.length} nt utilisables, ${SL} minimum pour ${nz.label}.`:`Sequence too short: ${raw.length} usable nt, ${SL} required for ${nz.label}.`,true); return; }
   $("goRev").disabled=true;
   try{
     say("stRev",fr?`Recherche dans ${gene}…`:`Searching ${gene}…`);
     const loc=await locateGene(gene,species);
     if(!loc){ say("stRev",F().noGene,true); return; }
     const a=Math.max(0,loc.start-8000), b=loc.end+8000;
-    const tx=annot==="refseq"
+    const useRefseq=annot==="refseq";
+    const tx=useRefseq
       ? (await refseqTx(gene,species,loc.chrom,a,b))
       : (await gencodeTx(gene,species,loc.chrom,a,b));
-    const tx2=tx.length?tx:await refseqTx(gene,species,loc.chrom,a,b);
+    // Only fall back if the first source was GENCODE; re-issuing the same
+    // RefSeq query that just came back empty cannot return anything else.
+    const tx2=tx.length?tx:(useRefseq?tx:await refseqTx(gene,species,loc.chrom,a,b));
     if(!tx2.length){ say("stRev",F().noCoding,true); return; }
     gene=canonSymbol(tx2,gene);
     const m=buildExonModel(tx2);
@@ -34,45 +87,65 @@ export async function revLookup(){
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:winA,end:winB});
     const dna=String(j.dna||"").toUpperCase();
 
-    const f=dna.indexOf(spacer), r=dna.indexOf(RC(spacer));
-    if(f<0&&r<0){
+    /* How to read what was pasted. For a 3'-PAM nuclease the spacer is the
+       first SL nt and anything after it is the PAM. Cas12a's PAM comes
+       first, so "TTTV + spacer" would otherwise have four bases of PAM read
+       as spacer. Rather than guess which the user meant, both readings are
+       tried against the genome and the one that actually matches wins. */
+    const readings=[{sp:raw.slice(0,SL), pamIn:(nz.side===3&&raw.length>=SL+PL)?raw.slice(SL,SL+PL):null}];
+    if(nz.side===5&&raw.length>=SL+PL&&pamRe.test(raw.slice(0,PL)))
+      readings.push({sp:raw.slice(PL,PL+SL), pamIn:raw.slice(0,PL)});
+
+    let spacer=readings[0].sp, givenPam=readings[0].pamIn, geom=null;
+    for(const rd of readings){
+      const g=guideGeom(dna,rd.sp,nucKey);
+      if(g){ spacer=rd.sp; givenPam=rd.pamIn; geom=g; break; }
+    }
+    if(!geom){
       say("stRev","");
       $("revOut").innerHTML=`<div class="note warn">${fr
-        ?`<b>Séquence absente de ${gene}.</b> Elle ne correspond à aucune position du locus ${loc.chrom} (± 2 kb), sur aucun des deux brins. Soit elle cible un autre gène, soit elle contient une erreur de saisie, soit elle vient d'une autre espèce ou d'un autre assemblage. Pour une recherche sur le génome entier, passez par CRISPOR : aucun navigateur ne peut le faire seul.`
-        :`<b>Sequence not found in ${gene}.</b> It matches no position in the ${loc.chrom} locus (± 2 kb), on either strand. Either it targets another gene, or it contains a typo, or it comes from another species or assembly. For a genome-wide search use CRISPOR: no browser can do it alone.`}</div>`;
+        ?`<b>Séquence absente de ${gene}.</b> Les ${SL} premiers nucléotides (<span class="seq">${spacer}</span>, longueur attendue pour ${nz.label}) ne correspondent à aucune position du locus ${loc.chrom} (± 2 kb), sur aucun des deux brins. Soit le guide cible un autre gène, soit il contient une erreur de saisie, soit il vient d'une autre espèce, d'un autre assemblage — ou la nucléase choisie n'est pas la bonne, auquel cas la longueur de spacer lue ici est fausse. Pour une recherche sur le génome entier, passez par CRISPOR : aucun navigateur ne peut le faire seul.`
+        :`<b>Sequence not found in ${gene}.</b> The first ${SL} nucleotides (<span class="seq">${spacer}</span>, the spacer length ${nz.label} expects) match no position in the ${loc.chrom} locus (± 2 kb), on either strand. Either the guide targets another gene, or it contains a typo, or it comes from another species or assembly — or the selected nuclease is wrong, in which case the spacer length read here is wrong too. For a genome-wide search use CRISPOR: no browser can do it alone.`}</div>`;
       return;
     }
-    const plus=f>=0;
-    const pos=plus?f:r;
-    const pam=plus?dna.slice(pos+20,pos+23):RC(dna.slice(pos-3,pos));
-    const cut=winA+(plus?pos+17:pos+2);
-    const gStart=winA+pos, gEnd=winA+pos+19;
-    const validPam=/^[ACGT]GG$/.test(pam);
-    const oof=baeOOF(dna,(plus?pos+17:pos+2));
+    const {plus,pos,pam,cutLocal,nHits,validPam}=geom;
+    const cut=winA+cutLocal;
+    const gStart=winA+pos, gEnd=winA+pos+SL-1;
+    const oof=baeOOF(dna,cutLocal);
     const gc=GC(spacer);
-    const exon=m.rows.find(e=>cut>=e.start&&cut<=e.end)||null;
+    // UCSC exon coordinates are 0-based half-open: `end` is the first base
+    // AFTER the exon, so <=e.end attributed the first intronic base to it.
+    const exon=m.rows.find(e=>cut>=e.start&&cut<e.end)||null;
     const best=bestExon(m.rows);
     const chip=(cls,txt)=>`<span class="chip ${cls}">${txt}</span>`;
     const yn=(ok,good,bad)=>ok?chip("c-pass",good):chip("c-fail",bad);
+    const tr=tRun(spacer), u6=deliv==="u6";
     const rows=[
+      [fr?"Nucléase":"Nuclease", `${nz.label} · ${fr?"spacer":"spacer"} ${SL} nt · PAM ${nz.pam} ${nz.side===3?(fr?"en 3′":"at the 3′ end"):(fr?"en 5′":"at the 5′ end")}`,"c.nuc"],
       [fr?"Gène et brin":"Gene and strand", `<b>${gene}</b> · ${fr?"brin":"strand"} <b>${plus?"+":"−"}</b> · ${m.ref.strand===(plus?"+":"−")?(fr?"sens du gène":"gene sense"):(fr?"antisens du gène":"gene antisense")}`,"r.gene"],
-      [fr?"Position":"Position", `<span class="seq">${loc.chrom}:${(gStart+1).toLocaleString("en-US")}–${(gEnd+1).toLocaleString("en-US")}</span>`,"r.pos"],
+      [fr?"Position":"Position", `<span class="seq">${loc.chrom}:${(gStart+1).toLocaleString("en-US")}–${(gEnd+1).toLocaleString("en-US")}</span>${nHits>1?` ${chip("c-warn",fr?`${nHits} occurrences dans ce locus`:`${nHits} occurrences in this locus`)}`:""}`,"r.pos"],
       ["PAM", validPam
-        ? `<span class="seq pam">${pam}</span> ${chip("c-pass","NGG ok")}${givenPam&&givenPam!==pam?` ${chip("c-warn",fr?`vous aviez écrit ${givenPam}`:`you wrote ${givenPam}`)}`:""}`
-        : `<span class="seq">${pam||"—"}</span> ${chip("c-fail",fr?"pas de NGG — inutilisable avec SpCas9":"no NGG — unusable with SpCas9")}`,"r.pam"],
+        ? `<span class="seq pam">${pam}</span> ${chip("c-pass",nz.pam+" ok")}${givenPam&&givenPam!==pam?` ${chip("c-warn",fr?`vous aviez écrit ${givenPam}`:`you wrote ${givenPam}`)}`:""}`
+        : `<span class="seq">${pam||"—"}</span> ${chip("c-fail",fr?`pas de ${nz.pam} — inutilisable avec ${nz.label}`:`not ${nz.pam} — unusable with ${nz.label}`)}`,"r.pam"],
       [fr?"Site de coupure":"Cut site", `<span class="seq">${loc.chrom}:${(cut+1).toLocaleString("en-US")}</span>`,"r.cut"],
       [fr?"Exon touché":"Exon hit", exon
         ? `${fr?"exon":"exon"} <b>${exon.n}</b>${best&&best.n===exon.n?' <span class="star">★</span>':""} · ${exon.cl>0?`${exon.nTx}/${exon.nTot} ${fr?"transcrits":"transcripts"} · ${Math.round(100*exon.pos)}% ${fr?"de la CDS":"of CDS"}`:(fr?"région non traduite":"untranslated region")} · ${exon.cl>0?(exon.mod3?chip("c-pass",fr?"≢ 3 ok":"≢ 3 ok"):chip("c-warn",fr?"longueur multiple de 3":"length multiple of 3")):""} ${exon.nmdRisk?chip("c-fail",fr?"zone NMD":"NMD zone"):""}`
         : chip("c-warn",fr?"intronique ou hors exon — pas de knock-out par frameshift":"intronic or outside an exon — no frameshift knockout"),"r.exon"],
-      ["GC", `${gc.toFixed(0)} % ${(gc>=35&&gc<=75)?chip("c-pass","35–75"):chip("c-fail",fr?"hors bornes":"out of range")}`,"r.gc"],
-      ["TTTT", /TTTT/.test(spacer)?chip("c-fail",fr?"présent — termine la transcription U6":"present — terminates U6 transcription"):chip("c-pass",fr?"absent":"absent"),"r.tttt"],
-      [fr?"Première base":"First base", spacer[0]==="G"?chip("c-pass","G"):`${spacer[0]} ${chip("c-warn",fr?"ajouter un G en 5′ si U6":"prepend a G if U6")}`,"r.first"],
+      // Same two bands as gates() on the Design tab, and like there GC is a
+      // warning, never a verdict: no published threshold eliminates on it.
+      ["GC", `${gc.toFixed(0)} % ${(gc>=35&&gc<=75)?chip("c-pass","35–75")
+        :((gc<25||gc>85)?chip("c-warn",fr?"très hors bornes":"far out of range"):chip("c-warn",fr?"hors 35–75":"outside 35–75"))}`,"r.gc"],
+      [fr?"Répétition de T":"T run", tRunCell(tr,u6,fr,chip),"r.tttt"],
+      ...(nz.u6G&&u6
+        ? [[fr?"Première base":"First base", spacer[0]==="G"?chip("c-pass","G"):`${spacer[0]} ${chip("c-warn",fr?"ajouter un G en 5′":"prepend a G")}`,"r.first"]]
+        : []),
       [fr?"Score out-of-frame":"Out-of-frame score", oof==null?"—":`${oof.toFixed(0)} / 100 ${oof<40?chip("c-fail",fr?"faible":"low"):oof<60?chip("c-warn",fr?"moyen":"moderate"):chip("c-pass",fr?"bon":"good")}`,"r.oof"]
     ];
 
     // Verdict: blockers make the guide unusable, issues make it a compromise.
     const bl=[], iss=[], nt=[];
-    if(!validPam) bl.push(fr?"Aucun PAM NGG en 3′ : SpCas9 ne peut pas couper ici.":"No NGG PAM at the 3′ end: SpCas9 cannot cut here.");
+    if(!validPam) bl.push(fr?`Aucun PAM ${nz.pam} ${nz.side===3?"en 3′":"en 5′"} : ${nz.label} ne peut pas couper ici.`:`No ${nz.pam} PAM at the ${nz.side===3?"3′":"5′"} end: ${nz.label} cannot cut here.`);
+    if(nHits>1) iss.push(fr?`Ce spacer apparaît ${nHits} fois dans le locus de ${gene} (± 2 kb). Tout ce qui suit décrit la première occurrence ; les autres ne sont pas analysées, et une telle répétition annonce en général beaucoup d'off-targets.`:`This spacer occurs ${nHits} times in the ${gene} locus (± 2 kb). Everything below describes the first occurrence; the others are not analysed, and that kind of repetition usually means many off-targets.`);
     if(!exon) bl.push(fr?"La coupure tombe hors exon : un indel intronique ne décale aucun cadre de lecture.":"The cut falls outside any exon: an intronic indel shifts no reading frame.");
     else{
       if(exon.cl===0) bl.push(fr?"La coupure tombe en région non traduite : la protéine n'est pas affectée.":"The cut falls in an untranslated region: the protein is unaffected.");
@@ -82,12 +155,25 @@ export async function revLookup(){
       if(exon.cl>0&&exon.pos<0.10) iss.push(fr?`Coupure à ${Math.round(100*exon.pos)} % de la CDS : un ATG alternatif en aval peut relancer la traduction.`:`Cut at ${Math.round(100*exon.pos)}% of the CDS: a downstream alternative ATG may restart translation.`);
       if(exon.cl>0&&exon.pos>0.65) iss.push(fr?`Coupure à ${Math.round(100*exon.pos)} % de la CDS : la protéine tronquée conserve l'essentiel de ses domaines.`:`Cut at ${Math.round(100*exon.pos)}% of the CDS: the truncated protein keeps most of its domains.`);
     }
-    if(gc<35||gc>75) bl.push(fr?`GC de ${gc.toFixed(0)} % hors des bornes 35–75.`:`GC of ${gc.toFixed(0)}% outside the 35–75 range.`);
-    else if(gc>65||gc<40) iss.push(fr?`GC de ${gc.toFixed(0)} %, en limite de fourchette.`:`GC of ${gc.toFixed(0)}%, at the edge of the range.`);
-    if(/TTTT/.test(spacer)) iss.push(fr?"TTTT dans le spacer : terminateur Pol-III, rédhibitoire sous promoteur U6, sans effet en RNP synthétique.":"TTTT in the spacer: a Pol-III terminator, disqualifying under a U6 promoter, harmless with synthetic RNP.");
+    /* GC was a blocker here and a mere warning in gates() on the Design tab,
+       so the same spacer could be offered as a ranked candidate on one tab
+       and declared "unusable as is" on the other. No published work supports
+       a hard 35-75 % cut, and GC is already a graded term inside the Doench
+       model the final score weights; it warns, in two bands, and never
+       eliminates. */
+    if(gc<25||gc>85) iss.push(fr?`GC de ${gc.toFixed(0)} %, très loin de la fourchette 35–75 : à ce point l'hybridation du spacer est réellement compromise.`:`GC of ${gc.toFixed(0)}%, far outside the 35–75 range: spacer hybridisation really is compromised at this point.`);
+    else if(gc<35||gc>75) iss.push(fr?`GC de ${gc.toFixed(0)} %, hors de la fourchette de confort 35–75. Aucun seuil publié n'élimine sur ce seul critère.`:`GC of ${gc.toFixed(0)}%, outside the 35–75 comfort range. No published threshold eliminates on this criterion alone.`);
+    else if(gc>65||gc<40) nt.push(fr?`GC de ${gc.toFixed(0)} %, en limite de fourchette.`:`GC of ${gc.toFixed(0)}%, at the edge of the range.`);
+    if(u6&&tr>=6) bl.push(fr?`T${tr} dans le spacer : sous promoteur U6 la Pol-III termine la transcription dans le guide, qui n'est jamais produit en entier.`:`T${tr} in the spacer: under a U6 promoter Pol-III terminates transcription inside the guide, which is never made full length.`);
+    else if(u6&&tr>=4) iss.push(fr?`T${tr} dans le spacer : terminateur Pol-III partiel. Gao 2017 mesure T4 comme terminateur minimal, l'efficacité complète n'étant atteinte qu'à partir de T6 — une partie des transcrits sera tronquée.`:`T${tr} in the spacer: a partial Pol-III terminator. Gao 2017 measures T4 as a minimal terminator, with full efficiency only from T6 — some transcripts will be truncated.`);
+    else if(tr>=4) nt.push(fr?`T${tr} dans le spacer : sans objet ici, puisque le sgRNA est synthétique et n'est pas transcrit. Ce guide serait à éviter sous promoteur U6.`:`T${tr} in the spacer: irrelevant here, since the sgRNA is synthetic and not transcribed. This guide would be one to avoid under a U6 promoter.`);
     if(oof!=null&&oof<40) iss.push(fr?`Score out-of-frame de ${oof.toFixed(0)}/100 : environ ${(100-oof).toFixed(0)} % des délétions prédites conserveraient le cadre de lecture. Coupure efficace n'est pas knock-out.`:`Out-of-frame score of ${oof.toFixed(0)}/100: roughly ${(100-oof).toFixed(0)}% of predicted deletions would keep the reading frame. Efficient cutting is not knockout.`);
     else if(oof!=null&&oof<60) iss.push(fr?`Score out-of-frame de ${oof.toFixed(0)}/100, moyen.`:`Out-of-frame score of ${oof.toFixed(0)}/100, moderate.`);
-    if(spacer[0]!=="G") nt.push(fr?"Première base différente de G : ajoutez un G en 5′ pour une expression sous U6. Sans objet en RNP synthétique.":"First base is not G: prepend a G for U6 expression. Irrelevant with synthetic RNP.");
+    // The U6 5'-G rule applies to an sgRNA, whose spacer is the transcript's
+    // 5' end. A Cas12a crRNA starts with its direct repeat, so its spacer is
+    // unconstrained (NUC.u6G is false) and the advice would be wrong.
+    if(nz.u6G&&u6&&spacer[0]!=="G") nt.push(fr?"Première base différente de G : ajoutez un G en 5′ pour une expression sous U6.":"First base is not G: prepend a G for U6 expression.");
+    if(nz.stagger) nt.push(fr?`${nz.label} coupe en quinconce, loin du PAM, et laisse des extrémités cohésives. Le site de coupure affiché est la position du premier brin coupé, et le score out-of-frame — bâti sur un modèle de microhomologie pour coupure franche — n'est ici qu'indicatif.`:`${nz.label} cuts in a staggered fashion, far from the PAM, leaving sticky ends. The cut site shown is the position of the first strand cut, and the out-of-frame score — built on a blunt-cut microhomology model — is only indicative here.`);
     nt.push(fr?"Spécificité non évaluée : seule une recherche génome entier par CRISPOR dira si ce guide coupe ailleurs.":"Specificity not assessed: only a genome-wide CRISPOR search will tell whether this guide cuts elsewhere.");
 
     const vClass=bl.length?"c-fail":(iss.length>=2?"c-warn":(iss.length?"c-warn":"c-pass"));
@@ -106,13 +192,14 @@ export async function revLookup(){
     // Kept as plain facts, not markup: the Excel sheet needs the values, and
     // the on-screen table above renders the same ones with chips around them.
     S.rev={gene,species,spacer,chrom:loc.chrom,gStart,gEnd,cut,
+           nuc:nucKey,nucLabel:nz.label,deliv,annot,hits:nHits,tRun:tr,
            strand:plus?"+":"-",
            sense:m.ref.strand===(plus?"+":"-")?(fr?"sens du gène":"gene sense"):(fr?"antisens du gène":"gene antisense"),
-           pam,validPam,
+           pam,validPam,pamSpec:nz.pam,
            exon:exon?exon.n:null, exonTx:exon?`${exon.nTx}/${exon.nTot}`:"",
            cdsPct:(exon&&exon.cl>0)?Math.round(100*exon.pos):null,
            nmd:!!(exon&&exon.nmdRisk),
-           gc,tttt:/TTTT/.test(spacer),first:spacer[0],oof,
+           gc,first:spacer[0],oof,
            verdict:vText,bl,iss,nt};
     $("revOut").innerHTML=`
       <div class="well" style="margin-top:14px"><table><tbody>

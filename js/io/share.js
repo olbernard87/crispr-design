@@ -9,9 +9,9 @@ import {designQpcr} from "../tabs/qpcr.js";
 
 const TAB_FIELDS={
   design:[["g","gene"],["sp","species"],["an","annot"],["dl","deliv"],["nu","nuc"],["ce","cells"],["n","nGuides"]],
-  guide:[["rg","revGene"],["rs","revSpecies"],["rq","revSeq"]],
+  guide:[["rg","revGene"],["rs","revSpecies"],["rq","revSeq"],["rn","revNuc"],["rd","revDeliv"],["ra","revAnnot"]],
   primers:[["pg","pGene"],["ps","pSpecies"],["pq","pSeq"],["pp","pPol"]],
-  excision:[["eg","eGene"],["es","eSpecies"],["ee","eExon"],["ed","eDeliv"]],
+  excision:[["eg","eGene"],["es","eSpecies"],["ee","eExon"],["en","eNuc"],["ed","eDeliv"]],
   qpcr:[["qg","qGene"],["qs","qSpecies"],["qq","qSeq"],["qc","qChem"],["qv","qVendor"]]
 };
 

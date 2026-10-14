@@ -162,7 +162,7 @@
 <section id="viewGuide" hidden>
   <div class="panel">
     <h2 id="trh">Analyser un guide existant</h2>
-    <p id="trp" style="color:var(--fg-dim);font-size:13.5px;margin:3px 0 15px">Collez un spacer de 20 nt, avec ou sans son PAM. Le site le localise dans le gène indiqué et vous dit ce qu'il cible réellement.</p>
+    <p id="trp" style="color:var(--fg-dim);font-size:13.5px;margin:3px 0 15px">Collez le spacer, avec ou sans son PAM. Le site le localise dans le gène indiqué et vous dit ce qu'il cible réellement. La longueur attendue dépend de la nucléase : 20 nt pour SpCas9, 21 pour SaCas9, 23 pour Cas12a.</p>
     <div class="grid">
       <label class="f"><span id="l-rgene" data-tipkey="c.gene" tabindex="0">Gène</span>
         <input id="revGene" placeholder="HPRT1" autocomplete="off" spellcheck="false"></label>
@@ -171,6 +171,26 @@
           <option value="hg38">Homo sapiens — hg38</option>
           <option value="mm39">Mus musculus — mm39</option>
           <option value="rn7">Rattus norvegicus — rn7</option>
+        </select></label>
+      <label class="f"><span id="l-rnuc" data-tipkey="c.nuc" tabindex="0">Nucléase</span>
+        <select id="revNuc">
+          <option value="wt">SpCas9 WT — NGG</option>
+          <option value="hf">SpCas9-HF1 / eSpCas9 1.1 — NGG</option>
+          <option value="spg">SpG — NGN</option>
+          <option value="spry">SpRY — NRN</option>
+          <option value="sa">SaCas9 — NNGRRT</option>
+          <option value="sakkh">SaCas9-KKH — NNNRRT</option>
+          <option value="cas12a">AsCas12a / LbCas12a (Cpf1) — TTTV</option>
+        </select></label>
+      <label class="f"><span id="l-rdeliv" data-tipkey="c.deliv" tabindex="0">Délivrance</span>
+        <select id="revDeliv">
+          <option value="rnp">RNP (nucléofection, sgRNA synthétique)</option>
+          <option value="u6">Plasmide / lentivirus (promoteur U6)</option>
+        </select></label>
+      <label class="f"><span id="l-rannot" data-tipkey="c.annot" tabindex="0">Annotation</span>
+        <select id="revAnnot">
+          <option value="gencode">GENCODE — inclusif</option>
+          <option value="refseq">RefSeq Curated — conservateur</option>
         </select></label>
       <label class="f"><span id="l-rev" data-tipkey="c.rev" tabindex="0">Séquence du guide</span>
         <input id="revSeq" placeholder="GAACTTGGTCTAATGCCATT" autocomplete="off" spellcheck="false" style="font-family:var(--font-mono);letter-spacing:.05em"></label>
@@ -225,6 +245,16 @@
         </select></label>
       <label class="f"><span id="l-eexon" data-tipkey="e.exon" tabindex="0">Exon à exciser</span>
         <input id="eExon" placeholder="12" autocomplete="off" inputmode="numeric"></label>
+      <label class="f"><span id="l-enuc" data-tipkey="c.nuc" tabindex="0">Nucléase</span>
+        <select id="eNuc">
+          <option value="wt">SpCas9 WT — NGG</option>
+          <option value="hf">SpCas9-HF1 / eSpCas9 1.1 — NGG</option>
+          <option value="spg">SpG — NGN</option>
+          <option value="spry">SpRY — NRN</option>
+          <option value="sa">SaCas9 — NNGRRT</option>
+          <option value="sakkh">SaCas9-KKH — NNNRRT</option>
+          <option value="cas12a">AsCas12a / LbCas12a (Cpf1) — TTTV</option>
+        </select></label>
       <label class="f"><span id="l-edeliv" data-tipkey="c.deliv" tabindex="0">Délivrance</span>
         <select id="eDeliv">
           <option value="rnp">RNP (nucléofection, sgRNA synthétique)</option>

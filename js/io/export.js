@@ -96,7 +96,15 @@ function excision(fr){
     [fr?"Génome":"Genome",E.species],[fr?"Chromosome":"Chromosome",E.chrom],
     [fr?"Exon ciblé":"Target exon",E.target?E.target.n:""],
     [fr?"Transcrits du gène":"Gene transcripts",E.nTx],
+    [fr?"Nucléase":"Nuclease",E.nucLabel||""],
     [fr?"Délivrance":"Delivery",E.deliv==="u6"?"U6 (plasmide/lentivirus)":"RNP"],
+    [fr?"Fenêtre de délétion (pb)":"Deletion window (bp)",E.delMin==null?"":`${E.delMin}-${E.delMax}`],
+    /* The primer columns repeat per pair, which in a sheet is right - each row
+       stands alone - but it reads as three couples to order when it is one. */
+    [fr?"Amorces de criblage":"Screening primers", E.pcrShared
+      ? (fr?`identiques pour les ${E.picked.length} paires — un seul couple à commander`
+           :`identical for all ${E.picked.length} pairs — one couple to order`)
+      : (fr?"différentes selon la paire":"different for each pair")],
     [fr?"Annotation":"Annotation",E.src||""],
     [fr?"Outil":"Tool","crispr-design.fr"],[]
   ];
@@ -199,18 +207,22 @@ function guideCheck(fr){
     [fr?"Champ":"Field",fr?"Valeur":"Value"],
     [fr?"Gène":"Gene",R.gene],[fr?"Espèce":"Species",SPECIES[R.species]||R.species],
     [fr?"Génome":"Genome",R.species],
+    [fr?"Nucléase":"Nuclease",R.nucLabel||""],
+    [fr?"Délivrance":"Delivery",R.deliv==="u6"?(fr?"plasmide / lentivirus (U6)":"plasmid / lentivirus (U6)"):"RNP"],
+    [fr?"Annotation":"Annotation",R.annot==="refseq"?"RefSeq Curated":"GENCODE"],
     [fr?"Spacer vérifié":"Spacer checked",R.spacer],
+    [fr?"Occurrences dans le locus":"Occurrences in the locus",R.hits==null?"":R.hits],
     [fr?"Brin":"Strand",R.strand],
     [fr?"Orientation vs gène":"Orientation vs gene",R.sense],
     [fr?"Position":"Position",`${R.chrom}:${R.gStart+1}-${R.gEnd+1}`],
-    ["PAM",R.pam+(R.validPam?" (NGG ok)":fr?" (pas de NGG)":" (no NGG)")],
+    ["PAM",R.pam+(R.validPam?` (${R.pamSpec||""} ok)`:fr?` (pas de ${R.pamSpec||""})`:` (not ${R.pamSpec||""})`)],
     [fr?"Site de coupure":"Cut site",`${R.chrom}:${R.cut+1}`],
     [fr?"Exon touché":"Exon hit",R.exon==null?(fr?"hors exon":"outside an exon"):R.exon],
     [fr?"Transcrits portant l'exon":"Transcripts carrying the exon",R.exonTx||""],
     [fr?"Position dans la CDS":"Position in CDS",R.cdsPct==null?"":R.cdsPct+" %"],
     [fr?"Risque NMD":"NMD risk",R.nmd?(fr?"oui":"yes"):"ok"],
     ["GC %",n1(R.gc)],
-    ["TTTT",R.tttt?(fr?"présent":"present"):(fr?"absent":"absent")],
+    [fr?"Plus longue répétition de T":"Longest T run",R.tRun==null?"":"T"+R.tRun],
     [fr?"Première base":"First base",R.first],
     [fr?"Score out-of-frame":"Out-of-frame score",R.oof==null?"":n1(R.oof)],
     [fr?"Conclusion":"Conclusion",R.verdict],

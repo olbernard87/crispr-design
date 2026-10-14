@@ -1,5 +1,5 @@
 import {bestExon, buildExonModel} from "../bio/model.js";
-import {gates, scanPAM} from "../bio/nucleases.js";
+import {NUC, gates, scanPAM} from "../bio/nucleases.js";
 import {dimer3, primerStats} from "../bio/primers.js";
 import {RC} from "../bio/seq.js";
 import {$, say} from "../core/dom.js";
@@ -8,9 +8,54 @@ import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 
+/* Both cuts sit at least 30 bp outside their exon edge (upHi = start-30,
+   dnLo = end+30), so the smallest deletion this tab can ever propose is
+   exonLen+60. Exported so the window below can be shown never to exclude it. */
+export const minPossibleDel = exonLen => exonLen+60;
+
+/* Deletion window. The lower bound is about resolving two bands on a gel,
+   the upper bound about amplifying without a long-range polymerase: bench
+   convenience, not biology. The old rule was a flat 150-900 bp, which made
+   every exon longer than 840 bp silently impossible. */
+export const delWindow = exonLen => ({min:150, max:Math.max(900, exonLen+260)});
+
+/* Pair up pre-computed forward and reverse candidates and keep the best.
+ *
+ * dimer3 is string work, so it runs only on a candidate that would actually
+ * win, which is the one reordering that could have changed the answer: the
+ * result is still the lowest-scoring pair that passes dimer3, because a
+ * candidate is accepted only when it beats the current best AND passes.
+ * Exported so that equivalence can be tested against a brute-force reference
+ * rather than argued for in a comment.
+ */
+export function bestPair(F,R,{wtMin,wtMax,wtAim}){
+  let best=null;
+  for(const {P:P1,st} of F) for(const {P:P2,e2} of R){
+    if(Math.abs(P1.tm-P2.tm)>2) continue;
+    const wt=e2-st+1;
+    if(wt<wtMin||wt>wtMax) continue;
+    /* 3'-end quality, the same terms the RT-qPCR picker scores: a missing GC
+       clamp, a >=4 nt homopolymer and a GC-heavy last five bases are what
+       makes a primer misprime, and none of it was being weighed here. */
+    const ends=(P1.clamp?0:1)+(P2.clamp?0:1)
+              +(P1.run>=4?1.5:0)+(P2.run>=4?1.5:0)
+              +(P1.last5>3?1:0)+(P2.last5>3?1:0);
+    const sc=Math.abs(P1.tm-P2.tm)*3+Math.abs(wt-wtAim)/100+ends;
+    if(best&&sc>=best.sc) continue;
+    if(dimer3(P1.seq,P2.seq)) continue;
+    best={F:P1,R:P2,wt,sc};
+  }
+  return best;
+}
+
 export async function designExcision(){
   const fr=S.lang==="fr";
   let gene=$("eGene").value.trim(), species=$("eSpecies").value, deliv=$("eDeliv").value;
+  // Was (S.cfg&&S.cfg.nuc)||"wt": the Excision tab silently inherited the
+  // nuclease chosen on the Design tab, a control the user cannot see from
+  // here. It now has its own, and that key reaches gates() too - without it
+  // gates fell back to SpCas9 and demanded a 5'-G from Cas12a crRNAs.
+  const nucKey=$("eNuc").value, nz=NUC(nucKey);
   $("eOut").innerHTML="";
   if(!gene){ say("stE",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
   $("goExc").disabled=true;
@@ -48,12 +93,13 @@ export async function designExcision(){
     // Leave at least 80 nt of each intron so the hybrid intron still splices.
     const upLo=Math.max(prev.end+80, target.start-280), upHi=target.start-30;
     const dnLo=target.end+30, dnHi=Math.min(next.start-80, target.end+280);
-    const cfg={deliv};
+    const cfg={deliv,nuc:nucKey};
     const collect=(lo,hi)=>{
       const out=[];
       const s=Math.max(0,lo-winA-30), e=Math.min(dna.length,hi-winA+30);
       const sub=dna.slice(s,e);
-      let hits=scanPAM(sub,winA+s,lo,hi,(S.cfg&&S.cfg.nuc)||"wt");
+      // lo..hi are inclusive here; scanPAM's window is half-open.
+      let hits=scanPAM(sub,winA+s,lo,hi+1,nucKey);
       const seen=new Set();
       hits=hits.filter(g=>{const k=g.strand+g.spacer+g.cut;if(seen.has(k))return false;seen.add(k);return true;});
       hits.forEach(g=>{ gates(g,cfg); if(!g.fails.length) out.push(g); });
@@ -67,22 +113,30 @@ export async function designExcision(){
         :`Not enough valid guides in the flanking introns (${L.length} upstream, ${R.length} downstream). The introns may be too short or too repetitive.`}</div>`;
       return;
     }
+    const {min:DEL_MIN,max:DEL_MAX}=delWindow(target.len);
+    let rejSmall=0, rejBig=0;
     const pairs=[];
     for(const g1 of L) for(const g2 of R){
       const del=g2.cut-g1.cut;
-      if(del<150||del>900) continue;
+      if(del<DEL_MIN){ rejSmall++; continue; }
+      if(del>DEL_MAX){ rejBig++; continue; }
+      // Each cut already leaves >=80 nt of its own intron, so the residual
+      // hybrid intron is >=160 nt by construction. The old "if(hybrid<100)
+      // continue" guard here could never fire.
       const hybrid=(g1.cut-prev.end)+(next.start-g2.cut);
-      if(hybrid<100) continue;
       const pen=Math.abs(del-(target.len+200))/60
         + Math.abs(g1.gc-55)/12 + Math.abs(g2.gc-55)/12
         + (g1.needG?0.5:0)+(g2.needG?0.5:0);
       pairs.push({g1,g2,del,hybrid,pen});
     }
     if(!pairs.length){
+      const why=fr
+        ? `${L.length} guide(s) en amont × ${R.length} en aval : ${rejSmall} combinaison(s) donnaient une délétion inférieure à ${DEL_MIN} pb, ${rejBig} une délétion supérieure à ${DEL_MAX} pb.`
+        : `${L.length} upstream guide(s) × ${R.length} downstream: ${rejSmall} combination(s) gave a deletion below ${DEL_MIN} bp, ${rejBig} a deletion above ${DEL_MAX} bp.`;
       say("stE","");
       $("eOut").innerHTML=`<div class="note warn">${fr
-        ?"Aucune paire ne respecte à la fois la taille de délétion et la longueur minimale d'intron résiduel."
-        :"No pair satisfies both the deletion size and the minimum residual intron length."}</div>`;
+        ?`Aucune paire ne tombe dans la fenêtre de délétion retenue (${DEL_MIN}–${DEL_MAX} pb). ${why}`
+        :`No pair falls inside the deletion window used here (${DEL_MIN}–${DEL_MAX} bp). ${why}`}</div>`;
       return;
     }
     pairs.sort((x,y)=>x.pen-y.pen);
@@ -95,41 +149,75 @@ export async function designExcision(){
     }
     // Screening PCR: one pair outside both cuts, so WT and deleted alleles
     // give two bands on the same gel.
-    picked.forEach(p=>{
-      const fwdEnd=p.g1.cut-60, revStart=p.g2.cut+60;
-      let best=null;
-      for(let e=fwdEnd;e>fwdEnd-260;e--){
-        for(let Ln=18;Ln<=26;Ln++){
-          const st=e-Ln+1; if(st-winA<0) continue;
-          const P1=primerStats(dna.slice(st-winA,e-winA+1));
-          /* Was a hard 58-64 C window on a Tm that ran ~8 C hot. With the
-             corrected nearest-neighbour set that window excluded almost every
-             AT-rich flank; primerStats' own acceptable range now governs. */
-          if(!P1.ok) continue;
-          for(let s2=revStart;s2<revStart+260;s2++){
-            for(let L2=18;L2<=26;L2++){
-              const e2=s2+L2-1; if(e2-winA>=dna.length) continue;
-              const P2=primerStats(RC(dna.slice(s2-winA,e2-winA+1)));
-              if(!P2.ok) continue;
-              if(Math.abs(P1.tm-P2.tm)>2) continue;
-              if(dimer3(P1.seq,P2.seq)) continue;
-              const wt=e2-st+1;
-              if(wt<500||wt>1400) continue;
-              const sc=Math.abs(P1.tm-P2.tm)*3+Math.abs(wt-900)/100;
-              if(!best||sc<best.sc) best={F:P1,R:P2,wt,sc};
-            }
-          }
-          if(best) break;
-        }
-        if(best) break;
+    /* The WT amplicon has to be large enough to read on a gel and small
+       enough for a routine polymerase, but it also has to be bigger than the
+       deletion it brackets, or the deleted band disappears. Both bounds
+       therefore follow the deletion instead of being fixed; for the common
+       case (del <= 500) they are exactly the old 500-1400 / target 900. */
+    const wtMin=500, wtMax=Math.max(1400,DEL_MAX+500);
+
+    /* The forward and reverse candidates do not depend on each other, so
+     * primerStats belongs outside the pairing, not inside its inner loop.
+     * Evaluated in place it ran 3.4 million times per pair and took 16.4 s,
+     * which froze the tab for about 50 s on three pairs - the cost of
+     * dropping the old early break. Hoisted, it is 40 ms for the identical
+     * answer, and the memo pays again because the three pairs' windows
+     * overlap heavily.
+     *
+     * primerStats' own acceptable range governs here: there used to be a hard
+     * 58-64 C window on a Tm that ran ~8 C hot, which excluded almost every
+     * AT-rich flank once the nearest-neighbour set was corrected.
+     */
+    const memo=new Map();
+    const stats=s=>{ let v=memo.get(s); if(v===undefined){ v=primerStats(s); memo.set(s,v); } return v; };
+    const fwdAt=end=>{
+      const out=[];
+      for(let e=end;e>end-260;e--) for(let Ln=18;Ln<=26;Ln++){
+        const st=e-Ln+1; if(st-winA<0) continue;
+        const P=stats(dna.slice(st-winA,e-winA+1)); if(P.ok) out.push({P,st});
       }
+      return out;
+    };
+    const revAt=start=>{
+      const out=[];
+      for(let s2=start;s2<start+260;s2++) for(let L2=18;L2<=26;L2++){
+        const e2=s2+L2-1; if(e2-winA>=dna.length) continue;
+        const P=stats(RC(dna.slice(s2-winA,e2-winA+1))); if(P.ok) out.push({P,e2});
+      }
+      return out;
+    };
+    picked.forEach(p=>{
+      const wtAim=Math.max(900,p.del+400);
+      const best=bestPair(fwdAt(p.g1.cut-60),revAt(p.g2.cut+60),{wtMin,wtMax,wtAim});
+      /* Was "if(best) break" on both loops, so the search stopped at the first
+         forward primer that worked at all - the one closest to the cut,
+         whatever its quality. Every position is now scored and the best kept,
+         as in the RT-qPCR tab. */
       p.pcr=best?{F:best.F,R:best.R,wt:best.wt,mut:best.wt-p.del}:null;
     });
-    S.exc={gene,species,src,chrom:loc.chrom,target,prev,next,picked,deliv,nTx:tx.length};
+    S.exc={gene,species,src,chrom:loc.chrom,target,prev,next,picked,deliv,nTx:tx.length,
+           // Recorded here rather than recomputed in export.js, which
+           // excision.js already imports from - the other direction is a cycle.
+           pcrShared:!!sharedPcr(picked),
+           nuc:nucKey,nucLabel:nz.label,spacerLen:nz.spacer,
+           delMin:DEL_MIN,delMax:DEL_MAX,nPairs:pairs.length,nUp:L.length,nDn:R.length};
     say("stE","");
     renderExcision();
   }catch(e){ say("stE",F().net+" ("+e.message+")",true); }
   finally{ $("goExc").disabled=false; }
+}
+
+/* The screening primers are searched per pair, but the windows overlap
+ * heavily, so the same best pair usually wins for all three - on HPRT1 exon 3
+ * all three came back identical, and printing the same two sequences three
+ * times invites ordering them three times. Shared only when every pair has
+ * one and they are all the same primer pair; pairs whose cuts are far apart
+ * do get different primers, and those must stay with their pair.
+ */
+export function sharedPcr(picked){
+  if(!picked.length||!picked.every(p=>p.pcr)) return null;
+  const k=p=>p.pcr.F.seq+"|"+p.pcr.R.seq;
+  return picked.every(p=>k(p)===k(picked[0])) ? picked[0].pcr : null;
 }
 
 export function renderExcision(){
@@ -137,6 +225,13 @@ export function renderExcision(){
   const fr=S.lang==="fr";
   const t=E.target;
   const inFrame=t.cl>0&&!t.mod3;
+  const shared=sharedPcr(E.picked);
+  const pcrTable=pcr=>`<div class="well" style="margin-top:10px"><table>
+    <thead><tr><th></th><th>${fr?"Amorce de criblage 5′→3′":"Screening primer 5′→3′"}</th><th class="num-c">Tm °C</th><th class="num-c">GC %</th></tr></thead>
+    <tbody>
+      <tr><td><b>FORWARD</b></td><td class="seq" style="white-space:normal">${pcr.F.seq}</td><td class="num-c">${pcr.F.tm.toFixed(1)}</td><td class="num-c">${pcr.F.gc.toFixed(0)}</td></tr>
+      <tr><td><b>REVERSE</b></td><td class="seq" style="white-space:normal">${pcr.R.seq}</td><td class="num-c">${pcr.R.tm.toFixed(1)}</td><td class="num-c">${pcr.R.gc.toFixed(0)}</td></tr>
+    </tbody></table></div>`;
   const blocks=E.picked.map((p,i)=>{
     const g=(lab,x)=>`<tr><td><b>${lab}</b></td>
       <td class="seq">${x.needG?'<span style="color:var(--warn)">g</span>':''}${x.spacer}</td>
@@ -146,19 +241,14 @@ export function renderExcision(){
     return `<div class="panel" style="margin-top:14px;background:var(--bg)">
       <h3 style="font-size:14px;margin-bottom:9px">${fr?`Paire n° ${i+1}`:`Pair #${i+1}`} ${i===0?'<span class="chip c-pass">'+(fr?"recommandée":"recommended")+'</span>':''}</h3>
       <div class="well" style="margin-top:0"><table>
-        <thead><tr><th></th><th>${fr?"Spacer 20 nt":"Spacer 20 nt"}</th><th>PAM</th><th>${fr?"brin":"strand"}</th><th class="num-c">GC %</th><th>${fr?"coupure":"cut"}</th></tr></thead>
+        <thead><tr><th></th><th>Spacer ${E.spacerLen} nt</th><th>PAM</th><th>${fr?"brin":"strand"}</th><th class="num-c">GC %</th><th>${fr?"coupure":"cut"}</th></tr></thead>
         <tbody>${g(fr?"AMONT":"UPSTREAM",p.g1)}${g(fr?"AVAL":"DOWNSTREAM",p.g2)}</tbody></table></div>
       <div class="kv" style="margin-top:10px">
         <div>${fr?"Délétion":"Deletion"} <b>${p.del} pb</b></div>
-        <div>${fr?"Intron résiduel":"Residual intron"} <b>${p.hybrid} pb</b> ${p.hybrid>=150?'<span class="chip c-pass">ok</span>':'<span class="chip c-warn">'+(fr?"court":"short")+'</span>'}</div>
+        <div>${fr?"Intron résiduel":"Residual intron"} <b>${p.hybrid} pb</b></div>
         ${p.pcr?`<div>${fr?"PCR de criblage":"Screening PCR"} <b>${p.pcr.wt} pb</b> ${fr?"sauvage":"WT"} / <b>${p.pcr.mut} pb</b> ${fr?"délété":"deleted"}</div>`:`<div><span class="chip c-warn">${fr?"aucune PCR de criblage trouvée":"no screening PCR found"}</span></div>`}
       </div>
-      ${p.pcr?`<div class="well" style="margin-top:10px"><table>
-        <thead><tr><th></th><th>${fr?"Amorce de criblage 5′→3′":"Screening primer 5′→3′"}</th><th class="num-c">Tm °C</th><th class="num-c">GC %</th></tr></thead>
-        <tbody>
-          <tr><td><b>FORWARD</b></td><td class="seq" style="white-space:normal">${p.pcr.F.seq}</td><td class="num-c">${p.pcr.F.tm.toFixed(1)}</td><td class="num-c">${p.pcr.F.gc.toFixed(0)}</td></tr>
-          <tr><td><b>REVERSE</b></td><td class="seq" style="white-space:normal">${p.pcr.R.seq}</td><td class="num-c">${p.pcr.R.tm.toFixed(1)}</td><td class="num-c">${p.pcr.R.gc.toFixed(0)}</td></tr>
-        </tbody></table></div>`:""}
+      ${(p.pcr&&!shared)?pcrTable(p.pcr):""}
     </div>`;
   }).join("");
   $("eOut").innerHTML=`
@@ -166,7 +256,11 @@ export function renderExcision(){
       <div>${fr?"Exon ciblé":"Target exon"} <b>${t.n}</b> · ${t.len} pb · ${t.cl} pb ${fr?"codantes":"coding"}</div>
       <div>${t.nTx}/${t.nTot} ${fr?"transcrits":"transcripts"} · ${E.src}</div>
       <div>${Math.round(100*t.pos)} % ${fr?"de la CDS":"of CDS"}</div>
+      <div>${E.nucLabel} · ${fr?"fenêtre de délétion":"deletion window"} ${E.delMin}–${E.delMax} ${fr?"pb":"bp"}</div>
     </div>
+    ${E.delMax>900?`<div class="note">${fr
+      ?`Cet exon fait ${t.len} pb : les coupures étant placées au moins 30 pb hors de ses bords, la plus petite délétion possible est de ${t.len+60} pb. La fenêtre haute a donc été élargie de 900 à ${E.delMax} pb pour cet exon, et l'amplicon de criblage avec elle. Ces deux bornes relèvent du confort de manipulation — lire deux bandes sur un gel, amplifier sans polymérase longue — et non de la biologie.`
+      :`This exon is ${t.len} bp: because the cuts sit at least 30 bp outside its edges, the smallest possible deletion is ${t.len+60} bp. The upper bound was therefore widened from 900 to ${E.delMax} bp for this exon, and the screening amplicon with it. Both bounds are matters of bench convenience — reading two bands on a gel, amplifying without a long-range polymerase — not of biology.`}</div>`:""}
     ${inFrame?`<div class="note warn"><b>${fr?"Cet exon est un multiple de 3.":"This exon is a multiple of 3."}</b> ${fr
       ?`Sa longueur codante de ${t.cl} pb est divisible par 3 : l'exciser retire des acides aminés sans décaler le cadre de lecture. Vous obtiendrez une protéine raccourcie, potentiellement fonctionnelle, pas un knock-out. Choisissez un exon dont la longueur n'est pas multiple de 3, ou une paire qui en excise deux consécutifs.`
       :`Its coding length of ${t.cl} bp is divisible by 3: excising it removes amino acids without shifting the reading frame. You get a shortened, potentially functional protein, not a knockout. Pick an exon whose length is not a multiple of 3, or a pair excising two consecutive ones.`}</div>`
@@ -174,6 +268,17 @@ export function renderExcision(){
       ?`La longueur codante de ${t.cl} pb n'est pas multiple de 3 : l'excision décale le cadre et crée un codon stop prématuré en aval. C'est la configuration recherchée.`
       :`The coding length of ${t.cl} bp is not a multiple of 3: excision shifts the frame and creates a downstream premature stop. This is the configuration you want.`}</div>`}
     ${blocks}
+    ${shared?`<div class="panel" style="margin-top:14px;background:var(--bg)">
+      <h3 style="font-size:14px;margin-bottom:9px">${fr?"Amorces de criblage":"Screening primers"} <span class="chip c-pass">${fr
+        ?`communes aux ${E.picked.length} paires`:`shared by all ${E.picked.length} pairs`}</span></h3>
+      <div style="color:var(--fg-dim);font-size:13.5px;margin-bottom:4px">${fr
+        ?`Les fenêtres de recherche des ${E.picked.length} paires se recouvrent et la même paire d'amorces y est la meilleure : un seul couple à commander, une seule PCR, et la bande sauvage de ${shared.wt} pb est commune. Seule la bande délétée distingue les paires, et elle est indiquée avec chacune ci-dessus.`
+        :`The search windows of the ${E.picked.length} pairs overlap and the same primer pair is best in all of them: one pair to order, one PCR, and the ${shared.wt} bp wild-type band is common to all. Only the deleted band tells the pairs apart, and it is given with each pair above.`}</div>
+      ${pcrTable(shared)}
+    </div>`:""}
+    ${E.picked.length<3?`<div class="note warn">${fr
+      ?`<b>${E.picked.length} paire${E.picked.length>1?"s":""} seulement.</b> ${E.nPairs} combinaison${E.nPairs>1?"s":""} de guides tombai${E.nPairs>1?"ent":"t"} dans la fenêtre de délétion, mais les paires retenues doivent différer d'au moins 25 pb sur l'une des deux coupures pour ne pas proposer trois fois la même expérience. ${E.nUp} guide${E.nUp>1?"s":""} valide${E.nUp>1?"s":""} en amont et ${E.nDn} en aval : les introns encadrants sont probablement courts, très répétitifs, ou pauvres en PAM pour cette nucléase.`
+      :`<b>Only ${E.picked.length} pair${E.picked.length>1?"s":""}.</b> ${E.nPairs} guide combination${E.nPairs>1?"s":""} fell inside the deletion window, but retained pairs must differ by at least 25 bp on one of the two cuts, so as not to offer the same experiment three times. ${E.nUp} valid upstream guide${E.nUp>1?"s":""} and ${E.nDn} downstream: the flanking introns are probably short, highly repetitive, or PAM-poor for this nuclease.`}</div>`:""}
     <div class="note">${fr
       ?`<b>Pourquoi cette stratégie.</b> Un guide unique produit un spectre d'indels dont une partie reste en phase — c'est tout le sens du score out-of-frame. L'excision supprime cette incertitude : l'allèle est soit sauvage, soit délété, et la PCR de criblage le montre directement sur gel. En contrepartie il faut deux nucléofections efficaces simultanées, donc une efficacité globale plus faible, et il reste à vérifier par séquençage que la jonction est bien celle attendue. Les coupures sont placées à au moins 30 pb des bords de l'exon et laissent au moins 80 pb de chaque intron, pour que l'intron hybride résiduel puisse encore être épissé.`
       :`<b>Why this strategy.</b> A single guide yields an indel spectrum, part of it in frame — that is what the out-of-frame score is about. Excision removes that uncertainty: an allele is either wild-type or deleted, and the screening PCR shows it directly on a gel. The cost is that two nucleofections must succeed at once, so overall efficiency is lower, and the junction still has to be confirmed by sequencing. Cuts are placed at least 30 bp from the exon edges and leave at least 80 bp of each intron, so the residual hybrid intron can still be spliced.`}</div>

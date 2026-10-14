@@ -78,6 +78,27 @@ const msgs=await pg.evaluate(async()=>{
 });
 add("all 7 tabs answer an empty submit",msgs.every(m=>/gène|gene/i.test(m)),msgs);
 
+/* The Excision and guide-check tabs used to borrow the nuclease, the delivery
+   mode and the annotation source from selectors that live on the Design tab
+   and are hidden while those tabs are open. Each now has its own, and each
+   new label must translate - a missing i18n key leaves the French text in
+   place and would otherwise pass unnoticed. */
+const sel=await pg.evaluate(()=>{
+  const ids=["eNuc","revNuc","revDeliv","revAnnot"];
+  const present=ids.filter(i=>document.getElementById(i));
+  const opts=Object.fromEntries(present.map(i=>[i,document.getElementById(i).options.length]));
+  const labels=["l-enuc","l-rnuc","l-rdeliv","l-rannot"];
+  document.querySelector('[data-lang="en"]').click();
+  const en=labels.map(i=>(document.getElementById(i)||{}).textContent||"");
+  document.querySelector('[data-lang="fr"]').click();
+  const fr=labels.map(i=>(document.getElementById(i)||{}).textContent||"");
+  return {present,opts,en,fr};
+});
+add("the Excision and guide-check tabs carry their own selectors",sel.present.length===4,sel.present);
+add("the two nuclease menus list all 7 enzymes",sel.opts.eNuc===7&&sel.opts.revNuc===7,sel.opts);
+add("their labels are translated, not left in French",
+    sel.en.every(t=>t.length>0)&&sel.en.join("|")!==sel.fr.join("|"),sel.en.join("|")+" / "+sel.fr.join("|"));
+
 /* Render paths, exercised offline with synthetic state.
    Every renderer above is only reached after a UCSC round-trip, so with the
    network blocked none of them ever ran here - which is how an undefined
