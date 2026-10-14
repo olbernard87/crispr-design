@@ -1,0 +1,213 @@
+/* Two claims that are only worth making if they are true on the bench.
+ *
+ * RT-qPCR: "these primers sit on the spliced mRNA, downstream of the premature
+ * stop, and straddle an exon-exon junction so leftover genomic DNA is not
+ * amplified". The oracle splices the transcript itself from the exon table,
+ * finds both primers in it, and checks the junction really falls where the
+ * amplicon can see it - and that the genomic product would be larger by a
+ * whole intron, which is the entire reason for the design.
+ *
+ * Base editing: "the target base is at position N of this spacer, inside the
+ * editing window, with these bystanders, and converting it makes codon K a
+ * stop". The oracle converts the base itself, re-splices the CDS and checks
+ * the codon really became a stop.
+ *
+ * Both rebuild the biology from the raw sequence rather than re-reading the
+ * code that produced the claim.
+ *
+ * Run:  node tools/e2e-qpcr-base.mjs        (ENGINE=chromium|firefox|webkit)
+ */
+import http from "http"; import fs from "fs"; import path from "path";
+import {RC} from "../js/bio/seq.js";
+import {scanPAM} from "../js/bio/nucleases.js";
+
+async function loadPlaywright(){
+  for(const spec of ["playwright","/opt/npm-tools/node_modules/playwright/index.js"]){
+    try{ const m=await import(spec); return m.default||m; }catch(e){}
+  }
+  throw new Error("playwright not found");
+}
+const pw=await loadPlaywright();
+const ENGINE=(process.env.ENGINE||"chromium").toLowerCase();
+const ROOT=process.cwd();
+const MIME={".html":"text/html",".js":"text/javascript",".css":"text/css"};
+const srv=http.createServer((req,res)=>{
+  let f=decodeURIComponent(req.url.split("?")[0]); if(f==="/")f="/index.html";
+  const p=path.join(ROOT,f);
+  if(!p.startsWith(ROOT)||!fs.existsSync(p)){ res.writeHead(404); return res.end(); }
+  res.writeHead(200,{"content-type":MIME[path.extname(p)]||"application/octet-stream"});
+  res.end(fs.readFileSync(p));
+});
+await new Promise(r=>srv.listen(0,r));
+const PORT=srv.address().port;
+
+let n=0,p=0;
+const add=(name,c,extra="")=>{n++;console.log(`${c?"PASS":"FAIL"} [${ENGINE}] ${name}`+(c?"":"  "+JSON.stringify(extra)));if(c)p++;};
+
+let rng=991177;
+const rnd=()=>((rng=(rng*1103515245+12345)&0x7fffffff)/0x7fffffff);
+const CHR=Array.from({length:7000},()=>"ACGT"[Math.floor(rnd()*4)]).join("");
+const EX=[[1000,1300],[2200,2600],[4000,4400]];      // 0-based half-open
+const CDS_START=1060, CDS_END=4340;
+const COMP={A:"T",T:"A",G:"C",C:"G"};
+
+function tx(minus){
+  return {chrom:"chr1",chromStart:1000,chromEnd:4400,thickStart:CDS_START,thickEnd:CDS_END,
+    strand:minus?"-":"+",name:"synth.1",geneName:"SYNTH",transcriptType:"protein_coding",
+    blockCount:EX.length,chromStarts:EX.map(e=>e[0]-1000).join(",")+",",
+    blockSizes:EX.map(e=>e[1]-e[0]).join(",")+",",tag:"MANE_Select"};
+}
+
+/* My own splice and my own CDS, from the exon table. */
+function spliceMine(minus){
+  const order=EX.map((_,i)=>i).sort((a,b)=>minus?EX[b][0]-EX[a][0]:EX[a][0]-EX[b][0]);
+  let mrna="",acc=0; const junc=[];
+  order.forEach((k,i)=>{
+    let seg=CHR.slice(EX[k][0],EX[k][1]);
+    if(minus) seg=RC(seg);
+    acc+=seg.length; mrna+=seg;
+    if(i<order.length-1){
+      const nx=order[i+1];
+      junc.push({at:acc, intron: minus?(EX[k][0]-EX[nx][1]):(EX[nx][0]-EX[k][1])});
+    }
+  });
+  return {mrna,junc};
+}
+function cdsMine(minus){
+  const g=[];
+  for(const [a,b] of EX){ const x=Math.max(a,CDS_START), y=Math.min(b,CDS_END);
+    for(let i=x;i<y;i++) g.push(i); }
+  g.sort((a,b)=>a-b); if(minus) g.reverse();
+  return g;                                           // g[cdsIndex] = genomic coord
+}
+const GEN={TAA:1,TAG:1,TGA:1};
+
+const browser=await pw[ENGINE].launch();
+const pg=await browser.newPage();
+const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
+
+async function boot(minus){
+  await pg.addInitScript(({CHR,T})=>{
+    window.fetch=async(url)=>{
+      const u=new URL(String(url)), q=u.searchParams, body={};
+      if(u.pathname==="/search") body.positionMatches=[{matches:[{posName:q.get("search"),position:"chr1:1001-4400"}]}];
+      else if(u.pathname==="/getData/track") body[q.get("track")]= q.get("track")==="knownGene"?[T]:[];
+      else if(u.pathname==="/getData/sequence") body.dna=CHR.slice(+q.get("start"),+q.get("end"));
+      return {ok:true,status:200,json:async()=>body};
+    };
+  },{CHR,T:tx(minus)});
+  await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
+}
+
+/* ---------------- RT-qPCR ---------------- */
+async function qpcrCase(minus){
+  const who=minus?"minus gene":"plus gene";
+  await boot(minus);
+  /* The sgRNA has to cut in the transcript's FIRST exon, or there is no mRNA
+     downstream of the cut for the primers to sit on. For a minus-strand gene
+     that is the genomically LAST exon - reusing the plus-gene choice here is
+     what made this case look like a tool failure on the first run. */
+  const first = minus ? EX[EX.length-1] : EX[0];
+  const site=scanPAM(CHR,0,first[0]+20,first[1]-20,"wt")[0];
+  const Q=await pg.evaluate(async({sp})=>{
+    document.querySelector('[data-tab="qpcr"]').click();
+    document.getElementById("qGene").value="SYNTH";
+    document.getElementById("qSeq").value=sp;
+    document.getElementById("goQpcr").click();
+    for(let i=0;i<500&&document.getElementById("goQpcr").disabled;i++)
+      await new Promise(r=>setTimeout(r,20));
+    await new Promise(r=>setTimeout(r,60));
+    const S=window.__crisprDesign.S.qpcr;
+    if(!S) return {msg:(document.getElementById("qOut").textContent||"").slice(0,140)};
+    return {cutM:S.cutM,mlen:S.mlen,
+      picked:S.picked.map(x=>({F:x.F.seq,R:x.R.seq,amp:x.amp,fs:x.fs,re:x.re,
+        gSize:x.gSize,spanning:x.spanning,dCut:x.dCut,
+        tmF:x.F.tm,tmR:x.R.tm,intron:x.J&&x.J.intron,jat:x.J&&x.J.at}))};
+  },{sp:site.spacer});
+  if(!Q.picked){ add(`${who}, RT-qPCR: produced pairs`,false,Q.msg); return; }
+  add(`${who}, RT-qPCR: produced pairs`,Q.picked.length>0,Q.picked.length);
+
+  const {mrna,junc}=spliceMine(minus);
+  add(`${who}, RT-qPCR: the tool spliced the same transcript length as the exon table gives`,
+      Q.mlen===mrna.length,{tool:Q.mlen,mine:mrna.length});
+  const bad=[];
+  for(const x of Q.picked){
+    if(mrna.slice(x.fs,x.fs+x.F.length)!==x.F) bad.push(`forward primer is not at mRNA ${x.fs}`);
+    if(mrna.slice(x.re-x.R.length+1,x.re+1)!==RC(x.R)) bad.push(`reverse primer is not at mRNA ${x.re}`);
+    if(x.amp!==x.re-x.fs+1) bad.push(`amplicon ${x.amp} but the primers span ${x.re-x.fs+1}`);
+    if(x.amp<70||x.amp>200) bad.push(`amplicon ${x.amp} outside the 70-200 bp qPCR range`);
+    if(Math.abs(x.tmF-x.tmR)>1.5) bad.push(`dTm ${(x.tmF-x.tmR).toFixed(2)}`);
+    // The point of the design: a junction the amplicon actually crosses.
+    const J=junc.find(j=>j.at>x.fs&&j.at<=x.re);
+    if(!J){ bad.push(`no exon-exon junction between mRNA ${x.fs} and ${x.re}`); continue; }
+    // ...and genomic DNA would give a product larger by that whole intron.
+    if(x.gSize!==x.amp+J.intron) bad.push(`genomic product ${x.gSize}, expected ${x.amp+J.intron}`);
+    if(x.gSize<=x.amp) bad.push("genomic product is not larger than the cDNA product");
+    // Downstream of the cut, which is what makes it a knockout assay.
+    if(x.fs<Q.cutM) bad.push(`forward primer at ${x.fs} is upstream of the cut at ${Q.cutM}`);
+    if(bad.length>4) break;
+  }
+  add(`${who}, RT-qPCR: every pair sits on the spliced mRNA, crosses a junction and clears the cut`,
+      bad.length===0,bad.slice(0,4));
+}
+
+/* ---------------- base editing (iSTOP) ---------------- */
+async function baseCase(minus){
+  const who=minus?"minus gene":"plus gene";
+  await boot(minus);
+  const B=await pg.evaluate(async()=>{
+    document.querySelector('[data-tab="base"]').click();
+    document.getElementById("bGene").value="SYNTH";
+    document.getElementById("bStrat").value="istop";
+    document.getElementById("bEditor").value="cbe";
+    document.getElementById("bDeliv").value="rnp";
+    document.getElementById("bPam").value="NRN";
+    document.getElementById("goBase").click();
+    for(let i=0;i<500&&document.getElementById("goBase").disabled;i++)
+      await new Promise(r=>setTimeout(r,20));
+    await new Promise(r=>setTimeout(r,60));
+    const S=window.__crisprDesign.S.base;
+    if(!S) return {msg:(document.getElementById("bOut").textContent||"").slice(0,140)};
+    return {window:S.window,hits:S.hits.map(h=>({spacer:h.spacer,pam:h.pam,strand:h.strand,
+      pos:h.pos,g:h.g,aa:h.aa,bystanders:h.bystanders,label:h.label}))};
+  });
+  if(!B.hits){ add(`${who}, base editing: produced targets`,false,B.msg); return; }
+  add(`${who}, base editing: produced targets`,B.hits.length>0,B.hits.length);
+
+  const cds=cdsMine(minus);
+  /* The window is pinned here, NOT read from the tool. Taking it from the
+     state made the position check circular: widening the window widened the
+     oracle with it, and a CBE window of 3-10 passed. 4-8 is Richter 2020 for
+     BE4max and ABE8e, which is the pair this tab names. */
+  const [w1,w2]=[4,8];
+  add(`${who}, base editing: the tool is using the published 4-8 window`,
+      B.window&&B.window[0]===4&&B.window[1]===8,B.window);
+  const bad=[];
+  for(const h of B.hits){
+    // 1. The spacer is really in the genome on the stated strand, at the stated base.
+    const X = h.strand==="+" ? CHR : RC(CHR);
+    const idx = h.strand==="+" ? CHR.indexOf(h.spacer) : (CHR.length-1)-(CHR.indexOf(RC(h.spacer))+19);
+    if(idx<0||X.slice(idx,idx+20)!==h.spacer){ bad.push(`spacer ${h.spacer} not found on strand ${h.strand}`); continue; }
+    // 2. The target base sits at the position claimed, is a C, and is in the window.
+    if(h.spacer[h.pos-1]!=="C") bad.push(`position ${h.pos} of the spacer is ${h.spacer[h.pos-1]}, not C`);
+    if(h.pos<w1||h.pos>w2) bad.push(`position ${h.pos} outside the ${w1}-${w2} window`);
+    // 3. The bystanders are exactly the other C's in the window — no more, no fewer.
+    const mine=[]; for(let q=w1;q<=w2;q++) if(h.spacer[q-1]==="C"&&q!==h.pos) mine.push(q);
+    if(mine.join(",")!==h.bystanders.join(",")) bad.push(`bystanders ${h.bystanders} but the window holds ${mine}`);
+    // 4. Converting that C really makes the named codon a stop.
+    const edited=CHR.split("");
+    edited[h.g] = h.strand==="+" ? "T" : "A";          // C->T read on h.strand
+    const seq=cds.map(i=>minus?COMP[edited[i]]:edited[i]).join("");
+    const cod=seq.slice((h.aa-1)*3,(h.aa-1)*3+3);
+    if(!GEN[cod]) bad.push(`codon ${h.aa} becomes ${cod}, which is not a stop (label: ${h.label})`);
+    if(bad.length>4) break;
+  }
+  add(`${who}, base editing: every target is a real C in the window whose conversion makes a stop codon`,
+      bad.length===0,bad.slice(0,4));
+}
+
+for(const minus of [false,true]){ await qpcrCase(minus); await baseCase(minus); }
+add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
+await browser.close(); srv.close();
+console.log(`\n[${ENGINE}] ${p}/${n} passed`);
+process.exit(p===n?0:1);
