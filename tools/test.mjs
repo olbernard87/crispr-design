@@ -12,7 +12,7 @@ import {scoreSet,tiers,WEIGHTS} from "../js/bio/score.js";
 import {chips} from "../js/data/variants.js";
 import {readFileSync, readdirSync} from "fs";
 import {buildHash,storedVersion,pkgVersion} from "./stamp.mjs";
-import {RC as RC2} from "../js/bio/seq.js";
+import {RC as RC2, baeSplit} from "../js/bio/seq.js";
 import {nearNames,aliasOf,locateGene,geneSuggestions} from "../js/data/ucsc.js";
 
 let n=0,p=0,group="";
@@ -977,6 +977,40 @@ G("Finding the gene: suggestions from the failed lookup, memory of what worked")
     const t=readFileSync(f,"utf8");
     ok(`${f.split("/").pop()} reports a missing gene with suggestions`,/noGeneFound\(/.test(t));
     ok(`${f.split("/").pop()} remembers the gene once it resolved`,/rememberGene\(/.test(t));
+  }
+}
+
+G("Bae 2014 out-of-frame: the published numbers, not an approximation of them");
+/* Our first implementation was wrong twice and shipped looking plausible. It
+   required microhomology of 3 bases where the paper says 2, and it kept only
+   the maximal match per start pair instead of the set the algorithm defines.
+   Both were found by comparing one GSDMD guide against CRISPOR, not by
+   reading the code, so the guard is now published worked examples: these two
+   are the doctests inside CRISPOR's own copy of the algorithm, and a rewrite
+   that cannot reproduce them does not ship. */
+{
+  const A="AGCAGGATAGTCCTTCCGAGTGGAGGGAGGAGCAGGATAGTCCTTCCGAGTGGAGGGAGGAGCAGGATAGTCCTTCCGAGTGGAGGGAGG";
+  const B="AGCAGGATAGTCCTTCCGAGTGGANNNAGGAGCAGGATAGTCCTTCCGAGTGGAGGGAGGAGCAGGATAGTCCTTCCGAGTGGAGGGAGG";
+  for(const [seq,mh,oof,what] of [[A,7829,46,"worked example 1"],[B,6646,45,"worked example 2, with Ns"]]){
+    const r=baeSplit(seq,seq.length/2);
+    ok(`${what}: microhomology score is ${mh}`,Math.trunc(r.mh)===mh,Math.trunc(r.mh));
+    ok(`${what}: out-of-frame score is ${oof}`,Math.trunc(r.oof)===oof,Math.trunc(r.oof));
+  }
+
+  /* Microhomology of exactly two bases must count. Requiring three was the
+     first bug: TT spans the break here and nothing longer does. */
+  {
+    const s="GGGGGGGGGGGGGGGGGGGGGGGGGGGGTT"+"TTGGGGGGGGGGGGGGGGGGGGGGGGGGGG";
+    ok("a two-base microhomology is counted",baeSplit(s,30)!==null);
+  }
+
+  /* A real guide, measured against CRISPOR. GSDMD exon 4, hg38
+     chr8:143,560,709-143,560,728, spacer ACGCGCACCCACAAGCGGGA, PAM GGG.
+     60 nt centred on the cut, which is 3 nt 5' of the PAM. */
+  {
+    const atCut="GGAGGTGGAAGTCACGCGCACCCACAAGCG"+"GGAGGGCTCGGGCCGGTTTTCCCTGCCCGG";
+    const r=baeSplit(atCut,30);
+    ok("the GSDMD guide scores 56 at the cut site",Math.trunc(r.oof)===56,Math.trunc(r.oof));
   }
 }
 

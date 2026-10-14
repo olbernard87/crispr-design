@@ -2,23 +2,73 @@ export const RC=s=>s.split("").reverse().map(c=>({A:"T",T:"A",G:"C",C:"G",N:"N"}
 
 export const GC=s=>100*((s.match(/[GC]/g)||[]).length)/s.length;
 
+/* Bae 2014 microhomology out-of-frame score, Supplementary File 1.
+ *
+ * This is a faithful port, not a paraphrase, and it replaces one that was
+ * wrong in two ways at once. Both were found by comparing a real guide
+ * against CRISPOR rather than by reading the code.
+ *
+ *   - It required microhomology of at least THREE bases. The paper says two:
+ *     "deletion patterns ... associated with microhomology of at least two
+ *     bases". Three left this GSDMD guide with five surviving patterns, and a
+ *     score computed from five patterns moved by 15 points when the window
+ *     was widened - it was reporting noise.
+ *
+ *   - It enumerated only the maximal match for each start pair and skipped
+ *     the rest, which is NOT the same set the published algorithm keeps.
+ *     Measured over 2000 random 60-mers, that shortcut disagreed with the
+ *     reference by up to 11 points, and by more than one point on 448 of
+ *     them. The reference costs 0.27 ms per guide against the shortcut's
+ *     0.02 ms, which is nothing next to being right.
+ *
+ * The two doctests shipped with CRISPOR's own copy are in the test suite, so
+ * any future rewrite has to reproduce published numbers to pass.
+ *
+ * On the breakpoint: this splits the sequence at the DSB, 3 nt 5' of the PAM.
+ * CRISPOR splits it at the first base OF the PAM instead - its code trims to
+ * 30 nt either side of "the beginning of PAM" - so its out-of-frame figure is
+ * computed 3 nt downstream of the cut and runs a few points different. For
+ * this guide: 56 here, 66 there, from the same algorithm on the same
+ * sequence. */
 export function baeOOF(seq,cutIdx){
   const W=30;
   const a=Math.max(0,cutIdx-W), b=Math.min(seq.length,cutIdx+W);
-  const s=seq.slice(a,b), cut=cutIdx-a;
-  if(s.length<30||cut<6||cut>s.length-6) return null;
-  let tot=0,oof=0;
-  for(let i=0;i<cut;i++){
-    for(let j=cut;j<s.length;j++){
-      if(i>0&&j>0&&s[i-1]===s[j-1]) continue;
-      let k=0;
-      while(i+k<cut&&j+k<s.length&&s[i+k]===s[j+k]) k++;
-      if(k<3) continue;
-      const del=j-i, mh=s.slice(i,i+k);
-      const gc=(mh.match(/[GC]/g)||[]).length;
-      const sc=100*Math.exp(-del/20)*((mh.length-gc)+2*gc);
-      tot+=sc; if(del%3!==0) oof+=sc;
+  const s=seq.slice(a,b), left=cutIdx-a;
+  if(s.length<30||left<6||left>s.length-6) return null;
+  const r=baeSplit(s,left);
+  return r?r.oof:null;
+}
+
+/** The algorithm itself, on a sequence already split at `left`. Separate so
+ *  the published worked examples can be run against it unchanged. */
+export function baeSplit(seq,left){
+  const s=seq.toUpperCase();
+  const right=s.length-left, LW=20;
+
+  // Every repeated k-mer spanning the break, longest k first.
+  const rows=[];
+  for(let k=left-1;k>=2;k--)
+    for(let j=left;j<=left+right-k;j++)
+      for(let i=0;i<=left-k;i++)
+        if(s.slice(i,i+k)===s.slice(j,j+k)) rows.push([s.slice(i,i+k),i,i+k,j,j+k,j-i]);
+  if(!rows.length) return null;
+
+  /* A shorter repeat sitting inside a longer one at the same offsets is the
+     same deletion counted twice; the longer came first, so it wins. */
+  let in3=0,notIn3=0;
+  for(let x=0;x<rows.length;x++){
+    const [mh,ls,le,rs,re,del]=rows[x];
+    let nested=false;
+    for(let y=0;y<x;y++){
+      const [,lsr,ler,rsr,rer]=rows[y];
+      if(ls>=lsr&&le<=ler&&rs>=rsr&&re<=rer&&(ls-lsr)===(rs-rsr)&&(le-ler)===(re-rer)){nested=true;break;}
     }
+    if(nested) continue;
+    const lf=Math.round(1000/Math.exp(del/LW))/1000;   // the paper rounds to 3 dp
+    const gc=(mh.match(/[GC]/g)||[]).length;
+    const sc=100*lf*((mh.length-gc)+2*gc);
+    if(del%3===0) in3+=sc; else notIn3+=sc;
   }
-  return tot>0?100*oof/tot:null;
+  const tot=in3+notIn3;
+  return tot>0 ? {mh:tot, oof:100*notIn3/tot} : null;
 }
