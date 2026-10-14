@@ -95,7 +95,7 @@ const pg=await browser.newPage();
 const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
 
 /* ---------------- run one case ---------------- */
-async function runCase({label,minus,kind,cdsIdx,altCds,insCds,delN}){
+async function runCase({label,minus,kind,cdsIdx,altCds,insCds,delN,pam:pamKind='NGG'}){
   const map=cdsMap(minus);
   const gPos=map[cdsIdx];                       // genomic coord of the edited base
   const refCds = minus ? COMP[CHR[gPos]] : CHR[gPos];
@@ -131,12 +131,12 @@ async function runCase({label,minus,kind,cdsIdx,altCds,insCds,delN}){
   },{CHR,T:tx(minus),minus});
 
   await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
-  const got=await pg.evaluate(async({edit})=>{
+  const got=await pg.evaluate(async({edit,pamKind})=>{
     document.querySelector('[data-tab="prime"]').click();
     document.getElementById("xGene").value="SYNTH";
     document.getElementById("xEdit").value=edit;
     document.getElementById("xSys").value="pe2";
-    document.getElementById("xPam").value="NGG";
+    document.getElementById("xPam").value=pamKind;
     document.getElementById("goPrime").click();
     for(let i=0;i<300&&document.getElementById("goPrime").disabled;i++)
       await new Promise(r=>setTimeout(r,20));
@@ -145,7 +145,7 @@ async function runCase({label,minus,kind,cdsIdx,altCds,insCds,delN}){
     if(!P) return {msg:(document.getElementById("xOut").textContent||"").slice(0,140)};
     return {picked:P.picked.map(x=>({strand:x.strand,spacer:x.spacer,pam:x.pam,nickPlus:x.nickPlus,
       matrix:x.matrix.map(m=>({pbsL:m.pbsL,PBS:m.PBS,rttLen:m.rttLen,RTT:m.RTT,homo:m.homo,ext:m.ext}))}))};
-  },{edit});
+  },{edit,pamKind});
 
   if(!got.picked){ add(`${label}: produced a design`,false,got.msg); return; }
   add(`${label}: produced a design`,got.picked.length>0,got.picked.length);
@@ -164,6 +164,12 @@ async function runCase({label,minus,kind,cdsIdx,altCds,insCds,delN}){
     const nk = plus ? ps.nickPlus : (CHR.length-1-ps.nickPlus);
     if(X.slice(nk-16,nk+4)!==ps.spacer){ bad.push(`${ps.strand}: spacer not at the stated nick`); continue; }
     if(X.slice(nk+4,nk+7)!==ps.pam){ bad.push(`${ps.strand}: PAM not 3 nt 3' of the nick`); continue; }
+    /* The PAM must belong to the class that was asked for. Prime editing with
+       SpG or SpRY needs a different editor protein, so emitting an NGG-only
+       design under NRN - or an NRN site under NGG - would send the user to the
+       wrong plasmid. */
+    const PAMRX={NGG:/^.GG$/,NG:/^.G./,NRN:/^.[AG]./};
+    if(!PAMRX[pamKind].test(ps.pam)) bad.push(`${ps.strand}: PAM ${ps.pam} is not ${pamKind}`);
     for(const m of ps.matrix){
       rows++;
       const pbsWant=X.slice(nk-m.pbsL+1,nk+1);
@@ -266,6 +272,11 @@ const CASES=[
   {label:"minus gene, 3 nt insertion",   minus:true, kind:"ins",cdsIdx:200,insCds:"ATG"},
   {label:"plus gene, 6 nt deletion",     minus:false,kind:"del",cdsIdx:200,delN:6},
   {label:"minus gene, 6 nt deletion",    minus:true, kind:"del",cdsIdx:200,delN:6},
+  /* SpG and SpRY are the reason the relaxed PAMs exist in prime editing: when
+     no NGG sits close enough, these do. The geometry must survive the change
+     of PAM class, and the emitted PAM must match the class selected. */
+  {label:"plus gene, substitution, SpG NG",   minus:false,kind:"sub",cdsIdx:260,pam:"NG"},
+  {label:"minus gene, substitution, SpRY NRN",minus:true, kind:"sub",cdsIdx:260,pam:"NRN"},
 ];
 for(const c of CASES){
   if(c.kind==="sub"){
@@ -274,6 +285,121 @@ for(const c of CASES){
     c.altCds={A:"G",G:"A",C:"T",T:"C"}[ref];          // transition, always a real change
   }
   await runCase(c);
+}
+
+/* ---------------- splice-junction refusal ----------------
+ * A single pegRNA writes one contiguous stretch of genomic DNA, so an edit
+ * whose bases are not genomically adjacent cannot be written at all. The tool
+ * refuses those. That refusal fails SAFE, which is exactly why it needs a
+ * test: if it stopped working, nothing would look wrong - the tool would
+ * quietly emit a flap built from two exons spliced together, which is a
+ * sequence that exists nowhere in the genome.
+ *
+ * The junction is placed mid-codon by starting the CDS at 1051, so exon 1
+ * carries 149 coding bases and codon 50 (CDS indices 147-149) straddles it.
+ */
+async function spliceCase({label,minus,edit,expectRefusal,cdsStart,cdsEnd}){
+  const T={chrom:"chr1",chromStart:1000,chromEnd:3700,thickStart:cdsStart,thickEnd:cdsEnd,
+    strand:minus?"-":"+",name:"synth.1",geneName:"SYNTH",transcriptType:"protein_coding",
+    blockCount:EX.length,chromStarts:EX.map(e=>e[0]-1000).join(",")+",",
+    blockSizes:EX.map(e=>e[1]-e[0]).join(",")+",",tag:"MANE_Select"};
+  await pg.addInitScript(({CHR,T})=>{
+    window.fetch=async(url)=>{
+      const u=new URL(String(url)), q=u.searchParams, body={};
+      if(u.pathname==="/search") body.positionMatches=[{matches:[{posName:q.get("search"),position:"chr1:1001-3700"}]}];
+      else if(u.pathname==="/getData/track") body[q.get("track")]= q.get("track")==="knownGene"?[T]:[];
+      else if(u.pathname==="/getData/sequence") body.dna=CHR.slice(+q.get("start"),+q.get("end"));
+      return {ok:true,status:200,json:async()=>body};
+    };
+  },{CHR,T});
+  await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
+  const r=await pg.evaluate(async({edit})=>{
+    document.querySelector('[data-tab="prime"]').click();
+    document.getElementById("xGene").value="SYNTH";
+    document.getElementById("xEdit").value=edit;
+    document.getElementById("xSys").value="pe2";
+    document.getElementById("xPam").value="NRN";
+    window.__crisprDesign.S.prime=null;
+    document.getElementById("goPrime").click();
+    for(let i=0;i<300&&document.getElementById("goPrime").disabled;i++)
+      await new Promise(r=>setTimeout(r,20));
+    await new Promise(r=>setTimeout(r,60));
+    return {designed:!!window.__crisprDesign.S.prime,
+            text:(document.getElementById("xOut").textContent||"").replace(/\s+/g," ").trim()};
+  },{edit});
+  if(expectRefusal){
+    add(`${label}: refused`, !r.designed, r.text.slice(0,110));
+    add(`${label}: ...and says why, naming the junction`,
+        /jonction exon-exon|exon-exon junction/.test(r.text), r.text.slice(0,110));
+  }else{
+    add(`${label}: accepted`, r.designed, r.text.slice(0,110));
+  }
+}
+
+/* Put the junction at the SAME CDS index in both orientations. The
+   transcript's first exon is the genomically-first one for a plus gene and
+   the genomically-last one for a minus gene, so trimming the CDS at opposite
+   ends is what makes the two comparable: either way the first exon carries
+   149 coding bases, the junction falls between CDS indices 148 and 149, and
+   codon 50 (indices 147-149) straddles it.
+
+   Getting this wrong is what my first version of this test did: it reused the
+   plus-gene edit on the minus gene, where the same c. position sits safely
+   inside one exon, and read the resulting acceptance as a missing refusal. */
+const GEN={TTT:"F",TTC:"F",TTA:"L",TTG:"L",CTT:"L",CTC:"L",CTA:"L",CTG:"L",ATT:"I",ATC:"I",ATA:"I",ATG:"M",
+ GTT:"V",GTC:"V",GTA:"V",GTG:"V",TCT:"S",TCC:"S",TCA:"S",TCG:"S",CCT:"P",CCC:"P",CCA:"P",CCG:"P",
+ ACT:"T",ACC:"T",ACA:"T",ACG:"T",GCT:"A",GCC:"A",GCA:"A",GCG:"A",TAT:"Y",TAC:"Y",TAA:"*",TAG:"*",
+ CAT:"H",CAC:"H",CAA:"Q",CAG:"Q",AAT:"N",AAC:"N",AAA:"K",AAG:"K",GAT:"D",GAC:"D",GAA:"E",GAG:"E",
+ TGT:"C",TGC:"C",TGA:"*",TGG:"W",CGT:"R",CGC:"R",CGA:"R",CGG:"R",AGT:"S",AGC:"S",AGA:"R",AGG:"R",
+ GGT:"G",GGC:"G",GGA:"G",GGG:"G"};
+
+function cdsOf(minus,cdsStart,cdsEnd){
+  const g=[];
+  for(const [a,b] of EX){ const x=Math.max(a,cdsStart), y=Math.min(b,cdsEnd);
+    for(let i=x;i<y;i++) g.push(i); }
+  g.sort((x,y)=>x-y);
+  if(minus) g.reverse();
+  const seq=g.map(i=>minus?COMP[CHR[i]]:CHR[i]).join("");
+  return {g,seq};
+}
+
+for(const minus of [false,true]){
+  const who=minus?"minus gene":"plus gene";
+  // Trim at whichever end carries the transcript's FIRST exon.
+  const cdsStart=minus?1050:1051, cdsEnd=minus?3649:CDS_END;
+  const {g,seq}=cdsOf(minus,cdsStart,cdsEnd);
+  const jIdx=148;                                  // last coding base of exon 1
+  // Sanity: the fixture only tests what it claims if the junction really is here.
+  add(`${who}: fixture — CDS index ${jIdx} and ${jIdx+1} are in different exons`,
+      Math.abs(g[jIdx+1]-g[jIdx])!==1, {a:g[jIdx],b:g[jIdx+1]});
+
+  const cod=seq.slice(147,150), aa=GEN[cod];
+  /* The target residue has to be one that CANNOT be reached in a single
+     substitution. A one-base swap is parsed as kind "sub" at one position,
+     which here lies wholly inside exon 1 and is rightly accepted - so picking
+     the target carelessly tests the opposite of what the label claims. With a
+     minimum Hamming distance of 2 the edit is a three-base codon rewrite,
+     which is what has to straddle the junction. */
+  const ham=(x,y)=>[0,1,2].filter(k=>x[k]!==y[k]).length;
+  const minD={};
+  for(const [c,r] of Object.entries(GEN)){
+    if(r==="*") continue;
+    minD[r]=Math.min(minD[r]===undefined?9:minD[r],ham(c,cod));
+  }
+  const to=Object.keys(minD).find(r=>r!==aa&&minD[r]>=2);
+  add(`${who}: a residue needing 2+ substitutions exists for codon ${cod}`,!!to,{cod,aa,minD});
+  if(aa&&aa!=="*"&&to){
+    await spliceCase({label:`${who}, codon 50 straddles the junction (p.${aa}50${to})`,minus,
+      edit:`p.${aa}50${to}`,expectRefusal:true,cdsStart,cdsEnd});
+  }else{
+    add(`${who}: codon 50 is usable for the codon test`,false,{cod,aa,to});
+  }
+  await spliceCase({label:`${who}, deletion across the junction`,minus,
+    edit:`c.${jIdx}_${jIdx+3}del`,expectRefusal:true,cdsStart,cdsEnd});
+  await spliceCase({label:`${who}, insertion at the junction`,minus,
+    edit:`c.${jIdx+1}_${jIdx+2}insATG`,expectRefusal:true,cdsStart,cdsEnd});
+  await spliceCase({label:`${who}, deletion wholly inside the middle exon`,minus,
+    edit:"c.200_205del",expectRefusal:false,cdsStart,cdsEnd});
 }
 
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
