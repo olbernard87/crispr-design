@@ -1,0 +1,160 @@
+/* Does the excision design actually delete the exon, and does the screening
+ * PCR really give the two bands it promises?
+ *
+ * The oracle reconstructs the deleted allele from the two cut coordinates and
+ * measures the amplicon in it, instead of trusting the tool's own
+ * subtraction. The claim being checked is the one the user reads off a gel:
+ * "WT 900 bp / deleted 507 bp". If that is wrong, the experiment looks like it
+ * failed when it worked, or worse, like it worked when it did not.
+ *
+ * Run:  node tools/e2e-excision.mjs        (ENGINE=chromium|firefox|webkit)
+ */
+import http from "http"; import fs from "fs"; import path from "path";
+import {RC} from "../js/bio/seq.js";
+import {NUCLEASES} from "../js/bio/nucleases.js";
+
+async function loadPlaywright(){
+  for(const spec of ["playwright","/opt/npm-tools/node_modules/playwright/index.js"]){
+    try{ const m=await import(spec); return m.default||m; }catch(e){}
+  }
+  throw new Error("playwright not found");
+}
+const pw=await loadPlaywright();
+const ENGINE=(process.env.ENGINE||"chromium").toLowerCase();
+const ROOT=process.cwd();
+const MIME={".html":"text/html",".js":"text/javascript",".css":"text/css"};
+const srv=http.createServer((req,res)=>{
+  let f=decodeURIComponent(req.url.split("?")[0]); if(f==="/")f="/index.html";
+  const p=path.join(ROOT,f);
+  if(!p.startsWith(ROOT)||!fs.existsSync(p)){ res.writeHead(404); return res.end(); }
+  res.writeHead(200,{"content-type":MIME[path.extname(p)]||"application/octet-stream"});
+  res.end(fs.readFileSync(p));
+});
+await new Promise(r=>srv.listen(0,r));
+const PORT=srv.address().port;
+
+let n=0,p=0;
+const add=(name,c,extra="")=>{n++;console.log(`${c?"PASS":"FAIL"} [${ENGINE}] ${name}`+(c?"":"  "+JSON.stringify(extra)));if(c)p++;};
+
+let rng=773311;
+const rnd=()=>((rng=(rng*1103515245+12345)&0x7fffffff)/0x7fffffff);
+const CHR=Array.from({length:6000},()=>"ACGT"[Math.floor(rnd()*4)]).join("");
+const EX=[[1000,1200],[2000,2300],[3500,3700]];     // 0-based half-open
+const [PREV,TARGET,NEXT]=EX;
+
+function tx(minus){
+  return {chrom:"chr1",chromStart:1000,chromEnd:3700,thickStart:1050,thickEnd:3650,
+    strand:minus?"-":"+",name:"synth.1",geneName:"SYNTH",transcriptType:"protein_coding",
+    blockCount:EX.length,chromStarts:EX.map(e=>e[0]-1000).join(",")+",",
+    blockSizes:EX.map(e=>e[1]-e[0]).join(",")+",",tag:"MANE_Select"};
+}
+
+/* Where a guide sits, derived from its own sequence and PAM rather than from
+   the coordinate the tool reported. `cut` is the first base 3' of the blunt
+   break, i.e. protospacer position 18 for a 20 nt SpCas9 spacer. */
+function locatePlus(sp,pm,nucKey){
+  const nz=NUCLEASES[nucKey], L=nz.spacer, PL=nz.pam.length;
+  for(let i=CHR.indexOf(sp);i>=0;i=CHR.indexOf(sp,i+1))
+    if(CHR.slice(i+L,i+L+PL)===pm) return i+nz.cut;
+  return null;
+}
+/* Minus strand, written out rather than squeezed into the line above: the
+   protospacer occupies [i, i+L-1] on the plus strand read in reverse, so
+   position 18 from its own 5' end is at plus coordinate i+L-1-nz.cut. */
+function locateMinus(sp,pm,nucKey){
+  const nz=NUCLEASES[nucKey], L=nz.spacer, PL=nz.pam.length, r=RC(sp);
+  for(let i=CHR.indexOf(r);i>=0;i=CHR.indexOf(r,i+1))
+    if(i>=PL&&RC(CHR.slice(i-PL,i))===pm) return i+L-1-nz.cut;
+  return null;
+}
+const cutOf=(g,nucKey)=> g.strand==="+" ? locatePlus(g.spacer,g.pam,nucKey)
+                                        : locateMinus(g.spacer,g.pam,nucKey);
+
+const browser=await pw[ENGINE].launch();
+const pg=await browser.newPage();
+const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
+
+async function runCase({label,minus,nuc}){
+  await pg.addInitScript(({CHR,T})=>{
+    window.fetch=async(url)=>{
+      const u=new URL(String(url)), q=u.searchParams, body={};
+      if(u.pathname==="/search") body.positionMatches=[{matches:[{posName:q.get("search"),position:"chr1:1001-3700"}]}];
+      else if(u.pathname==="/getData/track") body[q.get("track")]= q.get("track")==="knownGene"?[T]:[];
+      else if(u.pathname==="/getData/sequence") body.dna=CHR.slice(+q.get("start"),+q.get("end"));
+      return {ok:true,status:200,json:async()=>body};
+    };
+  },{CHR,T:tx(minus)});
+  await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
+  const E=await pg.evaluate(async({nuc})=>{
+    document.querySelector('[data-tab="excision"]').click();
+    document.getElementById("eGene").value="SYNTH";
+    document.getElementById("eExon").value="2";
+    document.getElementById("eNuc").value=nuc;
+    document.getElementById("eDeliv").value="rnp";
+    document.getElementById("goExc").click();
+    for(let i=0;i<400&&document.getElementById("goExc").disabled;i++)
+      await new Promise(r=>setTimeout(r,20));
+    await new Promise(r=>setTimeout(r,60));
+    const S=window.__crisprDesign.S.exc;
+    if(!S) return {msg:(document.getElementById("eOut").textContent||"").slice(0,140)};
+    return {nuc:S.nuc,target:{n:S.target.n,start:S.target.start,end:S.target.end},
+      prev:{end:S.prev.end}, next:{start:S.next.start},
+      picked:S.picked.map(x=>({del:x.del,hybrid:x.hybrid,
+        g1:{spacer:x.g1.spacer,pam:x.g1.pam,strand:x.g1.strand,cut:x.g1.cut},
+        g2:{spacer:x.g2.spacer,pam:x.g2.pam,strand:x.g2.strand,cut:x.g2.cut},
+        pcr:x.pcr&&{F:x.pcr.F.seq,R:x.pcr.R.seq,wt:x.pcr.wt,mut:x.pcr.mut}}))};
+  },{nuc});
+
+  if(!E.picked){ add(`${label}: produced pairs`,false,E.msg); return; }
+  add(`${label}: produced pairs`,E.picked.length>0,E.picked.length);
+  add(`${label}: targeted the middle exon with the right flanks`,
+      E.target.start===TARGET[0]&&E.target.end===TARGET[1]
+      &&E.prev.end===PREV[1]&&E.next.start===NEXT[0],
+      {target:E.target,prev:E.prev,next:E.next});
+
+  const bad=[];
+  for(const q of E.picked){
+    // 1. Both guides exist in the genome where they say they do.
+    const c1=cutOf(q.g1,E.nuc), c2=cutOf(q.g2,E.nuc);
+    if(c1===null||c2===null){ bad.push(`guide not found in the genome: ${c1===null?q.g1.spacer:q.g2.spacer}`); continue; }
+    if(c1!==q.g1.cut) bad.push(`upstream cut: reports ${q.g1.cut}, the guide sits at ${c1}`);
+    if(c2!==q.g2.cut) bad.push(`downstream cut: reports ${q.g2.cut}, the guide sits at ${c2}`);
+    // 2. Both cuts are intronic, 30 nt clear of the exon, 80 nt of intron left.
+    if(!(c1<=TARGET[0]-30)) bad.push(`upstream cut ${c1} is closer than 30 nt to the exon`);
+    if(!(c2>=TARGET[1]+30)) bad.push(`downstream cut ${c2} is closer than 30 nt to the exon`);
+    if(c1-PREV[1]<80) bad.push(`only ${c1-PREV[1]} nt of upstream intron left`);
+    if(NEXT[0]-c2<80) bad.push(`only ${NEXT[0]-c2} nt of downstream intron left`);
+    // 3. The reported deletion and residual intron are the real distances.
+    if(q.del!==c2-c1) bad.push(`deletion reported ${q.del}, cuts are ${c2-c1} apart`);
+    if(q.hybrid!==(c1-PREV[1])+(NEXT[0]-c2)) bad.push(`residual intron reported ${q.hybrid}`);
+    if(!q.pcr){ bad.push("no screening PCR"); continue; }
+    // 4. The screening PCR, measured on alleles built here.
+    const del=CHR.slice(0,c1)+CHR.slice(c2);          // the deleted allele
+    if(del.includes(CHR.slice(TARGET[0],TARGET[1]))) bad.push("the exon survives in the deleted allele");
+    for(const [allele,name,want] of [[CHR,"WT",q.pcr.wt],[del,"deleted",q.pcr.mut]]){
+      const fs=allele.indexOf(q.pcr.F), rs=allele.indexOf(RC(q.pcr.R));
+      if(fs<0||rs<0){ bad.push(`${name} allele: primer absent`); continue; }
+      if(allele.indexOf(q.pcr.F,fs+1)>=0||allele.indexOf(RC(q.pcr.R),rs+1)>=0)
+        bad.push(`${name} allele: a primer occurs more than once in the locus`);
+      const got=rs+q.pcr.R.length-fs;
+      if(got!==want) bad.push(`${name} band: tool says ${want} bp, the allele gives ${got} bp`);
+    }
+    // 5. Both primers must sit outside what is removed, or they amplify nothing.
+    const fs0=CHR.indexOf(q.pcr.F), rs0=CHR.indexOf(RC(q.pcr.R));
+    if(!(fs0+q.pcr.F.length<=c1)) bad.push("the forward primer overlaps the deleted segment");
+    if(!(rs0>=c2)) bad.push("the reverse primer overlaps the deleted segment");
+    if(bad.length>4) break;
+  }
+  add(`${label}: cuts, deletion size and both band sizes check out against the rebuilt alleles`,
+      bad.length===0,bad.slice(0,4));
+}
+
+for(const minus of [false,true]){
+  const who=minus?"minus gene":"plus gene";
+  await runCase({label:`${who}, SpCas9`,minus,nuc:"wt"});
+  await runCase({label:`${who}, SaCas9`,minus,nuc:"sa"});
+}
+add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
+await browser.close(); srv.close();
+console.log(`\n[${ENGINE}] ${p}/${n} passed`);
+process.exit(p===n?0:1);
