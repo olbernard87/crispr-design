@@ -218,8 +218,13 @@ export function renderPrimers(){
     <div class="note warn" style="margin-top:12px">${fr
       ?`<b>La spécificité de ces amorces n'est pas vérifiée.</b> Le site contrôle la géométrie et les Tm, pas le fait que la paire n'amplifie qu'un seul endroit du génome. Une paire parfaite sur tous les critères listés ici peut tomber dans une duplication segmentaire ou un paralogue et donner une trace mixte, qui se lit exactement comme un indel hétérozygote — c'est-à-dire comme le résultat que vous cherchez. Le contrôle ne peut pas être automatisé depuis le navigateur : BLAT et In-Silico PCR sont servis par un hôte UCSC qui n'autorise pas les requêtes inter-origines, contrairement à l'API utilisée pour les séquences. Passez la paire n° 1 par <a href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a> : une seule bande attendue.`
       :`<b>The specificity of these primers is not checked.</b> The site controls geometry and Tm, not whether the pair amplifies a single place in the genome. A pair that satisfies every criterion listed here can still sit in a segmental duplication or a paralogue and give a mixed trace, which reads exactly like a heterozygous indel — that is, like the result you are looking for. The check cannot be automated from the browser: BLAT and In-Silico PCR are served by a UCSC host that does not allow cross-origin requests, unlike the API used for sequences. Run pair 1 through <a href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a>: a single band is expected.`}</div>
+    <!-- This credited Breslauer 1986 with a Schildkraut salt correction long
+         after the file stopped using either: those are Primer3's tp=0 / sc=0
+         defaults, while the nearest-neighbour table in bio/primers.js is
+         SantaLucia 1998 with its own entropy salt term. A tool that states
+         which method produced a number must state the one it used. -->
     <div class="sorthint">${fr
-      ?"Tm calculée par la formule de Primer3 PRIMER_TM_FORMULA=0 (Breslauer 1986, correction saline de Schildkraut ; Rychlik, Spencer & Rhoads, NAR 1990), à 50 mM de sel et 50 nM d'oligo."
-      :"Tm computed with Primer3's PRIMER_TM_FORMULA=0 (Breslauer 1986, Schildkraut salt correction; Rychlik, Spencer & Rhoads, NAR 1990), at 50 mM salt and 50 nM oligo."}</div>
+      ?"Tm calculée avec les paramètres plus proches voisins de SantaLucia 1998 (équivalent de Primer3 PRIMER_TM_FORMULA=1 avec PRIMER_SALT_CORRECTIONS=1), à 50 mM de sel monovalent et 50 nM d'oligo."
+      :"Tm computed with the SantaLucia 1998 nearest-neighbour parameters (equivalent to Primer3's PRIMER_TM_FORMULA=1 with PRIMER_SALT_CORRECTIONS=1), at 50 mM monovalent salt and 50 nM oligo."}</div>
     ${xlRow("primers",fr)}`;
 }

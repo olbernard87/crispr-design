@@ -586,6 +586,33 @@ ok("the shipped table is SantaLucia 1998 Table 2, all ten dimers",wrong.length==
 ok("helix initiation is present for both end types (Breslauer had none)",
    /INIT_GC=\[0\.1,-2\.8\]/.test(primSrc)&&/INIT_AT=\[2\.3,4\.1\]/.test(primSrc));
 ok("the Breslauer values are gone",!/-9\.1,\s*-24\.0/.test(primSrc));
+/* The Sanger tab prints which method produced the Tm it shows. That footnote
+   kept citing Breslauer 1986 with a Schildkraut salt correction - Primer3's
+   tp=0 / sc=0 defaults - for every run after the table was replaced, so the
+   number on screen and the method named under it came from different papers.
+   Tied together here so they cannot drift again. */
+{
+  const tabSrc=readFileSync("js/tabs/primers.js","utf8");
+  /* Two sorthint blocks in this renderer: the cycling programme and the Tm
+     footnote. Taking the first matched the wrong one. */
+  const foot=(tabSrc.match(/class="sorthint">\$\{fr[\s\S]*?\}<\/div>/g)||[])
+              .find(b=>/Tm (calculée|computed)/.test(b))||"";
+  ok("the Sanger tab states a Tm method at all",/Tm (calculée|computed)/.test(foot));
+  ok("...and names the parameter set the code actually uses",
+     /SantaLucia 1998/.test(foot)&&/SantaLucia 1998/.test(primSrc));
+  ok("...in both languages",(foot.match(/SantaLucia 1998/g)||[]).length>=2);
+  ok("...and no longer credits the set that was removed",
+     !/Breslauer/.test(foot)&&!/Schildkraut/.test(foot));
+  /* Primer3 numbers the tables tp=0 Breslauer, tp=1 SantaLucia, and the salt
+     corrections sc=0 Schildkraut-Lifson, sc=1 SantaLucia (oligotm(1)). The
+     footnote claimed formula 0, which is the one it is not. */
+  ok("...and quotes the Primer3 equivalents that match SantaLucia, not Breslauer",
+     /PRIMER_TM_FORMULA=1/.test(foot)&&!/PRIMER_TM_FORMULA=0/.test(foot));
+  ok("the salt concentration quoted matches the constant in the code",
+     /50 mM/.test(foot)&&/NA_M\s*=\s*0\.05/.test(primSrc));
+  ok("the oligo concentration quoted matches the constant in the code",
+     /50 nM/.test(foot)&&/OLIGO_M\s*=\s*50e-9/.test(primSrc));
+}
 
 /* Values computed by an independent implementation of the same published
    parameters, to three significant figures. */
