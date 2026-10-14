@@ -1,4 +1,5 @@
 import {bestExon, buildExonModel} from "../bio/model.js";
+import {clearNear, noGeneFound, rememberGene} from "../ui/genes.js";
 import {NUC, gates, scanPAM} from "../bio/nucleases.js";
 import {dimer3, primerStats} from "../bio/primers.js";
 import {RC} from "../bio/seq.js";
@@ -69,13 +70,16 @@ export async function designExcision(){
   try{
     say("stE",fr?"Analyse des exons…":"Analysing exons…");
     const loc=await locateGene(gene,species);
-    if(!loc){ say("stE",F().noGene,true); return; }
+    if(!loc){ noGeneFound("stE","eGene"); return; }
     const a=Math.max(0,loc.start-8000), b=loc.end+8000;
     let tx=await gencodeTx(gene,species,loc.chrom,a,b);
     let src="GENCODE";
     if(!tx.length){ tx=await refseqTx(gene,species,loc.chrom,a,b); src="RefSeq Curated"; }
     if(!tx.length){ say("stE",F().noCoding,true); return; }
     gene=canonSymbol(tx,gene);
+    /* Remembered only once the annotation has confirmed it, in the spelling
+       the annotation uses - so the suggestion list never teaches a typo. */
+    rememberGene(gene,species); clearNear("eGene");
     const m=buildExonModel(tx);
     const want=parseInt($("eExon").value,10);
     const target=isFinite(want)?m.rows.find(e=>e.n===want):bestExon(m.rows);

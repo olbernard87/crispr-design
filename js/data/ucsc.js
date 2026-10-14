@@ -22,6 +22,99 @@ export function canonSymbol(txList,fallback){
   return fallback;
 }
 
+/* What the last failed lookup saw.
+ *
+ * "Gène introuvable. Vérifiez le symbole officiel." is a dead end: the user
+ * has nothing to check it against. The response that just failed usually
+ * contains the answer - a typo lands next to the gene, an old alias lands
+ * next to its current symbol - so the names are kept and offered instead of
+ * discarded. No extra request: UCSC's search takes about 3 s and this costs
+ * nothing on top of the call already made. */
+let LAST_NEAR=[];
+export function geneSuggestions(){ return LAST_NEAR.slice(); }
+
+/* Levenshtein distance. Symbols are a dozen characters at most, so the plain
+   two-row algorithm is far cheaper than the response that produced them. */
+function dist(a,b){
+  const n=b.length;
+  let prev=Array.from({length:n+1},(_,i)=>i), cur=new Array(n+1);
+  for(let i=1;i<=a.length;i++){
+    cur[0]=i;
+    for(let j=1;j<=n;j++)
+      cur[j]=Math.min(prev[j]+1, cur[j-1]+1, prev[j-1]+(a[i-1]===b[j-1]?0:1));
+    const t=prev; prev=cur; cur=t;
+  }
+  return prev[n];
+}
+
+/* Was the typed symbol an old name for this gene, or does the blurb merely
+ * mention it?
+ *
+ * knownGene's description is two things glued together: a blob of accessions
+ * and alternative symbols, then the RefSeq prose summary. Measured on hg38,
+ * "MLL" appears in both - in KMT2A's blob, "HRX HTRX KMT2A_HUMAN MLL MLL1
+ * Q03164", and in the prose of four genes it only interacts with: "fusion
+ * partner with the mixed-lineage leukemia MLL gene" (KNL1), "component of a
+ * MLL SET1 histone methyltransferase complex" (MEN1), and the same for ABI1
+ * and MAX. Matching the whole word promoted all four and pushed KMT2A, the
+ * one right answer, off an eight-name list.
+ *
+ * What separates them is the company the token keeps. In the blob its
+ * neighbours are symbols, with no lowercase letter in them; in prose at
+ * least one neighbour is an English word. */
+export function aliasOf(desc,up){
+  const tok=String(desc||"").trim().split(/\s+/);
+  const symbolish=t=>t===undefined||!/[a-z]/.test(t);
+  for(let i=0;i<tok.length;i++){
+    if(tok[i].replace(/[^A-Za-z0-9_]/g,"").toUpperCase()!==up) continue;
+    // A lone token says nothing either way; there is no company to judge.
+    if(tok.length<2) continue;
+    if(symbolish(tok[i-1])&&symbolish(tok[i+1])) return true;
+  }
+  return false;
+}
+
+/** Plausible gene symbols out of a /search response, best first.
+ *
+ * Two different failures are being answered, and they want opposite rankings.
+ *
+ * A typo lands NEAR the gene: "GSDMDD" wants GSDMD, which is one edit away.
+ * A retired alias lands nowhere near it: "MLL" wants KMT2A, five edits away,
+ * and no amount of string similarity will ever surface it. But UCSC says so
+ * outright - the knownGene match for KMT2A carries a description listing
+ * "HRX HTRX ... MLL MLL1 ...", so the alias hit is identifiable rather than
+ * guessable. It is the stronger signal of the two and goes first. */
+export function nearNames(pm,sym){
+  const up=sym.toUpperCase(), seen=new Map();
+  for(const grp of pm) for(const m of (grp.matches||[])){
+    // posName looks like "CFTR" or "CFTR (NM_000492.4 / ENST00000003084.11)".
+    const name=String(m.posName||"").split(/[\s(]/)[0].replace(/&#x2F;/g,"").trim();
+    if(!name||name.length>24) continue;
+    /* Bare accessions are not symbols and help nobody choose. The last two
+       patterns are GenBank, which the mrna track returns without a prefix to
+       recognise it by: "MUC5ACC" offered U83139 and "CD66e" offered D90278
+       against live hg38. "NA" is what the same track calls a match whose
+       symbol it does not know. */
+    if(/^(ENS[GT]|NM_|NR_|XM_|XR_|uc\d)/i.test(name)) continue;
+    if(/^NA$/i.test(name)) continue;
+    if(/^[A-Z]\d{5}$|^[A-Z]{2}\d{6}$/i.test(name)) continue;
+    if(!/^[A-Za-z][A-Za-z0-9._-]*$/.test(name)) continue;
+    const k=name.toUpperCase();
+    const alias=k!==up&&aliasOf(m.description,up);
+    const prev=seen.get(k);
+    // One name, many tracks: an alias flag from any of them counts.
+    if(prev) prev.alias=prev.alias||alias;
+    else seen.set(k,{name,key:k,alias});
+  }
+  return [...seen.values()]
+    .sort((a,b)=>(b.alias-a.alias)
+              || (dist(a.key,up)-dist(b.key,up))
+              || (b.key.startsWith(up)-a.key.startsWith(up))
+              || (a.key.length-b.key.length)
+              || (a.key<b.key?-1:1))
+    .map(e=>e.name).slice(0,8);
+}
+
 export async function locateGene(sym,genome){
   const j=await jget("/search",{search:sym,genome});
   const pm=j.positionMatches||[];
@@ -39,7 +132,23 @@ export async function locateGene(sym,genome){
     }
     if(best) break;
   }
-  return best;
+  if(best){ LAST_NEAR=[]; return best; }
+
+  LAST_NEAR = nearNames(pm,sym);
+  /* UCSC's /search matches on a prefix, so one character too many returns
+     NOTHING to rank: measured against hg38, "GSDMDD" and "CFTRR" both come
+     back with zero matches, while "GSDM" returns 193. A trailing typo is the
+     commonest way to misspell a symbol and is exactly the case the first
+     response cannot answer, so the prefix is shortened and asked once more.
+     Only on a lookup that has already failed - it costs the user nothing but
+     a second they were going to spend reading a dead end. */
+  if(!LAST_NEAR.length && sym.length>4){
+    try{
+      const j2=await jget("/search",{search:sym.slice(0,-1),genome});
+      LAST_NEAR=nearNames(j2.positionMatches||[],sym);
+    }catch(e){ /* the suggestion is a courtesy; its failure is not an error */ }
+  }
+  return null;
 }
 
 function fromKnownGene(t){

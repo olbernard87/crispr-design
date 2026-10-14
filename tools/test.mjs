@@ -13,6 +13,7 @@ import {chips} from "../js/data/variants.js";
 import {readFileSync, readdirSync} from "fs";
 import {buildHash,storedVersion,pkgVersion} from "./stamp.mjs";
 import {RC as RC2} from "../js/bio/seq.js";
+import {nearNames,aliasOf,locateGene,geneSuggestions} from "../js/data/ucsc.js";
 
 let n=0,p=0,group="";
 const G=t=>{group=t;console.log("\n"+t);};
@@ -842,6 +843,162 @@ G("Base editing: the window is attributed to the editor it belongs to");
   ok("...and the window with it",
      /window:BE_WINDOW\[editor\]/.test(bSrc)
      &&/B\.window/.test(readFileSync("js/io/export.js","utf8")));
+}
+
+G("Finding the gene: suggestions from the failed lookup, memory of what worked");
+/* Live type-ahead was measured and rejected: UCSC's hgSuggest is not
+   reachable cross-origin and its search endpoint takes a median 3.2 s per
+   prefix. What is left has to come from the call that already happened and
+   from what the user has used before. */
+{
+  const gsrc=readFileSync("js/ui/genes.js","utf8");
+
+  /* These used to be regexes over the source, which proved only that a line
+     was still spelled the way it was the day it was written. They now run the
+     function. A /search response is a list of track groups, each with
+     matches carrying posName, position and description. */
+  const grp=(...ms)=>[{matches:ms}];
+  const hit=(posName,description="")=>({posName,position:"chr1:1000-2000",description});
+
+  ok("bare accessions are not offered as gene symbols",
+     nearNames(grp(hit("NM_000492.4"),hit("ENSG00000001626"),hit("uc001abc.1"),hit("CFTR")),"CFTRR")
+       .join(",")==="CFTR");
+
+  /* GenBank accessions carry no prefix to recognise them by, and the mrna
+     track returns them alongside real symbols: these three were offered
+     against live hg38 before they were filtered. */
+  ok("...nor GenBank accessions, nor the track's own placeholder",
+     nearNames(grp(hit("U83139"),hit("D90278"),hit("AB123456"),hit("NA"),hit("MUC5AC")),"MUC5ACC")
+       .join(",")==="MUC5AC");
+
+  /* A typo lands next to the gene: one edit beats two. */
+  ok("the nearest spelling comes first, not the alphabetically first",
+     nearNames(grp(hit("GSDMA"),hit("GSDMB"),hit("GSDMD"),hit("GSDME")),"GSDMDD")[0]==="GSDMD");
+
+  /* An alias lands nowhere near it, and must still win. */
+  {
+    const near=nearNames(grp(
+      hit("MLLT1"),hit("MLLT3"),hit("MLLT6"),hit("MLLT10"),hit("MLLT11"),
+      hit("KMT2A","lysine methyltransferase 2A HRX HTRX MLL MLL1 Q03164")
+    ),"MLL");
+    ok("a renamed symbol is answered by its current name, ahead of lookalikes",
+       near[0]==="KMT2A",near.slice(0,3).join(","));
+  }
+  /* The four genes UCSC really returns for "MLL" that are NOT MLL. Each one
+     names it in prose, and each one beat KMT2A until the neighbours were
+     looked at. Descriptions here are the live hg38 text, shortened. */
+  {
+    const near=nearNames(grp(
+      hit("MEN1","Q9BUK2 SCG2 uc058dap.1 Essential component of a MLL SET1 histone methyltransferase HMT complex"),
+      hit("KNL1","originally identified as a fusion partner with the mixed-lineage leukemia MLL gene in t 11 15"),
+      hit("ABI1","chromosomal translocation involving this gene and the MLL gene has been associated with"),
+      hit("MAX","EUHMTASE1 RING1 RNF2 MBLR L3MBTL2 and YAF2 Component of some MLL1 MLL complex at least composed of"),
+      hit("KMT2A","ENST00000534358.7 HRX HTRX KMT2A_HUMAN MLL MLL1 NM_001197104 Q03164 Q13743")
+    ),"MLL");
+    ok("a gene that merely mentions the symbol in prose is not its new name",
+       near[0]==="KMT2A",near.join(","));
+  }
+
+  /* ...and the tightest of those four: MAX has MLL1 on one side of the token,
+     so only the lowercase word on the other side keeps it out. */
+  ok("one English neighbour is enough to rule out an alias",
+     aliasOf("RNF2 MBLR L3MBTL2 and YAF2 Component of some MLL1 MLL complex at least","MLL")===false);
+  ok("...while two symbol neighbours admit one",
+     aliasOf("ENST00000534358.7 HRX HTRX KMT2A_HUMAN MLL MLL1 NM_001197104","MLL")===true);
+
+  /* ...but only on a whole word, or every MLLT gene claims the alias. The
+     rival here is deliberate: MLL1 is one edit from what was typed and must
+     win, and it only loses if MLLT1's own name inside its own blurb is
+     mistaken for an alias of MLL. A single candidate would pass this test
+     either way and so would test nothing. */
+  {
+    const near=nearNames(grp(
+      hit("MLLT1","part of the MLLT1 fusion family"),
+      hit("MLL1")
+    ),"MLL");
+    ok("a substring in a description is not an alias",near[0]==="MLL1",near.join(","));
+  }
+
+  /* The retry. UCSC returns nothing at all for a trailing typo, so there is
+     no response to rank; measured, "GSDMDD" gives zero matches and "GSDMD"
+     gives many. Both calls are stubbed, and the test asserts what was asked
+     for as much as what came back. */
+  {
+    const asked=[], realFetch=globalThis.fetch;
+    globalThis.fetch=async u=>{
+      const q=new URL(u).searchParams.get("search"); asked.push(q);
+      return {ok:true, json:async()=>({positionMatches:
+        q==="GSDMD" ? grp(hit("GSDMD"),hit("GSDMA")) : []})};
+    };
+    try{
+      const got=await locateGene("GSDMDD","hg38");
+      ok("a trailing typo still fails to resolve",got===null);
+      ok("...and the prefix is shortened and asked once more",
+         asked.join(" -> ")==="GSDMDD -> GSDMD",asked.join(" -> "));
+      ok("...which is what produces the suggestion",
+         geneSuggestions()[0]==="GSDMD",JSON.stringify(geneSuggestions()));
+      /* And a lookup that succeeds must leave nothing behind, or the next
+         failure shows the previous gene's neighbours. */
+      asked.length=0;
+      globalThis.fetch=async u=>{
+        new URL(u); return {ok:true, json:async()=>({positionMatches:grp(hit("CFTR"))})};
+      };
+      const ok2=await locateGene("CFTR","hg38");
+      ok("a successful lookup resolves",!!ok2&&ok2.chrom==="chr1");
+      ok("...and offers nothing, so stale names cannot linger",
+         geneSuggestions().length===0,JSON.stringify(geneSuggestions()));
+    } finally { globalThis.fetch=realFetch; }
+  }
+
+  /* A short symbol is not retried: trimming "MLL" to "ML" asks a question
+     about two letters and answers with noise. */
+  {
+    const asked=[], realFetch=globalThis.fetch;
+    globalThis.fetch=async u=>{
+      asked.push(new URL(u).searchParams.get("search"));
+      return {ok:true, json:async()=>({positionMatches:[]})};
+    };
+    try{ await locateGene("MLL","hg38");
+      ok("a short symbol is asked once, never trimmed to noise",
+         asked.join(",")==="MLL",asked.join(","));
+    } finally { globalThis.fetch=realFetch; }
+  }
+  ok("every gene field is covered, all seven",
+     (gsrc.match(/^\s+\w+:\s+\["/gm)||[]).length===7,(gsrc.match(/^\s+\w+:\s+\["/gm)||[]).length);
+  ok("local storage is wrapped, because it throws in a private window",
+     (gsrc.match(/catch\(e\)\{/g)||[]).length>=2);
+  ok("the remembered list is capped",/CAP=\d+/.test(gsrc));
+  ok("no DOM work at module scope, so node can import the tabs",
+     !/^document\.addEventListener/m.test(gsrc));
+  /* Remembered only after the annotation confirms the symbol, or the list
+     learns the user's typos. */
+  for(const f of ["js/flow.js","js/tabs/guide.js","js/tabs/base.js","js/tabs/excision.js",
+                  "js/tabs/prime.js","js/tabs/qpcr.js","js/tabs/primers.js"]){
+    const t=readFileSync(f,"utf8");
+    ok(`${f.split("/").pop()} reports a missing gene with suggestions`,/noGeneFound\(/.test(t));
+    ok(`${f.split("/").pop()} remembers the gene once it resolved`,/rememberGene\(/.test(t));
+  }
+}
+
+G("Repair prediction: the score is attributed, and not dressed as a verdict");
+/* A guide IDT recommends can score 26 here, because the two answer different
+   questions - one predicts cutting, the other repair. Bae 2014 is a
+   microhomology heuristic that inDelphi and FORECasT both beat, so it may
+   inform and must not condemn. */
+{
+  const g=readFileSync("js/tabs/guide.js","utf8");
+  const code=g.replace(/\/\*[\s\S]*?\*\//g,"").replace(/(?<!:)\/\/[^\n]*/g,"");
+  ok("a low out-of-frame score is reported, not held against the guide",
+     /oof!=null&&oof<60\)\s*nt\.push/.test(code)&&!/oof[^\n]*iss\.push/.test(code));
+  ok("...and never renders as a blocking chip",!/oof<40\?chip\("c-fail"/.test(code));
+  ok("...and names the model it comes from",/Bae 2014/.test(g));
+  for(const [tool,url] of [["inDelphi","indelphi.giffordlab.mit.edu"],["FORECasT","partslab.sanger.ac.uk"]]){
+    ok(`...and points at ${tool}, which predicts repair better`,g.includes(url));
+    ok(`the Design tab points at ${tool} too`,readFileSync("js/ui/render.js","utf8").includes(url));
+  }
+  const tips=readFileSync("js/core/tips.js","utf8");
+  ok("the tooltip calls it a heuristic rather than a measurement",
+     /heuristique|heuristic/.test(tips)&&/r\.oof/.test(tips));
 }
 
 G("Build stamp: a result can be attributed to the code that produced it");

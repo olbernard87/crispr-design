@@ -1,4 +1,5 @@
 import {dimer3, primerStats} from "../bio/primers.js";
+import {clearNear, noGeneFound, rememberGene} from "../ui/genes.js";
 import {RC} from "../bio/seq.js";
 import {$, say} from "../core/dom.js";
 import {F, L} from "../core/i18n.js";
@@ -20,7 +21,10 @@ export async function designPrimers(){
   try{
     say("stP",fr?`Localisation du sgRNA dans ${gene}…`:`Locating the sgRNA in ${gene}…`);
     const loc=await locateGene(gene,species);
-    if(!loc){ say("stP",F().noGene,true); return; }
+    if(!loc){ noGeneFound("stP","pGene"); return; }
+    // No canonSymbol here - this tab only needs the locus - so the symbol
+    // is remembered as typed, once it has resolved.
+    rememberGene(gene,species); clearNear("pGene");
     const winA=Math.max(0,loc.start-3000), winB=loc.end+3000;
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:winA,end:winB});
     const dna=String(j.dna||"").toUpperCase();

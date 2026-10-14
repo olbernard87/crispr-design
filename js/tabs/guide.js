@@ -1,7 +1,8 @@
 import {bestExon, buildExonModel} from "../bio/model.js";
+import {clearNear, noGeneFound, rememberGene} from "../ui/genes.js";
 import {NUC, pamRegex, tRun} from "../bio/nucleases.js";
 import {GC, RC, baeOOF} from "../bio/seq.js";
-import {$, say} from "../core/dom.js";
+import {$, copy, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
@@ -71,7 +72,7 @@ export async function revLookup(){
   try{
     say("stRev",fr?`Recherche dans ${gene}…`:`Searching ${gene}…`);
     const loc=await locateGene(gene,species);
-    if(!loc){ say("stRev",F().noGene,true); return; }
+    if(!loc){ noGeneFound("stRev","revGene"); return; }
     const a=Math.max(0,loc.start-8000), b=loc.end+8000;
     const useRefseq=annot==="refseq";
     const tx=useRefseq
@@ -82,6 +83,9 @@ export async function revLookup(){
     const tx2=tx.length?tx:(useRefseq?tx:await refseqTx(gene,species,loc.chrom,a,b));
     if(!tx2.length){ say("stRev",F().noCoding,true); return; }
     gene=canonSymbol(tx2,gene);
+    /* Remembered only once the annotation has confirmed it, in the spelling
+       the annotation uses - so the suggestion list never teaches a typo. */
+    rememberGene(gene,species); clearNear("revGene");
     const m=buildExonModel(tx2);
     const winA=Math.max(0,loc.start-2000), winB=loc.end+2000;
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:winA,end:winB});
@@ -139,7 +143,8 @@ export async function revLookup(){
       ...(nz.u6G&&u6
         ? [[fr?"Première base":"First base", spacer[0]==="G"?chip("c-pass","G"):`${spacer[0]} ${chip("c-warn",fr?"ajouter un G en 5′":"prepend a G")}`,"r.first"]]
         : []),
-      [fr?"Score out-of-frame":"Out-of-frame score", oof==null?"—":`${oof.toFixed(0)} / 100 ${oof<40?chip("c-fail",fr?"faible":"low"):oof<60?chip("c-warn",fr?"moyen":"moderate"):chip("c-pass",fr?"bon":"good")}`,"r.oof"]
+      // c-warn, not c-fail: a 2014 heuristic should not render like a blocker.
+      [fr?"Score out-of-frame":"Out-of-frame score", oof==null?"—":`${oof.toFixed(0)} / 100 ${oof<40?chip("c-warn",fr?"faible":"low"):oof<60?chip("c-warn",fr?"moyen":"moderate"):chip("c-pass",fr?"bon":"good")}`,"r.oof"]
     ];
 
     // Verdict: blockers make the guide unusable, issues make it a compromise.
@@ -167,8 +172,16 @@ export async function revLookup(){
     if(u6&&tr>=6) bl.push(fr?`T${tr} dans le spacer : sous promoteur U6 la Pol-III termine la transcription dans le guide, qui n'est jamais produit en entier.`:`T${tr} in the spacer: under a U6 promoter Pol-III terminates transcription inside the guide, which is never made full length.`);
     else if(u6&&tr>=4) iss.push(fr?`T${tr} dans le spacer : terminateur Pol-III partiel. Gao 2017 mesure T4 comme terminateur minimal, l'efficacité complète n'étant atteinte qu'à partir de T6 — une partie des transcrits sera tronquée.`:`T${tr} in the spacer: a partial Pol-III terminator. Gao 2017 measures T4 as a minimal terminator, with full efficiency only from T6 — some transcripts will be truncated.`);
     else if(tr>=4) nt.push(fr?`T${tr} dans le spacer : sans objet ici, puisque le sgRNA est synthétique et n'est pas transcrit. Ce guide serait à éviter sous promoteur U6.`:`T${tr} in the spacer: irrelevant here, since the sgRNA is synthetic and not transcribed. This guide would be one to avoid under a U6 promoter.`);
-    if(oof!=null&&oof<40) iss.push(fr?`Score out-of-frame de ${oof.toFixed(0)}/100 : environ ${(100-oof).toFixed(0)} % des délétions prédites conserveraient le cadre de lecture. Coupure efficace n'est pas knock-out.`:`Out-of-frame score of ${oof.toFixed(0)}/100: roughly ${(100-oof).toFixed(0)}% of predicted deletions would keep the reading frame. Efficient cutting is not knockout.`);
-    else if(oof!=null&&oof<60) iss.push(fr?`Score out-of-frame de ${oof.toFixed(0)}/100, moyen.`:`Out-of-frame score of ${oof.toFixed(0)}/100, moderate.`);
+    /* Demoted from a reservation to something worth knowing. The score is
+       Bae 2014's microhomology heuristic, and inDelphi (Shen 2018) and
+       FORECasT (Allen 2019) both predict repair outcomes substantially
+       better, from measured editing rather than a formula. A verdict of
+       "usable with reservations" was giving a 2014 heuristic the same weight
+       as a missing PAM. It is reported, with its provenance and with where to
+       settle the question properly. */
+    if(oof!=null&&oof<60) nt.push(fr
+      ?`Score out-of-frame de ${oof.toFixed(0)}/100 : environ ${(100-oof).toFixed(0)} % des délétions prédites conserveraient le cadre de lecture — coupure efficace n'est pas knock-out. C'est le modèle de microhomologie de Bae 2014, une heuristique : <a href="https://indelphi.giffordlab.mit.edu/" target="_blank" rel="noopener">inDelphi</a> et <a href="https://partslab.sanger.ac.uk/FORECasT" target="_blank" rel="noopener">FORECasT</a> prédisent la réparation nettement mieux, à partir d'éditions mesurées. Aucun des deux ne tourne dans un navigateur ; collez-y le spacer avant de conclure.`
+      :`Out-of-frame score of ${oof.toFixed(0)}/100: roughly ${(100-oof).toFixed(0)}% of predicted deletions would keep the reading frame — efficient cutting is not knockout. This is Bae 2014's microhomology model, a heuristic: <a href="https://indelphi.giffordlab.mit.edu/" target="_blank" rel="noopener">inDelphi</a> and <a href="https://partslab.sanger.ac.uk/FORECasT" target="_blank" rel="noopener">FORECasT</a> predict repair substantially better, from measured editing. Neither runs in a browser; paste the spacer into one before concluding.`);
     // The U6 5'-G rule applies to an sgRNA, whose spacer is the transcript's
     // 5' end. A Cas12a crRNA starts with its direct repeat, so its spacer is
     // unconstrained (NUC.u6G is false) and the advice would be wrong.
@@ -201,15 +214,42 @@ export async function revLookup(){
            nmd:!!(exon&&exon.nmdRisk),
            gc,first:spacer[0],oof,
            verdict:vText,bl,iss,nt};
+    /* The Design tab walks the user into CRISPOR step by step; this tab only
+       said "specificity not assessed" and left them to work it out. One
+       spacer is a simpler errand than a whole exon - paste the protospacer
+       with its PAM, pick the assembly, read the off-target counts - but it is
+       the same errand, and the assembly warning matters as much here: an
+       hg19 result for an hg38 design is not a check, it is a different gene. */
+    const target=spacer+pam;
+    const locus=`${loc.chrom}:${(gStart+1).toLocaleString("en-US")}–${(gEnd+1).toLocaleString("en-US")}`;
+    const crisporBlock=`<div class="panel" style="margin-top:14px;background:var(--bg)">
+      <h3 style="font-size:14px;margin-bottom:4px">${fr?"Vérifier la spécificité sur CRISPOR":"Check specificity with CRISPOR"}</h3>
+      <div class="sorthint" style="margin-bottom:9px">${fr
+        ?"Cette page n'a regardé que le locus de ce gène. Un spacer parfait ici peut couper ailleurs dans le génome, et seul un alignement génome entier le dira."
+        :"This page looked only at this gene's locus. A spacer that is perfect here can cut elsewhere in the genome, and only a genome-wide alignment will say so."}</div>
+      <ol style="padding-left:19px;margin:0 0 10px;color:var(--fg-dim)">
+        <li>${fr?"Copiez le protospacer avec son PAM ci-dessous.":"Copy the protospacer with its PAM below."}</li>
+        <li>${fr?'Ouvrez <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> et collez-le dans l\'étape 1.':'Open <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> and paste it into step 1.'}</li>
+        <li>${fr?"Étape 2, génome : ":"Step 2, genome: "}<b>${species}</b>. ${fr?"Étape 3, PAM : ":"Step 3, PAM: "}<b>${nz.crispor}</b>.</li>
+        <li>${fr?"Sur la page de résultats, lisez le nombre d'off-targets à 0, 1, 2 et 3 mésappariements, et le score MIT/CFD.":"On the results page, read the off-target counts at 0, 1, 2 and 3 mismatches, and the MIT/CFD score."}</li>
+      </ol>
+      <label class="f"><span>${fr?"Protospacer + PAM à coller":"Protospacer + PAM to paste"}</span>
+        <input id="revCrispor" readonly value="${target}" style="font-family:var(--font-mono);letter-spacing:.05em"></label>
+      <div class="row" style="margin-top:9px"><button class="btn ghost" id="cpRevSpacer" type="button">${fr?"Copier":"Copy"}</button></div>
+      <div class="note warn" style="margin-top:10px">${fr
+        ?`<b>Vérifiez l'assemblage sur la page CRISPOR.</b> Il doit indiquer <b>${species}</b> et un locus proche de <b>${locus}</b>. Un résultat calculé sur un autre assemblage ne concerne pas ce guide : les coordonnées diffèrent de plusieurs centaines de milliers de bases.`
+        :`<b>Check the assembly on the CRISPOR page.</b> It must show <b>${species}</b> and a locus close to <b>${locus}</b>. A result computed on another assembly does not describe this guide: coordinates differ by hundreds of thousands of bases.`}</div>
+    </div>`;
     $("revOut").innerHTML=`
       <div class="well" style="margin-top:14px"><table><tbody>
         ${rows.map(([k,v,tip])=>`<tr><td style="color:var(--fg-dim);width:34%"><span data-tipkey="${tip}" tabindex="0">${k}</span></td><td style="white-space:normal">${v}</td></tr>`).join("")}
       </tbody></table></div>
       ${verdict}
-      ${xlRow("guide",fr)}
-      <div class="note">${fr
-        ?`Recherche limitée au locus de <b>${gene}</b>. Elle ne dit rien de l'unicité de ce guide dans le génome : un spacer peut être parfait ici et couper ailleurs. Seul CRISPOR répond à ça.`
-        :`Search limited to the <b>${gene}</b> locus. It says nothing about this guide's uniqueness in the genome: a spacer can be perfect here and cut elsewhere. Only CRISPOR answers that.`}</div>`;
+      ${crisporBlock}
+      ${xlRow("guide",fr)}`;
+    // Rebuilt on every render, so bound here rather than once at startup.
+    const cp=$("cpRevSpacer");
+    if(cp) cp.onclick=ev=>copy(target,"stRev",ev.currentTarget);
   }catch(e){ say("stRev",F().net+" ("+e.message+")",true); }
   finally{ $("goRev").disabled=false; }
 }
