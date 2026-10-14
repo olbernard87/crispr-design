@@ -178,6 +178,83 @@ async function runCase({label,minus,kind,cdsIdx,altCds,insCds,delN}){
   }
   add(`${label}: ${rows} pegRNAs — PBS anneals to the unedited genome, flap writes the intended allele`,
       bad.length===0 && rows>0, bad.slice(0,4));
+
+  /* ---- PE3 / PE3b nicking guides ----
+   * A nicking guide is an ordinary Cas9 site, so it can be found in the
+   * genome and its nick derived from its PAM, with no reference to how the
+   * tool placed it. The two regimes make opposite claims, and each is
+   * checkable against the genome rather than against the filter meant to
+   * enforce it:
+   *   PE3  - the spacer exists in the UNEDITED genome and must not touch the
+   *          edit, and its nick sits 40-90 nt from the pegRNA nick.
+   *   PE3b - the spacer exists in the EDITED genome and must be ABSENT from
+   *          the unedited one, on both strands. That absence is the entire
+   *          mechanism: it is why the guide cannot cut before the edit is
+   *          installed, and so why PE3b yields fewer indels than PE3.
+   */
+  const n2=await pg.evaluate(async()=>{
+    document.getElementById("xSys").value="pe3";
+    document.getElementById("goPrime").click();
+    for(let i=0;i<300&&document.getElementById("goPrime").disabled;i++)
+      await new Promise(r=>setTimeout(r,20));
+    await new Promise(r=>setTimeout(r,60));
+    const P=window.__crisprDesign.S.prime;
+    return P?P.picked.map(x=>({strand:x.strand,nickPlus:x.nickPlus,
+      nick2:(x.nick2||[]).map(g=>({spacer:g.spacer,pam:g.pam,strand:g.strand,dist:g.dist,pe3b:g.pe3b,offBand:g.offBand}))})):null;
+  });
+  if(!n2){ add(`${label}: PE3 pass produced a design`,false); return; }
+
+  /* Locate a guide in a genome from its own sequence, and derive its nick
+     from its PAM: position 17 of the protospacer, i.e. 3 nt 5' of the PAM. */
+  const locate=(genome,sp,pm,strand)=>{
+    if(strand==="+"){
+      for(let i=genome.indexOf(sp);i>=0;i=genome.indexOf(sp,i+1))
+        if(genome.slice(i+20,i+23)===pm) return i+16;
+    }else{
+      const r=RC(sp);
+      for(let i=genome.indexOf(r);i>=0;i=genome.indexOf(r,i+1))
+        if(RC(genome.slice(i-3,i))===pm) return i+3;
+    }
+    return null;
+  };
+  const occurs=(genome,sp)=>genome.includes(sp)||genome.includes(RC(sp));
+
+  let nTot=0,n3=0,n3b=0; const nb=[];
+  const lenChange = expectedChr.length-CHR.length;
+  for(const ps of n2){
+    for(const g of ps.nick2){
+      nTot++;
+      if(g.strand===ps.strand){ nb.push(`${g.pe3b?"PE3b":"PE3"}: nicks the same strand as the pegRNA`); continue; }
+      if(g.pe3b){
+        n3b++;
+        const at=locate(expectedChr,g.spacer,g.pam,g.strand);
+        if(at===null){ nb.push(`PE3b ${g.spacer}: not found with its PAM in the edited genome`); continue; }
+        if(occurs(CHR,g.spacer)) nb.push(`PE3b ${g.spacer}: also present in the UNEDITED genome, so it cuts both alleles`);
+      }else{
+        n3++;
+        const at=locate(CHR,g.spacer,g.pam,g.strand);
+        if(at===null){ nb.push(`PE3 ${g.spacer}: not found with its PAM in the unedited genome`); continue; }
+        if(g.dist<40||g.dist>90) nb.push(`PE3 ${g.spacer}: distance ${g.dist} outside the 40-90 nt band`);
+        /* Distances are measured in window indices, which only coincide with
+           genomic distance when the edit changes no lengths. Checked where it
+           is exact rather than approximated elsewhere. */
+        if(lenChange===0){
+          const real=Math.abs(at-ps.nickPlus);
+          if(real!==g.dist) nb.push(`PE3 ${g.spacer}: reports ${g.dist} nt but the nicks are ${real} nt apart`);
+        }
+      }
+      if(nb.length>4) break;
+    }
+    if(nb.length>4) break;
+  }
+  add(`${label}: ${nTot} nicking guides (${n3} PE3, ${n3b} PE3b) sit where they claim`,
+      nb.length===0 && nTot>0, nb.slice(0,4));
+  /* Not conditional on n3b: making it conditional meant that a change which
+     stopped PE3b guides being produced AT ALL simply removed the assertion
+     instead of failing it. PE3b is the regime the protocol says to use
+     "whenever possible", so its disappearance is the regression to catch. */
+  add(`${label}: at least one PE3b guide exists, and none of them anneal to the unedited allele`,
+      n3b>0 && !nb.some(x=>/UNEDITED/.test(x)), {n3b,bad:nb.filter(x=>/UNEDITED/.test(x)).slice(0,2)});
 }
 
 /* The edit sits well inside exon 2 (CDS indices 150-449 for a plus gene), so
