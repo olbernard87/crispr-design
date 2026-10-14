@@ -1,0 +1,109 @@
+/* Phone layout, measured rather than eyeballed.
+ *
+ * The site is public and in French; someone will open it on a train. Until
+ * now the only responsive check was the results table's width, and the
+ * stylesheet's one narrow-screen block made the tabs SMALLER - correct for a
+ * narrow desktop window, wrong for a thumb. Measured at 390x844 before the
+ * fix: 27 controls under 40 px, the tab strip at 29 px against the 44 px
+ * Apple asks for and the 48 dp Material does.
+ *
+ * Two things are asserted, and the second matters as much as the first:
+ *   - a touch viewport gets targets a thumb can hit and text a person can
+ *     read, with nothing pushed off the right edge;
+ *   - a DESKTOP viewport is left exactly as it was. The touch rules key off
+ *     pointer:coarse precisely so a narrow desktop window keeps its compact
+ *     chrome, and a test that only looked at phones would not notice them
+ *     leaking.
+ *
+ * Run:  node tools/e2e-mobile.mjs        (ENGINE=chromium|firefox|webkit)
+ */
+import http from "http"; import fs from "fs"; import path from "path";
+
+async function loadPlaywright(){
+  for(const spec of ["playwright","/opt/npm-tools/node_modules/playwright/index.js"]){
+    try{ const m=await import(spec); return m.default||m; }catch(e){}
+  }
+  throw new Error("playwright not found");
+}
+const pw=await loadPlaywright();
+const ENGINE=(process.env.ENGINE||"chromium").toLowerCase();
+const ROOT=process.cwd();
+const MIME={".html":"text/html",".js":"text/javascript",".css":"text/css"};
+const srv=http.createServer((req,res)=>{
+  let f=decodeURIComponent(req.url.split("?")[0]); if(f==="/")f="/index.html";
+  const p=path.join(ROOT,f);
+  if(!p.startsWith(ROOT)||!fs.existsSync(p)){ res.writeHead(404); return res.end(); }
+  res.writeHead(200,{"content-type":MIME[path.extname(p)]||"application/octet-stream"});
+  res.end(fs.readFileSync(p));
+});
+await new Promise(r=>srv.listen(0,r));
+const PORT=srv.address().port;
+
+let n=0,p=0;
+const add=(name,c,extra="")=>{n++;console.log(`${c?"PASS":"FAIL"} [${ENGINE}] ${name}`+(c?"":"  "+JSON.stringify(extra)));if(c)p++;};
+
+/* 44 px is Apple's figure and 48 dp Material's; 43 here only because a border
+   plus fractional padding lands a hair under and rounding should not decide a
+   test. */
+const TAP=43;
+
+const browser=await pw[ENGINE].launch();
+
+async function measure(ctx,label){
+  const pg=await browser.newPage(ctx);
+  const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
+  await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
+  // Every tab, so nothing is measured on a page that never rendered.
+  await pg.evaluate(()=>document.querySelectorAll("[data-tab]").forEach(t=>t.click()));
+  await pg.evaluate(()=>document.querySelector('[data-tab="design"]').click());
+  const r=await pg.evaluate(()=>{
+    const D=document.documentElement, vw=D.clientWidth;
+    const past=[];
+    document.querySelectorAll("body *").forEach(e=>{
+      const b=e.getBoundingClientRect();
+      if((b.width===0&&b.height===0)||getComputedStyle(e).position==="fixed") return;
+      if(b.right>vw+1) past.push(`${e.tagName.toLowerCase()}${e.id?"#"+e.id:""} → ${Math.round(b.right)}px`);
+    });
+    const ctl=[...document.querySelectorAll("button,select,input")].filter(e=>e.offsetParent);
+    const small=ctl.map(e=>({id:e.id||e.textContent.trim().slice(0,12),h:e.getBoundingClientRect().height}));
+    /* No visibility filter: these belong to tabs that are hidden whenever
+       another tab is open, and computed font size resolves on hidden
+       elements anyway. One selector, because .panel>h2+p is what actually
+       styles them - an extra class alongside it only looked like it did. */
+    const lede=[...document.querySelectorAll(".panel>h2+p")]
+      .map(e=>({id:e.id||"?",fs:parseFloat(getComputedStyle(e).fontSize)}));
+    const tab=document.getElementById("tabDesign").getBoundingClientRect().height;
+    const field=document.getElementById("gene").getBoundingClientRect().height;
+    return {vw,scrollW:D.scrollWidth,past:[...new Set(past)].slice(0,6),small,lede,tab,field,
+            fieldFs:parseFloat(getComputedStyle(document.getElementById("gene")).fontSize)};
+  });
+  await pg.close();
+  return {r,errs};
+}
+
+for(const [w,h,label] of [[390,844,"iPhone-sized"],[360,740,"Android-sized"]]){
+  const {r,errs}=await measure({viewport:{width:w,height:h},deviceScaleFactor:3,isMobile:true,hasTouch:true},label);
+  add(`${label} ${w}px: the page does not scroll sideways`, r.scrollW<=r.vw, {scrollW:r.scrollW,vw:r.vw});
+  add(`${label} ${w}px: nothing is pushed past the right edge`, r.past.length===0, r.past);
+  const tiny=r.small.filter(c=>c.h<TAP);
+  add(`${label} ${w}px: all ${r.small.length} controls are at least ${TAP}px tall`,
+      tiny.length===0, tiny.slice(0,6).map(c=>`${c.id} ${Math.round(c.h)}px`));
+  const fine=r.lede.filter(l=>l.fs<14);
+  add(`${label} ${w}px: the tab and step introductions are at least 14px`,
+      fine.length===0, fine.slice(0,5));
+  /* Below 16 px, iOS Safari zooms the page when a field takes focus and
+     leaves the user scrolled sideways into a form they cannot see. */
+  add(`${label} ${w}px: form fields are 16px, so iOS does not zoom on focus`,
+      r.fieldFs>=16, r.fieldFs);
+  add(`${label} ${w}px: no uncaught exception`, errs.length===0, errs.slice(0,2));
+}
+
+/* The other half of the contract. */
+const {r:desk}=await measure({viewport:{width:1200,height:900}},"desktop");
+add("desktop 1200px: the touch rules do not leak into a mouse pointer",
+    desk.tab<36&&desk.field<40, {tab:Math.round(desk.tab),field:Math.round(desk.field)});
+add("desktop 1200px: still no sideways scroll", desk.scrollW<=desk.vw, {scrollW:desk.scrollW,vw:desk.vw});
+
+await browser.close(); srv.close();
+console.log(`\n[${ENGINE}] ${p}/${n} passed`);
+process.exit(p===n?0:1);

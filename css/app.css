@@ -216,3 +216,40 @@ footer{border-top:1px solid var(--line);margin-top:40px;padding-top:16px;font-si
 .thanks-x:hover{color:var(--fg);background:var(--surface-2)}
 .thanks-x:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .note.thanks .row{margin-top:10px}
+
+/* The six tab intros carried an inline font-size, repeated six times, which no
+   media query can reach without !important. They are removed: every one of
+   them is also .panel>h2+p, which already sets exactly this and wins on
+   specificity, so the inline rule - and the class that briefly replaced it -
+   were both decoration over a rule that was already doing the work. */
+.build{display:block;margin-top:6px;color:var(--fg-faint);font-size:12px}
+
+/* Touch. The max-width block above makes the tabs SMALLER, which is right for
+   a narrow desktop window and wrong for a thumb: 29 px is well under the 44 px
+   Apple asks for and the 48 dp Material does. Keyed off pointer:coarse rather
+   than width, so a narrow desktop window keeps its compact chrome and only a
+   touch device gets the larger targets. Measured at 390x844: tabs 29 -> 44,
+   inputs 35 -> 44, selects 37 -> 46, step toggles 28 -> 40.
+   The 16 px on fields is not cosmetic - below it, iOS Safari zooms the page on
+   focus and leaves the user scrolled sideways into a form they cannot see. */
+@media (pointer:coarse){
+  .mini button{padding:11px 12px;font-size:13px}
+  .mini-btn{padding:10px 12px;font-size:13px}
+  .tabs button{padding:11px 13px;font-size:14px}
+  .lang button{padding:12px 14px;font-size:13px}
+  .btn{padding:13px 18px;font-size:15px}
+  input,select,textarea{padding:12px 10px;font-size:16px}
+  .step-toggle{width:44px;height:44px;top:8px;right:8px}
+  .thanks-x{width:44px;height:44px;font-size:22px}
+}
+
+/* Legibility at phone width, where the constraint is the screen rather than
+   the pointer: 10.5 px chrome and 12.5 px footnotes are readable on a desk
+   and not in a corridor. */
+@media (max-width:430px){
+  .brand span{font-size:12px}
+  .panel>h2+p{font-size:14.5px}
+  footer{font-size:13.5px}
+  .build{font-size:12.5px}
+  .sorthint,.legend{font-size:13px}
+}

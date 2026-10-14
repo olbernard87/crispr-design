@@ -162,7 +162,7 @@
 <section id="viewGuide" hidden>
   <div class="panel">
     <h2 id="trh">Analyser un guide existant</h2>
-    <p id="trp" style="color:var(--fg-dim);font-size:13.5px;margin:3px 0 15px">Collez le spacer, avec ou sans son PAM. Le site le localise dans le gène indiqué et vous dit ce qu'il cible réellement. La longueur attendue dépend de la nucléase : 20 nt pour SpCas9, 21 pour SaCas9, 23 pour Cas12a.</p>
+    <p id="trp">Collez le spacer, avec ou sans son PAM. Le site le localise dans le gène indiqué et vous dit ce qu'il cible réellement. La longueur attendue dépend de la nucléase : 20 nt pour SpCas9, 21 pour SaCas9, 23 pour Cas12a.</p>
     <div class="grid">
       <label class="f"><span id="l-rgene" data-tipkey="c.gene" tabindex="0">Gène</span>
         <input id="revGene" placeholder="HPRT1" autocomplete="off" spellcheck="false"></label>
@@ -205,7 +205,7 @@
 <section id="viewPrimers" hidden>
   <div class="panel">
     <h2 id="tph">Primers PCR pour séquençage Sanger</h2>
-    <p id="tpp" style="color:var(--fg-dim);font-size:13.5px;margin:3px 0 15px">Après édition, pour mesurer le pourcentage d'indels par ICE ou TIDE. L'amplicon encadre le site de coupure de façon asymétrique : la lecture Sanger atteint la coupure tôt et garde une longue trace propre ensuite.</p>
+    <p id="tpp">Après édition, pour mesurer le pourcentage d'indels par ICE ou TIDE. L'amplicon encadre le site de coupure de façon asymétrique : la lecture Sanger atteint la coupure tôt et garde une longue trace propre ensuite.</p>
     <div class="grid">
       <label class="f"><span id="l-pgene" data-tipkey="c.gene" tabindex="0">Gène</span>
         <input id="pGene" placeholder="HPRT1" autocomplete="off" spellcheck="false"></label>
@@ -233,7 +233,7 @@
 <section id="viewExc" hidden>
   <div class="panel">
     <h2 id="teh">Excision d'exon par deux guides</h2>
-    <p id="tep" style="color:var(--fg-dim);font-size:13.5px;margin:3px 0 15px">L'issue de secours quand aucun guide unique ne convient. Deux coupures dans les introns encadrants suppriment l'exon entier : le résultat est déterministe au lieu d'être un spectre d'indels, et se crible par une simple PCR.</p>
+    <p id="tep">L'issue de secours quand aucun guide unique ne convient. Deux coupures dans les introns encadrants suppriment l'exon entier : le résultat est déterministe au lieu d'être un spectre d'indels, et se crible par une simple PCR.</p>
     <div class="grid">
       <label class="f"><span id="l-egene" data-tipkey="c.gene" tabindex="0">Gène</span>
         <input id="eGene" placeholder="HPRT1" autocomplete="off" spellcheck="false"></label>
@@ -271,7 +271,7 @@
 <section id="viewBase" hidden>
   <div class="panel">
     <h2 id="tbh">Édition de base — knock-out sans cassure double brin</h2>
-    <p id="tbp" style="color:var(--fg-dim);font-size:13.5px;margin:3px 0 15px">Un éditeur de base convertit une seule paire sans couper l'ADN. Deux façons d'éteindre un gène : installer un codon stop prématuré (iSTOP, par CBE), ou détruire un site d'épissage. Pas d'indels, pas de translocations, résultat déterministe.</p>
+    <p id="tbp">Un éditeur de base convertit une seule paire sans couper l'ADN. Deux façons d'éteindre un gène : installer un codon stop prématuré (iSTOP, par CBE), ou détruire un site d'épissage. Pas d'indels, pas de translocations, résultat déterministe.</p>
     <div class="grid">
       <label class="f"><span id="l-bgene" data-tipkey="c.gene" tabindex="0">Gène</span>
         <input id="bGene" placeholder="HPRT1" autocomplete="off" spellcheck="false"></label>
@@ -313,7 +313,7 @@
 <section id="viewPrime" hidden>
   <div class="panel">
     <h2 id="tph2">Édition prime — écrire une mutation précise</h2>
-    <p id="tpp2" style="color:var(--fg-dim);font-size:13.5px;margin:3px 0 15px">Une Cas9 nickase fusionnée à une transcriptase inverse recopie dans le génome la séquence portée par le pegRNA. Contrairement à l'éditeur de base, l'édition est <b>écrite</b> : les douze substitutions sont possibles, ainsi que de petites insertions et délétions.</p>
+    <p id="tpp2">Une Cas9 nickase fusionnée à une transcriptase inverse recopie dans le génome la séquence portée par le pegRNA. Contrairement à l'éditeur de base, l'édition est <b>écrite</b> : les douze substitutions sont possibles, ainsi que de petites insertions et délétions.</p>
     <div class="grid">
       <label class="f"><span id="l-xgene" data-tipkey="c.gene" tabindex="0">Gène</span>
         <input id="xGene" placeholder="HPRT1" autocomplete="off" spellcheck="false"></label>
@@ -347,7 +347,7 @@
 <section id="viewQpcr" hidden>
   <div class="panel">
     <h2 id="tqh">Amorces RT-qPCR pour valider l'extinction</h2>
-    <p id="tqp" style="color:var(--fg-dim);font-size:13.5px;margin:3px 0 15px">Conçues sur l'ARNm épissé, en aval du codon stop prématuré créé par le sgRNA, et à cheval sur une jonction exon-exon pour qu'un reliquat d'ADN génomique ne soit pas amplifié.</p>
+    <p id="tqp">Conçues sur l'ARNm épissé, en aval du codon stop prématuré créé par le sgRNA, et à cheval sur une jonction exon-exon pour qu'un reliquat d'ADN génomique ne soit pas amplifié.</p>
     <div class="grid">
       <label class="f"><span id="l-qgene" data-tipkey="c.gene" tabindex="0">Gène</span>
         <input id="qGene" placeholder="HPRT1" autocomplete="off" spellcheck="false"></label>
@@ -451,7 +451,7 @@
        found months later cannot be attributed to the rules that produced it,
        which for a tool whose Tm parameters have already changed once is the
        difference between a result and an anecdote. -->
-  <span id="f-build" style="display:block;margin-top:6px;color:var(--fg-faint);font-size:12px"></span>
+  <span id="f-build" class="build"></span>
 </footer>
 </main>
 
