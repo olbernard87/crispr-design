@@ -1,5 +1,5 @@
 import {bestExon, buildExonModel} from "../bio/model.js";
-import {clearNear, noGeneFound, rememberGene} from "../ui/genes.js";
+import {clearNear, noGeneFound} from "../ui/genes.js";
 import {NUC, pamRegex, tRun} from "../bio/nucleases.js";
 import {GC, RC, baeOOF} from "../bio/seq.js";
 import {$, copy, say} from "../core/dom.js";
@@ -85,7 +85,7 @@ export async function revLookup(){
     gene=canonSymbol(tx2,gene);
     /* Remembered only once the annotation has confirmed it, in the spelling
        the annotation uses - so the suggestion list never teaches a typo. */
-    rememberGene(gene,species); clearNear("revGene");
+    clearNear("revGene");
     const m=buildExonModel(tx2);
     const winA=Math.max(0,loc.start-2000), winB=loc.end+2000;
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:winA,end:winB});

@@ -1,5 +1,5 @@
 import {bestExon, buildExonModel} from "./bio/model.js";
-import {clearNear, noGeneFound, rememberGene} from "./ui/genes.js";
+import {clearNear, noGeneFound} from "./ui/genes.js";
 import {NUCLEASES, gates, scanPAM} from "./bio/nucleases.js";
 import {baeOOF} from "./bio/seq.js";
 import {$, say, setStep} from "./core/dom.js";
@@ -40,7 +40,7 @@ export async function runGene(){
     S.cfg.gene=canonSymbol(S.tx,gene);
     /* Remembered only once the annotation has confirmed it, in the spelling
        the annotation uses - so the suggestion list never teaches a typo. */
-    rememberGene(S.cfg.gene,S.cfg.species); clearNear("gene");
+    clearNear("gene");
     const m=buildExonModel(S.tx);
     S.ref=m.ref;S.exons=m.rows;S.refHow=m.refHow;
     say("st1",S.lang==="fr"?"Récupération des domaines protéiques…":"Fetching protein domains…");

@@ -217,8 +217,22 @@ document.addEventListener("crispor:file", e => {
    Module scope is not the global scope, so verify.js can no longer read a bare
    `S`. Rather than leak the whole module graph, expose exactly what the harness
    needs. This is a test seam, documented as such, not a public API. */
-/* Gene fields offer the ones that resolved before, from local storage. */
+/* Gene fields offer the names the failed lookup saw. Nothing is stored. */
 wireGeneMemory();
+
+/* Contact address, assembled here rather than written into index.html.
+   Address-harvesting crawlers mostly read the served HTML and do not run the
+   page's modules, so splitting it costs the reader nothing and removes the
+   easiest grab. It is a speed bump, not protection: anyone with a browser
+   open sees the real address in the link. */
+{
+  const a=$("f-contact");
+  if(a){
+    const user="olbernard87", host="gmail.com";
+    const subject=encodeURIComponent("crispr-design");
+    a.href=`mailto:${user}@${host}?subject=${subject}`;
+  }
+}
 
 /* Build stamp, shown in the footer and carried into every export. */
 {

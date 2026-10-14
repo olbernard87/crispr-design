@@ -223,6 +223,11 @@ footer{border-top:1px solid var(--line);margin-top:40px;padding-top:16px;font-si
    specificity, so the inline rule - and the class that briefly replaced it -
    were both decoration over a rule that was already doing the work. */
 .build{display:block;margin-top:6px;color:var(--fg-faint);font-size:12px}
+/* The credit sits between the privacy sentence and the build stamp, at the
+   same weight as the rest of the footer: it is attribution, not a banner. */
+.credit{display:block;margin-top:6px;color:var(--fg-faint)}
+a.credit{color:var(--accent);text-decoration:none}
+a.credit:hover,a.credit:focus-visible{text-decoration:underline}
 
 /* Touch. The max-width block above makes the tabs SMALLER, which is right for
    a narrow desktop window and wrong for a thumb: 29 px is well under the 44 px

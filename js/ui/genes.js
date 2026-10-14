@@ -7,12 +7,16 @@
  * that UCSC files under a newer symbol - are both ones the failed response
  * already knows the answer to. Those names are offered as buttons.
  *
- * And a researcher types the same handful of genes for months. The ones that
- * worked are remembered locally and offered on focus, which costs nothing and
- * is worth more, for one person's own bench, than the forty thousand symbols
- * a full index would carry.
+ * There WAS a second thing here: genes that resolved were kept in
+ * localStorage and offered back on focus. It is gone, deliberately. The
+ * footer tells every visitor that nothing is stored and that the
+ * calculations run in their browser, and a list of the genes somebody has
+ * been working on is exactly the kind of thing that promise is about -
+ * remembering that a researcher looked up seven cancer genes is not a
+ * convenience worth making the sentence false for. Typing a symbol again
+ * costs a second; the promise is worth more than the second.
  *
- * What is NOT here is live type-ahead. Measured against UCSC: hgSuggest, the
+ * What is NOT here either is live type-ahead. Measured against UCSC: hgSuggest, the
  * endpoint built for it, is not reachable cross-origin, and the search
  * endpoint the site already uses takes a median of 3.2 s per prefix and
  * returns transcript noise alongside the genes. Three seconds a keystroke is
@@ -35,36 +39,18 @@ export const GENE_FIELDS={
   qGene:    ["qSpecies",   "goQpcr"]
 };
 
-/* ---------- remembered genes ---------- */
+/* The key the earlier build wrote gene history under. Removing the feature
+   does not remove what it already saved: anyone who used the site between
+   those two versions still has their gene list sitting in this browser, and
+   it would stay there forever. So the key is deleted on every start. Kept
+   deliberately, not as dead code - it is what makes the footer's promise true
+   for the people who were there for the version that broke it. */
+const OLD_KEY="crispr-design.genes";
 
-const KEY="crispr-design.genes", CAP=24;
-
-/* localStorage throws in a private window and comes back empty after a clear,
-   so nothing here may be load-bearing: every path still works with no store
-   at all. */
-function load(){
-  try{ const v=JSON.parse(localStorage.getItem(KEY)||"[]"); return Array.isArray(v)?v:[]; }
-  catch(e){ return []; }
-}
-function save(list){
-  try{ localStorage.setItem(KEY,JSON.stringify(list.slice(0,CAP))); }catch(e){}
-}
-
-/** Record a gene that resolved, in the spelling the annotation uses. */
-export function rememberGene(sym,species){
-  if(!sym||!species) return;
-  const list=load().filter(e=>!(e.g.toUpperCase()===sym.toUpperCase()&&e.s===species));
-  list.unshift({g:sym,s:species});
-  save(list);
-}
-
-/** Genes that resolved before, for this assembly, most recent first. */
-export function recentGenes(species){
-  return load().filter(e=>e.s===species).map(e=>e.g);
-}
-
-/** Offer them through a native datalist, which costs no layout and no CSS. */
 export function wireGeneMemory(){
+  // localStorage throws in a private window, and a failure here must not stop
+  // the page loading.
+  try{ localStorage.removeItem(OLD_KEY); }catch(e){}
   /* One delegated listener, bound here rather than at module scope: these
      modules are imported by the unit tests in node, where there is no
      document, and the file has to load there. */
@@ -78,20 +64,6 @@ export function wireGeneMemory(){
     const go=$((GENE_FIELDS[id]||[])[1]);
     if(go) go.click();
   });
-  for(const [id,[spId]] of Object.entries(GENE_FIELDS)){
-    const inp=$(id); if(!inp) continue;
-    const dl=document.createElement("datalist");
-    dl.id="dl-"+id;
-    document.body.appendChild(dl);
-    inp.setAttribute("list",dl.id);
-    // Filled on focus, not at startup: the assembly can change in between.
-    const fill=()=>{
-      const sp=($(spId)||{}).value||"hg38";
-      dl.innerHTML=recentGenes(sp).map(g=>`<option value="${g}"></option>`).join("");
-    };
-    inp.addEventListener("focus",fill);
-    fill();
-  }
 }
 
 /* ---------- did you mean ---------- */

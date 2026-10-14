@@ -13,6 +13,7 @@ import {chips} from "../js/data/variants.js";
 import {readFileSync, readdirSync} from "fs";
 import {buildHash,storedVersion,pkgVersion} from "./stamp.mjs";
 import {RC as RC2, baeSplit} from "../js/bio/seq.js";
+import {T} from "../js/core/i18n.js";
 import {nearNames,aliasOf,locateGene,geneSuggestions} from "../js/data/ucsc.js";
 
 let n=0,p=0,group="";
@@ -845,7 +846,7 @@ G("Base editing: the window is attributed to the editor it belongs to");
      &&/B\.window/.test(readFileSync("js/io/export.js","utf8")));
 }
 
-G("Finding the gene: suggestions from the failed lookup, memory of what worked");
+G("Finding the gene: suggestions from the failed lookup, and nothing stored");
 /* Live type-ahead was measured and rejected: UCSC's hgSuggest is not
    reachable cross-origin and its search endpoint takes a median 3.2 s per
    prefix. What is left has to come from the call that already happened and
@@ -965,18 +966,57 @@ G("Finding the gene: suggestions from the failed lookup, memory of what worked")
   }
   ok("every gene field is covered, all seven",
      (gsrc.match(/^\s+\w+:\s+\["/gm)||[]).length===7,(gsrc.match(/^\s+\w+:\s+\["/gm)||[]).length);
-  ok("local storage is wrapped, because it throws in a private window",
-     (gsrc.match(/catch\(e\)\{/g)||[]).length>=2);
-  ok("the remembered list is capped",/CAP=\d+/.test(gsrc));
   ok("no DOM work at module scope, so node can import the tabs",
      !/^document\.addEventListener/m.test(gsrc));
-  /* Remembered only after the annotation confirms the symbol, or the list
-     learns the user's typos. */
+
+  /* The footer promises every visitor that nothing is stored. Gene history
+     was briefly kept in localStorage and made that sentence false; it is gone
+     and must stay gone, so the whole source is searched for a write rather
+     than one helper being checked. The only mention allowed is the removal of
+     the key the old version wrote. */
+  {
+    const files=readdirSync("js",{recursive:true}).filter(f=>String(f).endsWith(".js"))
+                  .map(f=>"js/"+String(f).replace(/\\/g,"/"));
+    /* setItem is not the only way to write. A property assignment
+       (localStorage.x = 1), a bracket write, a cookie or IndexedDB all store
+       just as persistently, and the first version of this test would have
+       missed every one of them. Comments are stripped first, or the honest
+       explanation of why the feature was removed trips its own guard. */
+    const bare=s=>s.replace(/\/\*[\s\S]*?\*\//g,"").replace(/^\s*\/\/.*$/gm,"");
+    const WRITE=/(local|session)Storage\s*(\.\s*setItem|\.\s*\w+\s*=[^=]|\[)|indexedDB|document\s*\.\s*cookie\s*=[^=]/;
+    const writers=files.filter(f=>WRITE.test(bare(readFileSync(f,"utf8"))));
+    ok("nothing anywhere writes to browser storage, by any route",writers.length===0,writers.join(","));
+    ok("...and what the earlier version saved is deleted on start",
+       /removeItem\(OLD_KEY\)/.test(gsrc));
+    ok("the footer can therefore still say nothing is stored",
+       /Aucune donn[ée]e n'est enregistr[ée]e/.test(readFileSync("index.html","utf8")));
+  }
+
+  /* Credit and contact. The address must not be a literal anywhere in the
+     served HTML or CSS - that is the whole point of assembling it at run
+     time - and it must exist in exactly one place in the code, so there is
+     one thing to change if it ever moves. */
+  {
+    const html=readFileSync("index.html","utf8"), app=readFileSync("js/app.js","utf8");
+    const ADDR="olbernard87"+"@"+"gmail.com";
+    ok("the contact address is not sitting in the served HTML",!html.includes(ADDR));
+    ok("...nor spelled out whole in the script",!app.includes(ADDR));
+    ok("...but the link is built from its parts",
+       /mailto:\$\{user\}@\$\{host\}/.test(app));
+    ok("the credit names the author in both languages",
+       ["fr","en"].every(l=>/Olivier Bernard, PhD/.test(T[l]["f-credit"]||"")));
+    ok("...and the technologies it actually uses",
+       ["fr","en"].every(l=>/UCSC/.test(T[l]["f-credit"])&&/SheetJS/.test(T[l]["f-credit"])
+                          &&/Playwright/.test(T[l]["f-credit"])));
+    ok("the contact link is translated, so applyLang cannot miss it",
+       !!T.fr["f-contact"]&&!!T.en["f-contact"]);
+  }
+
   for(const f of ["js/flow.js","js/tabs/guide.js","js/tabs/base.js","js/tabs/excision.js",
                   "js/tabs/prime.js","js/tabs/qpcr.js","js/tabs/primers.js"]){
     const t=readFileSync(f,"utf8");
     ok(`${f.split("/").pop()} reports a missing gene with suggestions`,/noGeneFound\(/.test(t));
-    ok(`${f.split("/").pop()} remembers the gene once it resolved`,/rememberGene\(/.test(t));
+    ok(`${f.split("/").pop()} remembers nothing`,!/rememberGene\(/.test(t));
   }
 }
 

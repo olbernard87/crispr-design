@@ -1,5 +1,5 @@
 import {buildCds, buildExonModel} from "../bio/model.js";
-import {clearNear, noGeneFound, rememberGene} from "../ui/genes.js";
+import {clearNear, noGeneFound} from "../ui/genes.js";
 import {GC, RC} from "../bio/seq.js";
 import {$, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
@@ -151,7 +151,7 @@ export async function designPrime(){
     gene=canonSymbol(tx,gene);
     /* Remembered only once the annotation has confirmed it, in the spelling
        the annotation uses - so the suggestion list never teaches a typo. */
-    rememberGene(gene,species); clearNear("xGene");
+    clearNear("xGene");
     const m=buildExonModel(tx), ref=m.ref;
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:a,end:b});
     const dna=String(j.dna||"").toUpperCase();

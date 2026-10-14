@@ -1,5 +1,5 @@
 import {bestExon, buildExonModel} from "../bio/model.js";
-import {clearNear, noGeneFound, rememberGene} from "../ui/genes.js";
+import {clearNear, noGeneFound} from "../ui/genes.js";
 import {NUC, gates, scanPAM} from "../bio/nucleases.js";
 import {dimer3, primerStats} from "../bio/primers.js";
 import {RC} from "../bio/seq.js";
@@ -79,7 +79,7 @@ export async function designExcision(){
     gene=canonSymbol(tx,gene);
     /* Remembered only once the annotation has confirmed it, in the spelling
        the annotation uses - so the suggestion list never teaches a typo. */
-    rememberGene(gene,species); clearNear("eGene");
+    clearNear("eGene");
     const m=buildExonModel(tx);
     const want=parseInt($("eExon").value,10);
     const target=isFinite(want)?m.rows.find(e=>e.n===want):bestExon(m.rows);
