@@ -128,7 +128,9 @@ function baseEdit(fr){
     [fr?"Gène":"Gene",B.gene],[fr?"Espèce":"Species",SPECIES[B.species]||B.species],
     [fr?"Génome":"Genome",B.species],[fr?"Chromosome":"Chromosome",B.chrom],
     [fr?"Transcrit de référence":"Reference transcript",B.ref],
-    [fr?"Stratégie":"Strategy",B.strat],[fr?"Éditeur":"Editor",B.editor.toUpperCase()],
+    [fr?"Stratégie":"Strategy",B.strat],
+    [fr?"Éditeur":"Editor",B.editor.toUpperCase()+(B.editorName?" ("+B.editorName+")":"")],
+    [fr?"Fenêtre d'édition":"Editing window",B.window?`${B.window[0]}-${B.window[1]}`:""],
     [fr?"PAM autorisé":"PAM allowed",B.pamKind],
     [fr?"Candidats évalués":"Candidates assessed",B.nCand],
     [fr?"Outil":"Tool","crispr-design.fr"],[]

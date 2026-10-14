@@ -185,6 +185,9 @@ export async function designBase(){
       Math.abs(x.pos-6)-Math.abs(y.pos-6) ||
       ((y.exonRow?y.exonRow.score:0)-(x.exonRow?x.exonRow.score:0)));
     S.base={gene,species,strat,editor,pamKind,deliv,chrom:loc.chrom,ref:ref.name,
+            // Carried rather than imported: export.js cannot import from this
+            // file, which already imports xlRow from it.
+            editorName:BE_EDITOR[editor], window:BE_WINDOW[editor],
             nCand:cands.length,hits:clean.slice(0,12)};
     say("stB","");
     renderBase();
@@ -225,8 +228,12 @@ export function renderBase(){
     <div class="kv" style="margin-top:4px">
       <div>${fr?"Transcrit":"Transcript"} <b>${B.ref}</b></div>
       <div>${B.nCand} ${fr?"bases convertibles":"convertible bases"}</div>
-      <div>${fr?"Fenêtre d'édition":"Editing window"} <b>${w1}–${w2}</b></div>
-      <div>${B.editor==="cbe"?"CBE C→T":"ABE A→G"} · PAM ${B.pamKind}</div>
+      <div>${fr?"Fenêtre d'édition":"Editing window"} <b>${w1}–${w2}</b> <span style="color:var(--fg-dim)">(${BE_EDITOR[B.editor]})</span></div>
+      <!-- The 4-8 window is Richter 2020's for BE4max and ABE8e specifically;
+           an older ABE7.10 is narrower (4-7). Naming the variant the window
+           belongs to is the difference between a figure and a citation, and
+           BE_EDITOR existed for exactly this and was never read. -->
+      <div>${B.editor==="cbe"?"CBE C→T":"ABE A→G"} <b>${BE_EDITOR[B.editor]}</b> · PAM ${B.pamKind}</div>
     </div>
     <div class="well"><table><thead><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
     <div class="legend">

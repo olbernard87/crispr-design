@@ -6,7 +6,8 @@ import {gates,tRun,scanPAM,NUCLEASES} from "../js/bio/nucleases.js";
 import {allIdx,guideGeom,tRunCell} from "../js/tabs/guide.js";
 import {bestPair,delWindow,minPossibleDel,sharedPcr} from "../js/tabs/excision.js";
 import {dimer3,primerStats} from "../js/bio/primers.js";
-import {tMax,polyRank,typeIIS,nickFromPam} from "../js/tabs/prime.js";
+import {tMax,polyRank,typeIIS,nickFromPam,RTT_MAX as RTT_MAX_LIVE} from "../js/tabs/prime.js";
+import {BE_EDITOR,BE_WINDOW} from "../js/tabs/base.js";
 import {scoreSet,tiers,WEIGHTS} from "../js/bio/score.js";
 import {chips} from "../js/data/variants.js";
 import {readFileSync, readdirSync} from "fs";
@@ -773,6 +774,74 @@ const TIPS_SRC="js/core/tips.js";
 /* A tip key is a short namespace, a dot, then a name: c.gene, x.polyt, ex.how.
    Verified against the tree when this was written: the shape matches the 69
    real keys and nothing else. */
+
+G("Prime editing: the numbers in the prose are the numbers in the code");
+/* The "no protospacer" message quoted a 35 nt horizon long after the search
+   stopped using one: DMAX is the RTT ceiling minus the shortest homology arm
+   the edit needs, which is 67 nt for a substitution and 54 for a >=5 nt indel.
+   Telling the user a shorter reach than was searched sends them looking for
+   something already looked at. */
+{
+  const src=readFileSync("js/tabs/prime.js","utf8");
+  const code=src.replace(/\/\*[\s\S]*?\*\//g,"").replace(/\/\/[^\n]*/g,"")
+                .replace(/<!--[\s\S]*?-->/g,"");
+  /* Imported, not parsed: the older assertions above read the literal out of
+     the source, so comparing the two also pins them to each other. */
+  ok("RTT_MAX is the published 74 nt ceiling",RTT_MAX_LIVE===74);
+  ok("...and the exported value matches the literal the source carries",RTT_MAX_LIVE===RTT_MAX);
+  const dmax=HOMO=>Math.min(70,RTT_MAX_LIVE-Math.min(...HOMO));
+  eq("the horizon the code computes, per edit class",
+     [dmax([7,12,17]),dmax([10,15,20]),dmax([20,25,30])],[67,64,54]);
+  ok("the no-candidate message no longer quotes a fixed 35 nt",
+     !/35 nt/.test(code),(code.match(/.{0,40}35 nt.{0,40}/)||[])[0]);
+  ok("...and quotes the horizon it actually searched",
+     /\$\{DMAX\} nt/.test(code),"DMAX not interpolated into the message");
+  ok("...in both languages",(code.match(/\$\{DMAX\} nt/g)||[]).length===2);
+  /* The screening matrix is 3 PBS x 3 arms only while every combination fits
+     under the RTT ceiling. A distant nick leaves 6 rows, or 3. */
+  const rows=(reach,HOMO)=>3*HOMO.filter(h=>reach+h<=RTT_MAX_LIVE).length;
+  eq("rows surviving the RTT ceiling at increasing nick-to-edit distance",
+     [rows(5,[7,12,17]),rows(60,[7,12,17]),rows(67,[7,12,17])],[9,6,3]);
+  ok("the panel heading counts the rows rather than asserting 9",
+     /\$\{p\.matrix\.length\} pegRNA/.test(code),"heading still hard-codes a count");
+  ok("...and says why when there are fewer than 9",
+     (code.match(/p\.matrix\.length<9/g)||[]).length===2);
+}
+/* A one-substitution codon swap returns alt as a single base, so the UI could
+   not tell which codon produced the design: two identical-looking buttons and
+   no way to know which was live. */
+{
+  const {parseEdit:pe}=await import("../js/tabs/prime.js");
+  const cds="ATG"+"CAT"+"GGC"+"TAA";          // codon 2 = CAT (His)
+  const one=pe("p.H2Q",cds);           // CAA and CAG both need one sub
+  ok("a one-substitution swap still reports kind sub",one.kind==="sub"&&one.alt.length===1);
+  ok("...offers every synonymous codon",one.alts.map(a=>a.c).join(",")==="CAA,CAG");
+  ok("...and now names the codon in use",one.chosen==="CAA",one.chosen);
+  ok("...which is exactly one of the offered codons",
+     one.alts.filter(a=>a.c===one.chosen).length===1);
+  const two=pe("p.H2W",cds);           // TGG, two substitutions
+  ok("a multi-substitution swap also names it",two.chosen==="TGG"&&two.kind==="codon");
+  ok("the renderer marks the button by chosen, not by alt",
+     /a\.c===ed\.chosen/.test(readFileSync("js/tabs/prime.js","utf8")));
+}
+
+G("Base editing: the window is attributed to the editor it belongs to");
+/* 4-8 is Richter 2020's window for BE4max and ABE8e. ABE7.10 is narrower
+   (4-7), so the figure means nothing without the variant beside it - and
+   BE_EDITOR was exported for that and never read by anything. */
+{
+  const bSrc=readFileSync("js/tabs/base.js","utf8");
+  eq("both editors declare a window",[BE_WINDOW.cbe,BE_WINDOW.abe],[[4,8],[4,8]]);
+  eq("and a named variant",[BE_EDITOR.cbe,BE_EDITOR.abe],["BE4max","ABE8e"]);
+  ok("the results panel names the variant",
+     (bSrc.match(/BE_EDITOR\[B\.editor\]/g)||[]).length>=2,"BE_EDITOR still unused in render");
+  ok("the exported sheet carries it too",
+     /editorName:BE_EDITOR\[editor\]/.test(bSrc)
+     &&/B\.editorName/.test(readFileSync("js/io/export.js","utf8")));
+  ok("...and the window with it",
+     /window:BE_WINDOW\[editor\]/.test(bSrc)
+     &&/B\.window/.test(readFileSync("js/io/export.js","utf8")));
+}
 
 G("scanPAM: the window is half-open, like every coordinate fed to it");
 /* flow.js passes min(exon.end, cdsEnd) - an exclusive end - and excision.js

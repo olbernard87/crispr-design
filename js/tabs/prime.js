@@ -16,6 +16,10 @@ const SGRNA_SCAFFOLD="GTTTTAGAGCTAGAAATAGCAAGTTAAAATAAGGCTAGTCCGTTATCAACTTGAAAAA
    Returns the LAST spacer position 5' of the nick. */
 export const nickFromPam = spacerLen => spacerLen-3;
 const SPACER_LEN=20;
+/* RTT ceiling, from Doman et al. 2022: "the optimal RTT range is even
+   larger (10 to 74 nt)". Module scope because the renderer has to quote it
+   when the ceiling is what trimmed the screening matrix. */
+export const RTT_MAX=74;
 
 /** Longest run of consecutive T. */
 export function tMax(s){ let b=0,n=0; for(const c of s){ n=c==="T"?n+1:0; if(n>b)b=n; } return b; }
@@ -107,7 +111,12 @@ export function parseEdit(txt,cds){
        substitutions, but it is no longer the only thing the user can see:
        alts travels with the edit so the UI can offer the rest. */
     const best = (FORCED_CODON && alts.find(a=>a.c===FORCED_CODON)) || alts[0];
-    const meta={alts,fromCod:cod,aaFrom:from,aaTo:to,aaPos:aa};
+    /* Which codon is actually in use, carried explicitly. The UI used to infer
+       it from `alt`, which only holds a codon when the swap needs two or three
+       substitutions; for the common one-substitution case alt is a single base,
+       so no button was ever marked as current and two codons that look
+       identical in the list were indistinguishable. */
+    const meta={alts,fromCod:cod,aaFrom:from,aaTo:to,aaPos:aa,chosen:best.c};
     if(best.d===1) return Object.assign({kind:"sub",cdsPos:i+best.pos[0]+1,ref:cod[best.pos[0]],alt:best.c[best.pos[0]],
                            note:`${from}${aa}${to} · ${cod}→${best.c}`},meta);
     return Object.assign({kind:"codon",cdsPos:i+1,ref:cod,alt:best.c,
@@ -248,10 +257,9 @@ export async function designPrime(){
        lengths turned the advertised 3 PBS x 3 RTT = 9 panel into 15 oligos per
        protospacer, 30 across the pair, which is not what is cited below. */
     const PBSL=[10,13,15];
-    /* RTT ceiling: the protocol reports "the optimal RTT range is even larger
-       (10 to 74 nt)", so the old hard reject at 40 excluded designs its own
-       authors found best. Long RTTs are now ranked down, not deleted. */
-    const RTT_MAX=74;
+    /* RTT_MAX is module scope (74 nt, Doman 2022): the old hard reject at 40
+       excluded designs its own authors found best. Long RTTs are ranked down,
+       not deleted. */
 
     const cands=[];
     const W=260;                                  // search window around the edit
@@ -382,9 +390,14 @@ export async function designPrime(){
     }
     if(!cands.length){
       say("stX","");
+      /* Said "35 nt" long after the horizon stopped being 35: it follows the
+         RTT budget, so it is RTT_MAX minus the shortest homology arm this edit
+         needs — 67 nt for a substitution, 54 for an insertion or deletion of
+         5 nt or more. Quoting a shorter reach than was searched tells the user
+         to look for something the tool already looked at. */
       $("xOut").innerHTML=`<div class="note warn">${fr
-        ?`Aucun protospacer utilisable avec un PAM ${pamKind} ne place un nick à moins de 35 nt en amont de l'édition. Élargissez le PAM (SpG ou SpRY) : c'est le cas d'usage principal de ces variants en édition prime.`
-        :`No usable protospacer with an ${pamKind} PAM places a nick within 35 nt upstream of the edit. Relax the PAM (SpG or SpRY): this is the main use case for those variants in prime editing.`}</div>`;
+        ?`Aucun protospacer utilisable avec un PAM ${pamKind} ne place un nick dans les ${DMAX} nt en amont de l'édition. Cette portée n'est pas arbitraire : elle vaut le RTT maximal (${RTT_MAX} nt) moins le bras d'homologie le plus court que cette édition exige (${Math.min(...HOMO)} nt). Élargissez le PAM (SpG ou SpRY) : c'est le cas d'usage principal de ces variants en édition prime.`
+        :`No usable protospacer with an ${pamKind} PAM places a nick within ${DMAX} nt upstream of the edit. That reach is not arbitrary: it is the maximum RTT (${RTT_MAX} nt) minus the shortest homology arm this edit requires (${Math.min(...HOMO)} nt). Relax the PAM (SpG or SpRY): this is the main use case for those variants in prime editing.`}</div>`;
       return;
     }
     /* No score. The old penalty was a distance sort with decoration: d spanned
@@ -567,9 +580,13 @@ export function renderPrime(){
   const blocks=P.picked.map((p,i)=>`
     <div class="panel" style="margin-top:14px;background:var(--bg)">
       <h3 style="font-size:14px;margin-bottom:4px">${fr?`Protospacer ${i+1} sur ${P.picked.length}`:`Protospacer ${i+1} of ${P.picked.length}`}</h3>
+      <!-- Said "9" unconditionally. The matrix is 3 PBS x 3 homology arms only
+           while every combination fits the RTT ceiling; a nick far from the
+           edit leaves 6 rows, or 3, and the heading then counted constructs
+           that were not on the screen. -->
       <div class="sorthint" style="margin-bottom:9px">${fr
-        ?"Les 9 pegRNA ci-dessous ne sont pas des alternatives : c'est le panel de criblage à commander en bloc."
-        :"The 9 pegRNAs below are not alternatives: they are the screening panel, ordered together."}</div>
+        ?`Les ${p.matrix.length} pegRNA ci-dessous ne sont pas des alternatives : c'est le panel de criblage à commander en bloc.${p.matrix.length<9?` La matrice complète du protocole en compte 9 (3 PBS × 3 bras d'homologie) ; ici le nick est à ${p.d} nt de l'édition, et les bras les plus longs dépasseraient le RTT maximal de ${RTT_MAX} nt.`:""}`
+        :`The ${p.matrix.length} pegRNAs below are not alternatives: they are the screening panel, ordered together.${p.matrix.length<9?` The protocol's full matrix holds 9 (3 PBS × 3 homology arms); here the nick sits ${p.d} nt from the edit, and the longer arms would exceed the ${RTT_MAX} nt maximum RTT.`:""}`}</div>
       <div class="kv">
         <div class="seq">${p.spacer} <span class="pam">${p.pam}</span> · ${fr?"brin":"strand"} ${p.strand}</div>
         <div>${fr?"Nick → édition":"Nick → edit"} <b>${p.d} nt</b></div>
@@ -621,7 +638,7 @@ export function renderPrime(){
     ${(ed.alts&&ed.alts.length>1)?`<div class="note" style="margin-top:12px">${fr
       ?`<b>Ce n'est pas le seul codon possible.</b> ${ed.aaFrom}${ed.aaPos}${ed.aaTo} peut s'écrire de ${ed.alts.length} façons depuis <code>${ed.fromCod}</code>. Le site a pris celle qui change le moins de bases, mais ce n'est pas forcément la meilleure : une substitution unique est le type d'édition le plus exposé à la réparation des mésappariements, et deux codons à égalité installent des bases différentes — donc un mésappariement différent, et parfois l'un tombe sur un G du PAM et l'autre non. Cliquez pour reconcevoir avec un autre codon.`
       :`<b>This is not the only possible codon.</b> ${ed.aaFrom}${ed.aaPos}${ed.aaTo} can be written ${ed.alts.length} ways from <code>${ed.fromCod}</code>. The site took the one changing fewest bases, which is not necessarily the best: a single substitution is the edit type most exposed to mismatch repair, and two codons tied on substitution count install different bases — a different mismatch, and sometimes one lands on a PAM G while the other does not. Click to redesign with another codon.`}
-      <div class="row" style="margin-top:9px">${ed.alts.map(a=>`<button type="button" class="btn ghost mini-btn" data-codon="${a.c}"${a.c===(ed.alt&&ed.alt.length===3?ed.alt:null)?' disabled style="opacity:.55"':''}>${ed.fromCod}→${a.c} · ${a.d} ${fr?(a.d>1?"substitutions":"substitution"):(a.d>1?"substitutions":"substitution")}</button>`).join("")}</div>
+      <div class="row" style="margin-top:9px">${ed.alts.map(a=>`<button type="button" class="btn ghost mini-btn" data-codon="${a.c}"${a.c===ed.chosen?' disabled style="opacity:.55"':''}>${ed.fromCod}→${a.c} · ${a.d} ${fr?(a.d>1?"substitutions":"substitution"):(a.d>1?"substitutions":"substitution")}${a.c===ed.chosen?` · ${fr?"utilisé":"in use"}`:""}</button>`).join("")}</div>
       </div>`:""}
     <div class="note warn" style="margin-top:12px">${fr
       ?`<b>Ce que vous commandez est un panel, pas un pegRNA.</b> Les longueurs de PBS et de bras d'homologie ne se prédisent pas : le protocole de référence (Doman et al., Nat Protoc 2022) demande une matrice 3 PBS × 3 RTT, soit <b>9 constructions par protospacer</b>, en première approche. Le criblage PRIDICT de 92 423 pegRNA (Mathis et al., Nat Biotechnol 2023) donne l'ordre de grandeur de ce qui est en jeu : entre le pire et le meilleur pegRNA d'un <i>même</i> protospacer, l'écart médian d'efficacité est de <b>31 points de pourcentage</b>. C'est l'axe que vous devez cribler — pas le choix du protospacer.`
