@@ -44,6 +44,32 @@ export function typeIIS(seq){
   return TYPEIIS.filter(([,f,r])=>seq.includes(f)||seq.includes(r)).map(x=>x[0]);
 }
 
+/* Every codon encoding a residue, not just the nearest one.
+   The old rule kept whichever codon needed the fewest substitutions and threw
+   the rest away - and when two tied, which one survived was decided by
+   Object.keys() iteration order. For H->Q from CAT, CAA and CAG both need one
+   substitution; the user silently got CAA and never learned CAG existed. They
+   are not interchangeable: they install a different base, so they form a
+   different heteroduplex mismatch, and only one of them may fall on a G of the
+   PAM - the single case where PRIDICT measured efficiency going UP and
+   unintended editing going DOWN.
+   Sorted by substitution count, then alphabetically so the order is stated
+   rather than incidental. */
+export function codonOptions(cod,toAA){
+  const out=[];
+  for(const c of Object.keys(CODE)){
+    if(CODE[c]!==toAA) continue;
+    const pos=[]; for(let k=0;k<3;k++) if(c[k]!==cod[k]) pos.push(k);
+    out.push({c,d:pos.length,pos});
+  }
+  return out.sort((a,b)=>a.d-b.d||(a.c<b.c?-1:1));
+}
+/* Set by the UI when the user picks an alternative codon; cleared on a new
+   edit. A module-level seam rather than a parameter, because parseEdit is
+   called from several places and none of them should have to know. */
+let FORCED_CODON=null;
+export function setForcedCodon(c){ FORCED_CODON=c||null; }
+
 const CODE={TTT:"F",TTC:"F",TTA:"L",TTG:"L",CTT:"L",CTC:"L",CTA:"L",CTG:"L",ATT:"I",ATC:"I",ATA:"I",ATG:"M",
  GTT:"V",GTC:"V",GTA:"V",GTG:"V",TCT:"S",TCC:"S",TCA:"S",TCG:"S",CCT:"P",CCC:"P",CCA:"P",CCG:"P",
  ACT:"T",ACC:"T",ACA:"T",ACG:"T",GCT:"A",GCC:"A",GCA:"A",GCG:"A",TAT:"Y",TAC:"Y",TAA:"*",TAG:"*",
@@ -54,7 +80,7 @@ const CODE={TTT:"F",TTC:"F",TTA:"L",TTG:"L",CTT:"L",CTC:"L",CTA:"L",CTG:"L",ATT:
 const AA3={Ala:"A",Arg:"R",Asn:"N",Asp:"D",Cys:"C",Gln:"Q",Glu:"E",Gly:"G",His:"H",Ile:"I",Leu:"L",
  Lys:"K",Met:"M",Phe:"F",Pro:"P",Ser:"S",Thr:"T",Trp:"W",Tyr:"Y",Val:"V",Ter:"*"};
 
-function parseEdit(txt,cds){
+export function parseEdit(txt,cds){
   const t=txt.trim().replace(/\s+/g,"");
   let m;
   if((m=/^c\.(\d+)([ACGT])>([ACGT])$/i.exec(t)))
@@ -75,18 +101,17 @@ function parseEdit(txt,cds){
     const i=(aa-1)*3, cod=cds.slice(i,i+3);
     if(cod.length<3) return {err:"aa-range"};
     if(CODE[cod]!==from) return {err:"aa-mismatch",found:CODE[cod],cod};
-    // pick the target codon needing the fewest substitutions
-    let best=null;
-    Object.keys(CODE).forEach(c=>{
-      if(CODE[c]!==to) return;
-      let d=0,pos=[];
-      for(let k=0;k<3;k++) if(c[k]!==cod[k]){d++;pos.push(k);}
-      if(!best||d<best.d) best={c,d,pos};
-    });
-    if(!best) return {err:"no-codon"};
-    if(best.d===1) return {kind:"sub",cdsPos:i+best.pos[0]+1,ref:cod[best.pos[0]],alt:best.c[best.pos[0]],
-                           note:`${from}${aa}${to} · ${cod}→${best.c}`};
-    return {kind:"codon",cdsPos:i+1,ref:cod,alt:best.c,note:`${from}${aa}${to} · ${cod}→${best.c} (${best.d} substitutions)`};
+    const alts=codonOptions(cod,to);
+    if(!alts.length) return {err:"no-codon"};
+    /* FORCED overrides the default. The default is still the fewest
+       substitutions, but it is no longer the only thing the user can see:
+       alts travels with the edit so the UI can offer the rest. */
+    const best = (FORCED_CODON && alts.find(a=>a.c===FORCED_CODON)) || alts[0];
+    const meta={alts,fromCod:cod,aaFrom:from,aaTo:to,aaPos:aa};
+    if(best.d===1) return Object.assign({kind:"sub",cdsPos:i+best.pos[0]+1,ref:cod[best.pos[0]],alt:best.c[best.pos[0]],
+                           note:`${from}${aa}${to} · ${cod}→${best.c}`},meta);
+    return Object.assign({kind:"codon",cdsPos:i+1,ref:cod,alt:best.c,
+                          note:`${from}${aa}${to} · ${cod}→${best.c} (${best.d} substitutions)`},meta);
   }
   return null;
 }
@@ -593,6 +618,11 @@ export function renderPrime(){
       <div>${fr?"Position génomique":"Genomic position"} <b>${P.chrom}:${(P.gEdit+1).toLocaleString("en-US")}</b></div>
       <div>${fr?"Système":"System"} <b>${P.sys.toUpperCase()}</b> · PAM ${P.pamKind}</div>
     </div>
+    ${(ed.alts&&ed.alts.length>1)?`<div class="note" style="margin-top:12px">${fr
+      ?`<b>Ce n'est pas le seul codon possible.</b> ${ed.aaFrom}${ed.aaPos}${ed.aaTo} peut s'écrire de ${ed.alts.length} façons depuis <code>${ed.fromCod}</code>. Le site a pris celle qui change le moins de bases, mais ce n'est pas forcément la meilleure : une substitution unique est le type d'édition le plus exposé à la réparation des mésappariements, et deux codons à égalité installent des bases différentes — donc un mésappariement différent, et parfois l'un tombe sur un G du PAM et l'autre non. Cliquez pour reconcevoir avec un autre codon.`
+      :`<b>This is not the only possible codon.</b> ${ed.aaFrom}${ed.aaPos}${ed.aaTo} can be written ${ed.alts.length} ways from <code>${ed.fromCod}</code>. The site took the one changing fewest bases, which is not necessarily the best: a single substitution is the edit type most exposed to mismatch repair, and two codons tied on substitution count install different bases — a different mismatch, and sometimes one lands on a PAM G while the other does not. Click to redesign with another codon.`}
+      <div class="row" style="margin-top:9px">${ed.alts.map(a=>`<button type="button" class="btn ghost mini-btn" data-codon="${a.c}"${a.c===(ed.alt&&ed.alt.length===3?ed.alt:null)?' disabled style="opacity:.55"':''}>${ed.fromCod}→${a.c} · ${a.d} ${fr?(a.d>1?"substitutions":"substitution"):(a.d>1?"substitutions":"substitution")}</button>`).join("")}</div>
+      </div>`:""}
     <div class="note warn" style="margin-top:12px">${fr
       ?`<b>Ce que vous commandez est un panel, pas un pegRNA.</b> Les longueurs de PBS et de bras d'homologie ne se prédisent pas : le protocole de référence (Doman et al., Nat Protoc 2022) demande une matrice 3 PBS × 3 RTT, soit <b>9 constructions par protospacer</b>, en première approche. Le criblage PRIDICT de 92 423 pegRNA (Mathis et al., Nat Biotechnol 2023) donne l'ordre de grandeur de ce qui est en jeu : entre le pire et le meilleur pegRNA d'un <i>même</i> protospacer, l'écart médian d'efficacité est de <b>31 points de pourcentage</b>. C'est l'axe que vous devez cribler — pas le choix du protospacer.`
       :`<b>What you order is a panel, not a pegRNA.</b> PBS and homology-arm lengths cannot be predicted: the reference protocol (Doman et al., Nat Protoc 2022) calls for a 3 PBS × 3 RTT matrix, <b>9 constructs per protospacer</b>, as a first pass. The PRIDICT screen of 92,423 pegRNAs (Mathis et al., Nat Biotechnol 2023) shows what is at stake: between the worst and best pegRNA on the <i>same</i> protospacer, the median efficiency gap is <b>31 percentage points</b>. That is the axis to screen — not the choice of protospacer.`}</div>

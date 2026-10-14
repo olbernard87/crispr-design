@@ -92,7 +92,10 @@ export async function designPrimers(){
         + Math.abs(amp-650)/60
         + (F2.clamp?0:1)+(R2.clamp?0:1)
         + (F2.run>=4?1.5:0)+(R2.run>=4?1.5:0)
-        + (F2.last5>3?1:0)+(R2.last5>3?1:0);
+        + (F2.last5>3?1:0)+(R2.last5>3?1:0)
+        /* Outside the preferred 57-66 C window the pair still works, at a
+           lower annealing temperature, but it ranks below anything inside. */
+        + (F2.tmPref?0:2.5)+(R2.tmPref?0:2.5);
       pairs.push({F:F2,R:R2,amp,toCut,after,dTm,pen});
     }
     if(!pairs.length){

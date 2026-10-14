@@ -1,18 +1,49 @@
 import {GC, RC} from "./seq.js";
 
-const NN_BRES={AA:[-9.1,-24.0],AT:[-8.6,-23.9],TA:[-6.0,-16.9],CA:[-5.8,-12.9],GT:[-6.5,-17.3],
-               CT:[-7.8,-20.8],GA:[-5.6,-13.5],CG:[-11.9,-27.8],GC:[-11.1,-26.7],GG:[-11.0,-26.6]};
+/* Nearest-neighbour parameters: SantaLucia 1998, "A unified view of polymer,
+   dumbbell, and oligonucleotide DNA nearest-neighbor thermodynamics",
+   PNAS 95:1460 (doi 10.1073/pnas.95.4.1460), Table 2. DH in kcal/mol,
+   DS in cal/K/mol, at 1 M NaCl.
 
-const DS_INIT=-10.8, GAS_R=1.987, NA_M=0.05, OLIGO_M=50e-9;
+   This FILE previously used the Breslauer 1986 set. Measured against the
+   unified set on fifteen real primers from CFTR and TP53, Breslauer ran
+   7.99 C hot on average and up to 14.7 C, and the 57-66 C acceptance window
+   flipped its verdict on 8 of those 15. That is not a cosmetic difference
+   here: js/tabs/primers.js sets the annealing temperature as
+   min(F.tm, R.tm) + 1, so an inflated Tm is handed straight to the
+   thermocycler. A primer reported at 60 C whose real Tm is 50.6 C was being
+   given an annealing temperature of 61 C - about ten degrees above where it
+   anneals, which yields no product and no clue why.
 
+   The unified set is what Primer3 and the commercial oligo calculators use,
+   so the numbers this tool prints are now comparable with theirs. */
+const NN={AA:[-7.9,-22.2],AT:[-7.2,-20.4],TA:[-7.2,-21.3],CA:[-8.5,-22.7],GT:[-8.4,-22.4],
+          CT:[-7.8,-21.0],GA:[-8.2,-22.2],CG:[-10.6,-27.2],GC:[-9.8,-24.4],GG:[-8.0,-19.9]};
+/* Helix initiation, applied once per duplex END and depending on that end's
+   base pair. Breslauer had a single DS term and no DH term, which is most of
+   the discrepancy on short oligos. */
+const INIT_GC=[0.1,-2.8], INIT_AT=[2.3,4.1];
+const GAS_R=1.987, NA_M=0.05, OLIGO_M=50e-9;
+
+/** Duplex melting temperature in C, for a non-self-complementary oligo. */
 export function primerTm(s){
-  let dH=0,dS=DS_INIT;
+  if(!s||s.length<2) return NaN;
+  let dH=0,dS=0;
   for(let i=0;i<s.length-1;i++){
-    const d=s.slice(i,i+2), v=NN_BRES[d]||NN_BRES[RC(d)];
+    const d=s.slice(i,i+2), v=NN[d]||NN[RC(d)];
     if(!v) return NaN;
     dH+=v[0]; dS+=v[1];
   }
-  return (1000*dH)/(dS+GAS_R*Math.log(OLIGO_M/4))-273.15+16.6*Math.log10(NA_M);
+  for(const end of [s[0],s[s.length-1]]){
+    const [h,e]=(end==="G"||end==="C")?INIT_GC:INIT_AT;
+    dH+=h; dS+=e;
+  }
+  /* Salt correction, same paper: DS([Na+]) = DS(1 M) + 0.368 * N * ln[Na+],
+     with N the number of phosphates per strand, i.e. length - 1. Applied to
+     the entropy rather than as a flat offset on Tm, which is why it scales
+     with length instead of shifting every oligo by the same amount. */
+  dS += 0.368*(s.length-1)*Math.log(NA_M);
+  return (1000*dH)/(dS+GAS_R*Math.log(OLIGO_M/4))-273.15;
 }
 
 const maxRun=s=>{let m=1,c=1;for(let i=1;i<s.length;i++){c=s[i]===s[i-1]?c+1:1;if(c>m)m=c;}return m;};
@@ -27,8 +58,27 @@ export function dimer3(a,b){
   return false;
 }
 
+/* Preferred window: 57-66 C, which is the convenience range standard thermal
+   cycling protocols are written around and close to Primer3's 57-63 default.
+   ACCEPTABLE window: 52-68 C. The difference matters because correcting the
+   nearest-neighbour set lowered every Tm by about 8 C, and a hard 57 C floor
+   then returned "no primer meets the criteria" on AT-rich targets - CFTR
+   exon 11 among them, which is one of the most-studied loci there is.
+   Nothing is physically wrong with a 53 C pair: it is annealed at 53 C, and
+   this file already reports the annealing temperature as min(Tm) + 1, so it
+   adapts on its own. Refusing those designs would hide workable primers
+   behind a protocol convention.
+   The 52 and 68 bounds are judgement, not citation, and are labelled as such:
+   below roughly 50 C mispriming starts to dominate ordinary PCR. Designs
+   outside the PREFERRED window are kept, flagged, and ranked below those
+   inside it - the same treatment this codebase gives out-of-band GC and a
+   cytosine-leading 3' extension. */
+export const TM_PREF=[57,66], TM_OK=[52,68];
+
 export function primerStats(s){
   const tm=primerTm(s), gc=GC(s), run=maxRun(s);
-  const ok = s.length>=18 && s.length<=27 && tm>=57 && tm<=66 && gc>=35 && gc<=65 && run<=5 && !/N/.test(s);
-  return {seq:s,tm,gc,run,clamp:gcClamp(s),last5:gcLast5(s),ok};
+  const tmPref = tm>=TM_PREF[0] && tm<=TM_PREF[1];
+  const ok = s.length>=18 && s.length<=27 && tm>=TM_OK[0] && tm<=TM_OK[1]
+             && gc>=35 && gc<=65 && run<=5 && !/N/.test(s);
+  return {seq:s,tm,gc,run,clamp:gcClamp(s),last5:gcLast5(s),ok,tmPref};
 }

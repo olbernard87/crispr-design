@@ -109,6 +109,199 @@ const renderErr=await pg.evaluate(async()=>{
 add("renderPrime survives every flag combination, both languages",
     renderErr.length===0,renderErr);
 
+/* ------------------------------------------------------------------ *
+ * Layout, measured per engine.
+ *
+ * The final table once overflowed its container and cut the qPCR button
+ * off the right edge. The fix was measured in Chrome - 1177 px needed in a
+ * 1040 px container - and font metrics are NOT the same across engines, so
+ * "fits exactly" in one is not "fits" in another, and exactly is the worst
+ * possible margin. This is the check that makes the three-engine run worth
+ * running.
+ * ------------------------------------------------------------------ */
+const layout=await pg.evaluate(async()=>{
+  /* Every tab was clicked above, so the Design view is hidden and everything
+     in it measures 0x0. A hidden element satisfies "fits" and "inside"
+     trivially, which is how this block first passed while asserting nothing.
+     Bring Design back to the front before measuring. */
+  document.querySelector('[data-tab="design"]').click();
+  await new Promise(r=>requestAnimationFrame(r));
+  const S=(await import("/js/core/state.js")).S;
+  const {renderFinal}=await import("/js/ui/render.js");
+  const g=(rank,tier,sc,sp,pam,strand,ex,genes)=>({finalRank:rank,tier,S:sc,spacer:sp,pam,strand,
+    cut:100,gc:55,rs2:43,cfd:95,mit:95,oofFinal:65,mm:[0,0,0,12],exon3:ex,exon3Genes:genes,
+    needG:false,warns:[],fails:[]});
+  S.cfg={gene:"SAXO2",species:"hg38",n:3,deliv:"rnp",nuc:"spcas9"};
+  S.exon={n:3,nTx:10,nTot:15,len:200,pos:0.24}; S.ref={chrom:"chr15"};
+  S.lang="fr"; S.tieMax=4;
+  // Worst case the code can emit: the longest paralogue list (4 names).
+  S.final=[g(1,1,76,"TGTGGCAATAGTCCGGCCTT","TGG","+",0,[]),
+           g(2,2,24,"AGCAAGTTACCTTTATAGGT","TGG","-",0,[]),
+           g(3,3,37.7,"TGCAGCCTGTGGCAATAGTC","CGG","+",1,["STAC"]),
+           g(4,4,23.9,"GCAAGTTACCTTTATAGGTT","GGG","-",4,["ARHGAP32","TMEM168","SMAD3","KRT5"])];
+  renderFinal();
+  await new Promise(r=>requestAnimationFrame(r));
+  const well=document.querySelector("#finalWell .well");
+  if(!well) return {error:"final table did not render"};
+  if(well.clientWidth<200) return {error:"final table has no layout (clientWidth "+well.clientWidth+") - measuring a hidden element proves nothing"};
+  const host=well.parentElement, orig=host.style.width;
+  const at=[];
+  for(const w of [1200,1040,900,700,480]){
+    host.style.width=w+"px";
+    await new Promise(r=>requestAnimationFrame(r));
+    const tbl=well.querySelector("table");
+    const wr=well.getBoundingClientRect();
+    const btns=[...tbl.querySelectorAll("tbody button[data-handoff]")];
+    at.push({w,
+      needs:tbl.scrollWidth, box:well.clientWidth,
+      fits:tbl.scrollWidth<=well.clientWidth+1,
+      // When it cannot fit, the user must be able to REACH the far edge.
+      scrollable:(()=>{ well.scrollLeft=1e5; const got=well.scrollLeft; well.scrollLeft=0;
+                        return got>0; })(),
+      buttons:btns.length,
+      // At the widths where it fits, every action button must be inside the box.
+      inside:btns.every(b=>{const r=b.getBoundingClientRect();
+                            return r.right<=wr.right+1 && r.left>=wr.left-1;})});
+  }
+  host.style.width=orig;
+  return {at};
+});
+if(layout.error){ add("layout measurable",false,layout.error); }
+else{
+  const wide=layout.at.find(x=>x.w===1200), typical=layout.at.find(x=>x.w===1040);
+  add("the final table renders its action buttons",wide.buttons===8,wide.buttons);
+  add("at 1200 px the table fits with room to spare",wide.fits,wide);
+  add("at 1200 px every action button is inside the container",wide.inside,wide);
+  add("at the 1040 px reference width it still fits in THIS engine",typical.fits,typical);
+  add("...with every button inside",typical.inside,typical);
+  // Below the point where a 20 nt monospace column can fit, overflow is
+  // expected - what must hold is that the far edge stays reachable.
+  const narrow=layout.at.filter(x=>!x.fits);
+  add("wherever it overflows, it can be scrolled to the end",
+      narrow.every(x=>x.scrollable),narrow.filter(x=>!x.scrollable));
+  console.log("    widths: "+layout.at.map(x=>`${x.w}->${x.needs}/${x.box}${x.fits?" fit":" scroll"}`).join("  "));
+}
+
+/* ------------------------------------------------------------------ *
+ * The thank-you box and the clipboard fallback. Both are pure UI with no
+ * network, both shipped untested, and both have a failure mode that is
+ * silent rather than loud: a box that nags on every download, or a status
+ * line that says "copied" over an empty clipboard.
+ * ------------------------------------------------------------------ */
+const ui=await pg.evaluate(async()=>{
+  const T=await import("/js/ui/thanks.js");
+  const S=(await import("/js/core/state.js")).S;
+  const out={};
+  const host=document.createElement("div");
+  host.innerHTML='<button id="probeBtn">x</button>';
+  document.body.appendChild(host);
+  const anchor=host.querySelector("#probeBtn");
+  const count=()=>document.querySelectorAll(".note.thanks").length;
+
+  S.lang="fr"; T.resetThanks();
+  T.thanks(anchor);                       out.appearsOnce=count()===1;
+  T.thanks(anchor);                       out.neverTwice=count()===1;
+  const box=document.querySelector(".note.thanks");
+  out.hasDismiss=!!box.querySelector(".thanks-x");
+  out.hasGo=!!box.querySelector(".thanks-go");
+  out.frText=/servi|gratuit/i.test(box.textContent);
+  box.querySelector(".thanks-no").click(); out.dismisses=count()===0;
+
+  S.lang="en"; T.resetThanks(); T.thanks(anchor);
+  const en=document.querySelector(".note.thanks");
+  out.enText=/help|free/i.test(en.textContent);
+  en.querySelector(".thanks-x").click();  out.xDismisses=count()===0;
+
+  // The go button must reach the Dons tab, not a dead element.
+  S.lang="fr"; T.resetThanks(); T.thanks(anchor);
+  document.querySelector(".note.thanks .thanks-go").click();
+  out.reachesDonate=!document.getElementById("viewDonate").hidden;
+  out.closesAfterGo=count()===0;
+  host.remove();
+  document.querySelector('[data-tab="design"]').click();
+
+  /* Clipboard: execCommand reports failure by RETURNING false, not by
+     throwing. The status line must distinguish the two. */
+  const dom=await import("/js/core/dom.js");
+  const st=document.createElement("div"); st.id="probeStatus"; document.body.appendChild(st);
+  const btn=document.createElement("button"); document.body.appendChild(btn);
+  const realClip=Object.getOwnPropertyDescriptor(navigator,"clipboard");
+  const realExec=document.execCommand;
+  Object.defineProperty(navigator,"clipboard",
+    {value:{writeText:()=>Promise.reject(new Error("denied"))},configurable:true});
+
+  document.execCommand=()=>false;
+  st.textContent=""; dom.copy("X","probeStatus",btn);
+  await new Promise(r=>setTimeout(r,120));
+  out.failureReported=/échou|failed/i.test(st.textContent);
+  out.notClaimedCopied=!/presse-papier|clipboard\./i.test(st.textContent);
+
+  document.execCommand=()=>true;
+  st.textContent=""; dom.copy("X","probeStatus",btn);
+  await new Promise(r=>setTimeout(r,120));
+  out.successReported=/presse-papier|clipboard/i.test(st.textContent);
+
+  document.execCommand=realExec;
+  if(realClip) Object.defineProperty(navigator,"clipboard",realClip);
+  st.remove(); btn.remove();
+  return out;
+});
+/* The synonymous-codon picker. It only appears for a p.XnY request, and only
+   when more than one codon encodes the residue - which is most of them. */
+const codonUI=await pg.evaluate(async()=>{
+  const S=(await import("/js/core/state.js")).S;
+  const {renderPrime}=await import("/js/tabs/prime.js");
+  const row=(pbsL,homo)=>({pbsL,homo,rttLen:homo+2,RTT:"ACGTACGTACGT",PBS:"ACGTACGTAC",
+    ext:"ACGTACGTACGTACGTACGTAC",extGC:50,startsC:false,poly:{n:0,sev:null},polyT:false,
+    iis:[],flapAfter:"G",flapBefore:"A",gcPbs:50,d:5,spacer:"ACGTACGTACGTACGTACGT",
+    pam:"TGG",strand:"+",nickPlus:100,pamG:false,pamWeak:false,reNick:false,edLen:0});
+  const head=Object.assign(row(13,12),{needG:false,
+    matrix:[10,13,15].flatMap(p=>[7,12,17].map(h=>row(p,h))),nick2:[]});
+  const base={gene:"X",species:"hg38",sys:"pe3",pamKind:"NGG",chrom:"chr1",ref:"T.1",
+    refHow:"mane",gEdit:100,cdsLen:300,picked:[head],mmrClass:true,exon:2};
+  const out={};
+  // a protein-level edit with a tie: H -> Q from CAT gives CAA and CAG
+  S.lang="fr";
+  S.prime=Object.assign({},base,{ed:{kind:"sub",cdsPos:1,ref:"T",alt:"A",
+    alts:[{c:"CAA",d:1,pos:[2]},{c:"CAG",d:1,pos:[2]}],
+    fromCod:"CAT",aaFrom:"H",aaTo:"Q",aaPos:133,alt3:null}});
+  renderPrime();
+  const btns=[...document.querySelectorAll("#xOut [data-codon]")];
+  out.shown=btns.length===2;
+  out.codons=btns.map(b=>b.dataset.codon).join(",");
+  out.labelHasCount=/substitution/i.test(btns[0].textContent);
+  out.frCopy=/pas le seul codon/i.test(document.getElementById("xOut").textContent);
+  S.lang="en"; renderPrime();
+  out.enCopy=/not the only possible codon/i.test(document.getElementById("xOut").textContent);
+  // a nucleotide-level edit has no alternatives and must show nothing
+  S.lang="fr";
+  S.prime=Object.assign({},base,{ed:{kind:"sub",cdsPos:400,ref:"G",alt:"A"}});
+  renderPrime();
+  out.hiddenWhenNotApplicable=document.querySelectorAll("#xOut [data-codon]").length===0;
+  // a single-codon residue (M, W) must not offer a choice either
+  S.prime=Object.assign({},base,{ed:{kind:"codon",cdsPos:1,ref:"ATA",alt:"ATG",
+    alts:[{c:"ATG",d:1,pos:[2]}],fromCod:"ATA",aaFrom:"I",aaTo:"M",aaPos:7}});
+  renderPrime();
+  out.hiddenWhenOnlyOne=document.querySelectorAll("#xOut [data-codon]").length===0;
+  return out;
+});
+add("the codon picker offers every synonymous codon",
+    codonUI.shown&&codonUI.codons==="CAA,CAG",codonUI);
+add("...labelled with the substitution count",codonUI.labelHasCount,codonUI);
+add("...in French and in English",codonUI.frCopy&&codonUI.enCopy,codonUI);
+add("...and is absent for a nucleotide-level edit",codonUI.hiddenWhenNotApplicable,codonUI);
+add("...and absent when only one codon encodes the residue",codonUI.hiddenWhenOnlyOne,codonUI);
+
+add("thank-you box appears after a download",ui.appearsOnce,ui);
+add("...and never a second time in one page load",ui.neverTwice,ui);
+add("...carries a dismiss control and a support link",ui.hasDismiss&&ui.hasGo,ui);
+add("...renders in French and in English",ui.frText&&ui.enText,ui);
+add("...is dismissed by both controls",ui.dismisses&&ui.xDismisses,ui);
+add("...and its button actually reaches the Dons tab",ui.reachesDonate&&ui.closesAfterGo,ui);
+add("clipboard reports FAILURE when execCommand returns false",
+    ui.failureReported&&ui.notClaimedCopied,ui);
+add("clipboard reports success when it really copied",ui.successReported,ui);
+
 add("no uncaught exception",crashes.length===0,crashes);
 
 await b.close(); srv.close();

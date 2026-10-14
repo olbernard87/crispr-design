@@ -185,6 +185,23 @@ $("shareBtn").onclick=e=>{
   copy(url,"st1",e.currentTarget);
 };
 $("exportBtn").onclick=exportProject;
+
+/* Redesign with a different synonymous codon. The parser defaults to the
+   fewest substitutions; this lets the user take any of the others, which is
+   the point of listing them. */
+document.addEventListener("click",async e=>{
+  const b=e.target.closest&&e.target.closest("[data-codon]");
+  if(!b||b.disabled) return;
+  const {setForcedCodon,designPrime:dp}=await import("./tabs/prime.js");
+  setForcedCodon(b.dataset.codon);
+  await dp();
+});
+/* Editing the requested change invalidates the forced codon: it belonged to
+   the previous residue. */
+$("xEdit").addEventListener("input",async()=>{
+  const {setForcedCodon}=await import("./tabs/prime.js");
+  setForcedCodon(null);
+});
 /* ---------- event subscriptions ----------
    ui/render.js and ui/map.js announce intent rather than calling upward. */
 document.addEventListener("exon:choose", e => chooseExon(e.detail.n));

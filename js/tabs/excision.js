@@ -102,12 +102,15 @@ export async function designExcision(){
         for(let Ln=18;Ln<=26;Ln++){
           const st=e-Ln+1; if(st-winA<0) continue;
           const P1=primerStats(dna.slice(st-winA,e-winA+1));
-          if(!P1.ok||P1.tm<58||P1.tm>64) continue;
+          /* Was a hard 58-64 C window on a Tm that ran ~8 C hot. With the
+             corrected nearest-neighbour set that window excluded almost every
+             AT-rich flank; primerStats' own acceptable range now governs. */
+          if(!P1.ok) continue;
           for(let s2=revStart;s2<revStart+260;s2++){
             for(let L2=18;L2<=26;L2++){
               const e2=s2+L2-1; if(e2-winA>=dna.length) continue;
               const P2=primerStats(RC(dna.slice(s2-winA,e2-winA+1)));
-              if(!P2.ok||P2.tm<58||P2.tm>64) continue;
+              if(!P2.ok) continue;
               if(Math.abs(P1.tm-P2.tm)>2) continue;
               if(dimer3(P1.seq,P2.seq)) continue;
               const wt=e2-st+1;
