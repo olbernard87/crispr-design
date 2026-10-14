@@ -262,6 +262,82 @@ const codons=Object.keys(GEN);
 const residues=[...new Set(Object.values(GEN))].filter(x=>x!=="*");
 
 /* ------------------------------------------------------------------ *
+ * RT-qPCR. 269 lines that had never been reviewed or tested.
+ * ------------------------------------------------------------------ */
+G("RT-qPCR: junction geometry and 3' end quality");
+
+/* splice() sets junc.at to the index of the FIRST base of the right exon, so
+   a primer [st,en] carries (at-st) bases on the left exon and (en-at+1) on the
+   right. The guard reads st<=at-6 && en>=at+5, which LOOKS asymmetric and is
+   not: both reduce to at least 6 nt on each side. Pinned because the next
+   person to read it will suspect an off-by-one, as I did. */
+const AT=100;
+const spansJ=(st,en)=>st<=AT-6&&en>=AT+5;
+const leftNt=st=>AT-st, rightNt=en=>en-AT+1;
+ok("a primer with 6 nt on each side spans the junction",
+   spansJ(94,105)&&leftNt(94)===6&&rightNt(105)===6);
+ok("5 nt on either side does not",!spansJ(95,104)&&!spansJ(94,104)&&!spansJ(95,105));
+ok("the guard is symmetric despite the 6/5 arithmetic",
+   [...Array(12)].every((_,i)=>{const n=i+1;
+     return spansJ(AT-n,AT+n-1)===(n>=6);}));
+
+/* Pair selection must not silently return fewer designs. On SAXO2, 143 valid
+   pairs all start within 8 nt of each other because only one exon-exon
+   junction lies downstream of the cut; the 30 nt diversity rule then kept one
+   and dropped 142, with nothing on screen to distinguish "only one exists"
+   from "many exist, all clustered". */
+/* Import the REAL picker. The first version of this block reimplemented it
+   here, so reverting the fix in js/tabs/qpcr.js left every assertion passing -
+   the test was checking its own copy. */
+const {pickPairs}=await import("../js/tabs/qpcr.js");
+const pick=cands=>{const r=pickPairs(cands);return {picked:r.picked,nInd:r.nIndependent};};
+const mkP=(fs,i)=>({fs,F:{seq:"F"+i},R:{seq:"R"+i}});
+const clustered=[427,428,429,430,431,432,433,434].map(mkP);
+const spread=[427,500,600,700].map(mkP);
+const c=pick(clustered), w=pick(spread);
+ok("a clustered pool still yields three designs, not one",c.picked.length===3,c.picked.length);
+ok("...with only the first marked independent",c.nInd===1&&c.picked.filter(p=>p.independent).length===1,
+   JSON.stringify({nInd:c.nInd,flags:c.picked.map(p=>p.independent)}));
+ok("...and the rest marked as variants",c.picked.slice(1).every(p=>!p.independent));
+ok("a well-spread pool gives three genuinely independent pairs",
+   w.picked.length===3&&w.nInd===3&&w.picked.every(p=>p.independent),
+   JSON.stringify({n:w.picked.length,nInd:w.nInd}));
+ok("a pool of one stays one",pick([mkP(427,0)]).picked.length===1);
+const qsrc=readFileSync("js/tabs/qpcr.js","utf8");
+ok("the UI is told how many were independent, so it can say so",
+   /nIndependent/.test(qsrc)&&/nCand:out\.length/.test(qsrc));
+ok("...and labels pairs beyond that as variants",
+   /independent[\s\S]{0,160}variante/.test(qsrc));
+
+/* The three 3'-end terms the Sanger tab scores and this tab ignored. They are
+   computed by the same primerStats, so the omission was silent. */
+const qpcrSrc=readFileSync("js/tabs/qpcr.js","utf8");
+const sangerSrc=readFileSync("js/tabs/primers.js","utf8");
+/* Strip comments first: the word "clamp" appears in the comment explaining the
+   fix, so a bare includes() passed even with the scoring removed. Matching
+   CODE only is the difference between a test and a reassurance. */
+const codeOnly=t=>t.replace(/\/\*[\s\S]*?\*\//g,"").replace(/\/\/[^\n]*/g,"");
+const qCode=codeOnly(qpcrSrc), sCode=codeOnly(sangerSrc);
+for(const [term,why] of [[".clamp?","a 3' GC clamp"],[".run>=4","a homopolymer run"],[".last5>3","a GC-rich last five"]]){
+  const inSanger=sCode.includes(term), inQpcr=qCode.includes(term);
+  ok(`RT-qPCR scores ${why}, as the Sanger tab does`,inSanger&&inQpcr,
+     JSON.stringify({sanger:inSanger,qpcr:inQpcr}));
+}
+/* The reverse primer is now chosen to match the forward one, not taken as the
+   first length that passes - which was always the shortest, hence the coolest
+   in a 58-63 window, hence the worst dTm. */
+ok("the reverse primer is chosen by dTm, not by the first length that passes",
+   /Math\.abs\(F2\.tm-R2\.tm\)>=Math\.abs\(F2\.tm-best\.R\.tm\)/.test(qpcrSrc));
+ok("...and the old break-on-first-hit is gone",
+   !/out\.push\(\{F:F2[\s\S]{0,120}\n\s*break;/.test(qpcrSrc));
+/* qPCR keeps a tight window for a real reason, unlike Sanger. */
+ok("RT-qPCR keeps its own tight 58-63 window",
+   (qpcrSrc.match(/tm<58\|\|\w+\.tm>63/g)||[]).length===2,
+   (qpcrSrc.match(/tm<58\|\|\w+\.tm>63/g)||[]).length);
+/* Amplicon bounds: 70-200 bp is the standard qPCR range. */
+ok("the amplicon search is the standard 70-200 bp",/amp=70;amp<=200/.test(qpcrSrc));
+
+/* ------------------------------------------------------------------ *
  * Base editing. 187 lines that had no tests and had never been reviewed.
  * ------------------------------------------------------------------ */
 G("Base editing: windows, iSTOP codons, bystanders");

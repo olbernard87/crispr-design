@@ -26,6 +26,34 @@ function splice(ref,dna,winA){
   return {mrna,junc,blocks,minus};
 }
 
+/* Choose up to three pairs, preferring genuine fallbacks.
+ *
+ * Pairs separated by at least 30 nt fail independently: a SNP, a repeat or a
+ * secondary structure under one is unlikely to sit under the others. But that
+ * rule can only be met when the usable window is wide enough, and often it is
+ * not - a gene with a single exon-exon junction downstream of the cut confines
+ * every valid forward primer to a few nucleotides. On SAXO2, 143 valid pairs
+ * all start between 427 and 434, and this step used to keep ONE and drop 142
+ * usable designs, leaving no way to tell "only one is possible" from "many
+ * exist, all close together". The remaining slots are now filled with variants
+ * and labelled as such, which is what the Sanger tab already does.
+ *
+ * Exported so the behaviour is tested here rather than in a copy of it. */
+export function pickPairs(cands){
+  const picked=[];
+  for(const p of cands){ if(picked.every(q=>Math.abs(q.fs-p.fs)>=30)) picked.push(p); if(picked.length===3) break; }
+  const nIndependent=picked.length;
+  if(picked.length<3) for(const p of cands){
+    if(picked.length===3) break;
+    if(picked.includes(p)) continue;
+    // Not a different design if both oligos are the same sequence.
+    if(picked.some(q=>q.F.seq===p.F.seq&&q.R.seq===p.R.seq)) continue;
+    picked.push(p);
+  }
+  picked.forEach((p,i)=>{ p.independent=i<nIndependent; });
+  return {picked,nIndependent};
+}
+
 function genomicToMrna(T,g){
   for(const b of T.blocks) if(g>=b.gStart&&g<b.gEnd)
     return T.minus ? b.mStart+(b.gEnd-1-g) : b.mStart+(g-b.gStart);
@@ -73,6 +101,7 @@ export async function designQpcr(){
         for(let amp=70;amp<=200;amp++){
           const re=fs+amp-1;
           if(re>=mr.length) break;
+          let best=null;
           for(let rl=18;rl<=25;rl++){
             const rs=re-rl+1;
             if(rs<=fs+fl) continue;
@@ -80,17 +109,34 @@ export async function designQpcr(){
             if(!R2.ok||R2.tm<58||R2.tm>63) continue;
             if(Math.abs(F2.tm-R2.tm)>1.5) continue;
             if(dimer3(F2.seq,R2.seq)) continue;
+            /* Keep the reverse primer that MATCHES the forward one best, not
+               the first length that happens to pass. The loop used to break on
+               the first hit, which is always the shortest acceptable primer and
+               therefore the coolest one in the 58-63 window - a systematic bias
+               against the term this ranking weights most heavily. */
+            if(best&&Math.abs(F2.tm-R2.tm)>=Math.abs(F2.tm-best.R.tm)) continue;
             const jf=spansJ(fs,fs+fl-1), jr=spansJ(rs,re), jin=T.junc.find(J=>J.at>fs+fl&&J.at<rs);
             const J=jf||jr||jin;
             if(!J) continue;
             const gSize=amp+(J.intron>0?J.intron:0);
             const dCut=cutM>=0?(fs-cutM):null;
+            /* 3'-end quality, which this tab computed and then ignored while
+               the Sanger tab next door scored all three. A missing GC clamp, a
+               homopolymer run and a GC-rich last five bases all promote
+               mispriming, and qPCR is LESS forgiving of that than Sanger: a
+               non-specific product is not a messy trace, it is signal. Same
+               terms and weights as js/tabs/primers.js, so the two tabs cannot
+               disagree about what a good primer is. */
+            const ends=(F2.clamp?0:1)+(R2.clamp?0:1)
+                      +(F2.run>=4?1.5:0)+(R2.run>=4?1.5:0)
+                      +(F2.last5>3?1:0)+(R2.last5>3?1:0);
             const pen=Math.abs(F2.tm-R2.tm)*3+Math.abs((F2.tm+R2.tm)/2-60)*2
               +Math.abs(amp-120)/15+((jf||jr)?0:2)+(J.intron<1000?2:0)
+              +ends
               +(dCut!=null&&dCut>=0?Math.min(dCut,2000)/800:4);
-            out.push({F:F2,R:R2,amp,fs,re,J,spanning:!!(jf||jr),gSize,dCut,pen});
-            break;
+            best={F:F2,R:R2,amp,fs,re,J,spanning:!!(jf||jr),gSize,dCut,pen};
           }
+          if(best) out.push(best);
         }
       }
     }
@@ -102,8 +148,7 @@ export async function designQpcr(){
       return;
     }
     out.sort((x,y)=>x.pen-y.pen);
-    const picked=[];
-    for(const p of out){ if(picked.every(q=>Math.abs(q.fs-p.fs)>=30)) picked.push(p); if(picked.length===3) break; }
+    const {picked,nIndependent}=pickPairs(out);
     // Junctions downstream of the cut: the set a catalogue assay must fall in
     // to read NMD decay. Genomic coordinates are given because vendors number
     // exons against their own RefSeq, which rarely matches ours.
@@ -113,6 +158,7 @@ export async function designQpcr(){
               gPos:T.minus?L.gStart:L.gEnd, dCut:cutM>=0?J.at-cutM:null};
     });
     S.qpcr={gene,species,chrom:loc.chrom,ref:ref.name,cutM,mlen:mr.length,nExons:T.blocks.length,picked,
+            nCand:out.length,nIndependent,
             okJunc,chem:$("qChem").value,vendor:$("qVendor").value,spacer};
     say("stQ","");
     renderQpcr();
@@ -132,7 +178,10 @@ export function renderQpcr(){
         <label style="display:inline-flex;align-items:center;gap:6px;font-weight:600;cursor:pointer">
           <input type="checkbox" class="qpick" data-pair="${i}" checked style="width:auto;margin:0">
           ${fr?`Paire n° ${i+1}`:`Pair #${i+1}`}</label>
-        ${i===0?'<span class="chip c-pass">'+(fr?"recommandée":"recommended")+'</span>':''}</h3>
+        ${i===0?'<span class="chip c-pass">'+(fr?"recommandée":"recommended")+'</span>':''}
+        ${i>0?(p.independent
+          ?`<span class="chip c-mut">${fr?"repli indépendant":"independent fallback"}</span>`
+          :`<span class="chip c-warn">${fr?"variante":"variant"}</span>`):''}</h3>
       <div class="well" style="margin-top:0"><table>
         <thead><tr><th></th><th>${fr?"Séquence 5′→3′":"Sequence 5′→3′"}</th><th class="num-c">nt</th><th class="num-c">Tm °C</th><th class="num-c">GC %</th></tr></thead>
         <tbody>${row("FORWARD",p.F)}${row("REVERSE",p.R)}</tbody></table></div>
@@ -158,6 +207,9 @@ export function renderQpcr(){
     <div class="note warn">${fr
       ?`<b>La RT-qPCR ne démontre pas un knock-out.</b> Elle mesure la quantité d'ARNm, pas la protéine. Un indel décalant le cadre crée un codon stop prématuré que le NMD dégrade, d'où la baisse attendue — c'est pourquoi ces amorces sont placées en aval de la coupure. Mais un indel en phase, ou situé dans le dernier exon, échappe au NMD : l'ARNm reste normal alors que la protéine peut être perdue. L'inverse existe aussi, un ARNm effondré avec une protéine tronquée encore active. Confirmez toujours au niveau protéique.`
       :`<b>RT-qPCR does not demonstrate a knockout.</b> It measures mRNA, not protein. A frameshifting indel creates a premature stop codon that NMD degrades, hence the expected drop — which is why these primers sit downstream of the cut. But an in-frame indel, or one in the last exon, escapes NMD: the mRNA stays normal while the protein may be lost. The reverse happens too, a collapsed mRNA with a still-active truncated protein. Always confirm at the protein level.`}</div>
+    ${Q.nIndependent<Q.picked.length?`<div class="note warn">${fr
+      ?`<b>Ces paires ne sont pas des replis indépendants.</b> ${Q.nCand} paires satisfont tous les critères, mais leurs amorces sens démarrent toutes à moins de 30 nt les unes des autres : ${Q.gene} n'offre qu'une fenêtre étroite en aval de la coupure, le plus souvent parce qu'une seule jonction exon-exon s'y trouve. Les paires au-delà de la n° ${Q.nIndependent} sont donc des <b>variantes du même amplicon</b> : si la première échoue pour une raison liée à la région — SNP, structure secondaire, bloc GC — les autres échoueront aussi. Pour un vrai repli, ciblez une autre jonction dans la liste ci-dessous.`
+      :`<b>These pairs are not independent fallbacks.</b> ${Q.nCand} pairs meet every criterion, but their forward primers all start within 30 nt of one another: ${Q.gene} offers only a narrow window downstream of the cut, usually because just one exon-exon junction lies there. Pairs beyond number ${Q.nIndependent} are therefore <b>variants of the same amplicon</b>: if the first fails for a reason tied to the region — a SNP, secondary structure, a GC block — the others will fail too. For a genuine fallback, target another junction from the list below.`}</div>`:""}
     ${Q.picked.some(p=>p.gSize<700)?`<div class="note warn"><b>${fr?"Introns trop courts pour vous protéger.":"Introns too short to protect you."}</b> ${fr
       ?`Les introns de ${Q.gene} sont si petits que l'ADN génomique donnerait un produit de taille voisine de l'amplicon ADNc. Franchir une jonction exon-exon ne suffit alors pas : traitement DNase sur l'ARN et contrôle sans transcriptase inverse sont indispensables, et la courbe de fusion doit être examinée.`
       :`${Q.gene}'s introns are so small that genomic DNA would give a product close in size to the cDNA amplicon. Spanning an exon-exon junction is then not enough: DNase treatment of the RNA and a no-reverse-transcriptase control are indispensable, and the melt curve must be inspected.`}</div>`:""}
