@@ -335,9 +335,19 @@ ok("the reverse primer is chosen by dTm, not by the first length that passes",
 ok("...and the old break-on-first-hit is gone",
    !/out\.push\(\{F:F2[\s\S]{0,120}\n\s*break;/.test(qpcrSrc));
 /* qPCR keeps a tight window for a real reason, unlike Sanger. */
-ok("RT-qPCR keeps its own tight 58-63 window",
-   (qpcrSrc.match(/tm<58\|\|\w+\.tm>63/g)||[]).length===2,
-   (qpcrSrc.match(/tm<58\|\|\w+\.tm>63/g)||[]).length);
+/* Both primers are gated, but the reverse candidates are now built up front
+   so its gate reads positively. Counting one spelling made this assertion a
+   test of the syntax rather than of the rule. */
+const tmGates=(qpcrSrc.match(/tm<58\|\|\w+\.tm>63/g)||[]).length
+             +(qpcrSrc.match(/tm>=58&&\w+\.tm<=63/g)||[]).length;
+ok("RT-qPCR keeps its own tight 58-63 window on both primers",tmGates===2,tmGates);
+/* The reverse candidates must be built once per end position, not rebuilt in
+   the innermost loop: measured at 7.24 million primerStats calls and 23.8 s
+   on CFTR in the browser, against 94632 calls hoisted. */
+ok("reverse primers are built once per end position, not inside the pairing",
+   /revCache/.test(qpcrSrc)&&/for\(const \{P:R2,rs\} of revFor\(re\)\)/.test(qpcrSrc));
+ok("...and nothing recomputes a reverse primer inside the amp loop",
+   !/for\(let amp[\s\S]{0,400}mk\(RC\(/.test(qpcrSrc));
 /* Amplicon bounds: 70-200 bp is the standard qPCR range. */
 ok("the amplicon search is the standard 70-200 bp",/amp=70;amp<=200/.test(qpcrSrc));
 
