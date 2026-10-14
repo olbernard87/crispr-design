@@ -347,9 +347,12 @@ export function renderFinal(){
     if(best.gcSevere) floor.push(fr
       ? `son GC de ${best.gc.toFixed(0)} % sort de la fourchette 25–85 %, où le spacer s'hybride mal quoi qu'en dise un score`
       : `its GC of ${best.gc.toFixed(0)} % falls outside 25–85 %, where the spacer hybridises badly whatever a score says`);
+    /* Named for what it is. The term carries real weight in the ranking, so
+       the sentence that explains a low one has to say which model produced it
+       and that better ones exist off-site. */
     if(best.oofFinal!=null&&best.oofFinal<40) floor.push(fr
-      ? `son score out-of-frame de ${best.oofFinal.toFixed(0)}/100 annonce que la majorité des délétions prédites resteraient dans le cadre de lecture`
-      : `its out-of-frame score of ${best.oofFinal.toFixed(0)}/100 predicts that most deletions would stay in frame`);
+      ? `son score out-of-frame de ${best.oofFinal.toFixed(0)}/100 annonce que la majorité des délétions prédites resteraient dans le cadre de lecture — heuristique de Bae 2014, à confirmer avec <a href="https://indelphi.giffordlab.mit.edu/" target="_blank" rel="noopener">inDelphi</a> ou <a href="https://partslab.sanger.ac.uk/FORECasT" target="_blank" rel="noopener">FORECasT</a>`
+      : `its out-of-frame score of ${best.oofFinal.toFixed(0)}/100 predicts that most deletions would stay in frame — Bae 2014 heuristic, worth confirming with <a href="https://indelphi.giffordlab.mit.edu/" target="_blank" rel="noopener">inDelphi</a> or <a href="https://partslab.sanger.ac.uk/FORECasT" target="_blank" rel="noopener">FORECasT</a>`);
   }
   const altEx=short
     ? S.exons.filter(e=>e.score>0&&e.n!==S.exon.n).sort((a,b)=>b.score-a.score||b.cl-a.cl).slice(0,3)
