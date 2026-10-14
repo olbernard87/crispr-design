@@ -7,16 +7,60 @@ import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 
-const BE_WINDOW={cbe:[4,8],abe:[4,9]};
+/* Editing windows, protospacer positions counting the PAM as 21-23, for the
+   editors this tab actually names in its selector: BE4max and ABE8e.
+   Richter et al., Nat Biotechnol 2020 (doi 10.1038/s41587-020-0453-z),
+   verbatim: "Editing windows of ABE8e variants are now consistent with those
+   of the corresponding CBEs: positions 4-8 for SpABE8e". The same paper notes
+   the OLDER ABE7.10 is "slightly narrower (typically, protospacer positions
+   4-7)".
+   This file had abe:[4,9], which matches neither: 4-9 is the window Gaudelli
+   et al. 2017 report for ABE6.3, ABE7.8 and ABE7.9, variants nobody reaches
+   for now. The extra position was wrong in both directions - it offered
+   position-9 targets that SpABE8e edits poorly, and counted position-9
+   bystanders that are not really edited, demoting guides that were fine. */
+export const BE_WINDOW={cbe:[4,8],abe:[4,8]};
+/* Kept so the UI can say which editor the window belongs to. */
+export const BE_EDITOR={cbe:"BE4max",abe:"ABE8e"};
 
 const PAM_RX={NGG:/^.GG$/,NG:/^.G./,NRN:/^.[AG]./};
 
 export function pamOk(p,kind){ const rx=PAM_RX[kind]; return !!p&&p.length===3&&rx.test(p); }
 
+/* The four codons a C-to-T editor can turn into a stop, and where.
+ *  CAA -> TAA, CAG -> TAG, CGA -> TGA : the C is the first base, on the SENSE
+ *    strand, so the guide targets the coding strand.
+ *  TGG -> TGA and TGG -> TAG : there is no C on the sense strand. Each G pairs
+ *    with a C on the ANTISENSE strand, so editing that C to T reads as G-to-A
+ *    on the sense strand. Offset 2 gives TGA, offset 1 gives TAG.
+ * This is the canonical iSTOP set; no other codon reaches a stop by C-to-T
+ * alone. Exported so it can be checked against the genetic code rather than
+ * trusted. */
+export function istopFor(cod){
+  if(cod==="CAA") return [{off:0,side:"sense",res:"TAA"}];
+  if(cod==="CAG") return [{off:0,side:"sense",res:"TAG"}];
+  if(cod==="CGA") return [{off:0,side:"sense",res:"TGA"}];
+  if(cod==="TGG") return [{off:2,side:"anti",res:"TGA"},{off:1,side:"anti",res:"TAG"}];
+  return [];
+}
+
+/** Other editable bases inside the window, which get edited too. */
+export function bystandersIn(spacer,pos,editor){
+  const [w1,w2]=BE_WINDOW[editor], tgt=editor==="cbe"?"C":"A";
+  const out=[];
+  for(let p=w1;p<=w2;p++) if(spacer[p-1]===tgt&&p!==pos) out.push(p);
+  return out;
+}
+
 export async function designBase(){
   const fr=S.lang==="fr";
   let gene=$("bGene").value.trim(), species=$("bSpecies").value;
   const strat=$("bStrat").value, editor=$("bEditor").value, pamKind=$("bPam").value;
+  /* Delivery was hardcoded to u6, so a guide was eliminated for a T-run even
+     when the user nucleofects a synthetic sgRNA, where Pol III never runs and
+     neither the T-run nor the 5' G rule applies. The Design and Excision tabs
+     already ask; this one did not. */
+  const deliv=$("bDeliv").value;
   $("bOut").innerHTML="";
   if(!gene){ say("stB",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
   if(strat==="istop"&&editor!=="cbe"){
@@ -52,14 +96,20 @@ export async function designBase(){
             strand: strandOfC==="sense" ? (plusGene?"+":"-") : (plusGene?"-":"+"),
             label:`${cod} → ${res}`, kind:"istop", res});
         };
-        if(cod==="CAA") push(0,"sense","TAA");
-        else if(cod==="CAG") push(0,"sense","TAG");
-        else if(cod==="CGA") push(0,"sense","TGA");
-        else if(cod==="TGG"){ push(2,"anti","TGA"); push(1,"anti","TAG"); }
+        for(const t of istopFor(cod)) push(t.off,t.side,t.res);
       }
     }else{
       // Splice donor GT at each exon end, acceptor AG at each exon start.
       const byPos=m.rows.slice().sort((x,y)=>x.start-y.start);
+      /* Donor and acceptor are defined in TRANSCRIPT orientation, not genomic.
+         On a minus-strand gene the intron bases BEFORE an exon in genomic
+         coordinates are its donor, not its acceptor, and the canonical
+         dinucleotide reads AC / CT on the plus strand rather than GT / AG.
+         Labelling by genomic order alone told the user "donneur GT" while
+         pointing at an acceptor, on every minus-strand gene - which is half
+         of them. */
+      const geneMinus = ref.strand==="-";
+      const L_ACC = fr?"accepteur AG":"acceptor AG", L_DON = fr?"donneur GT":"donor GT";
       byPos.forEach((e,k)=>{
         const addSite=(g1,g2,what)=>{
           for(const g of [g1,g2]){
@@ -70,8 +120,8 @@ export async function designBase(){
             if(editor==="abe"&&ch==="T") cands.push({g,exon:e.n,strand:"-",kind:"splice",label:what+" T→C (antisens)"});
           }
         };
-        if(k>0) addSite(e.start-2,e.start-1,fr?"accepteur AG":"acceptor AG");
-        if(k<byPos.length-1) addSite(e.end,e.end+1,fr?"donneur GT":"donor GT");
+        if(k>0) addSite(e.start-2,e.start-1, geneMinus?L_DON:L_ACC);
+        if(k<byPos.length-1) addSite(e.end,e.end+1, geneMinus?L_ACC:L_DON);
       });
     }
     if(!cands.length){
@@ -108,7 +158,7 @@ export async function designBase(){
           if(win[k]===tgtBase&&p!==pos) bys.push(p);
         }
         const g={spacer,pam,strand:c.strand,cut:c.g,gc:GC(spacer),fails:[]};
-        gates(g,{deliv:"u6"});
+        gates(g,{deliv});
         hits.push({...c,spacer,pam,pos,bystanders:bys,gc:g.gc,fails:g.fails,warns:g.warns||[],needG:!!g.needG,
           exonRow:m.rows.find(e=>e.n===c.exon)});
       }
@@ -116,16 +166,25 @@ export async function designBase(){
     const clean=hits.filter(h=>!h.fails.length);
     if(!clean.length){
       say("stB","");
+      /* Two different failures were reported with one sentence blaming the
+         PAM. If protospacers WERE found and every one died on a gate, saying
+         "no PAM reaches it" sends the user to widen the PAM, which cannot
+         help. Name the actual cause. */
+      const gated=hits.length>0;
       $("bOut").innerHTML=`<div class="note warn">${fr
-        ?`${cands.length} bases convertibles trouvées, mais aucune n'est accessible avec un PAM ${pamKind} dans la fenêtre d'édition. Essayez un PAM élargi (SpG ou SpRY).`
-        :`${cands.length} convertible bases found, but none is reachable with an ${pamKind} PAM inside the editing window. Try a relaxed PAM (SpG or SpRY).`}</div>`;
+        ?(gated
+          ?`${cands.length} bases convertibles, et ${hits.length} protospacer${hits.length>1?"s":""} les plaçant bien dans la fenêtre d'édition — mais tous sont éliminés par les critères du guide${deliv==="u6"?" (le plus souvent une suite de T qui termine la transcription sous promoteur U6 — en délivrance RNP cette règle ne s'applique pas)":""}. Élargir le PAM n'y changera rien.`
+          :`${cands.length} bases convertibles trouvées, mais aucune n'est accessible avec un PAM ${pamKind} dans la fenêtre d'édition. Essayez un PAM élargi (SpG ou SpRY).`)
+        :(gated
+          ?`${cands.length} convertible bases, and ${hits.length} protospacer${hits.length>1?"s":""} placing them inside the editing window — but every one is eliminated by the guide criteria${deliv==="u6"?" (most often a T-run that terminates transcription under a U6 promoter — under RNP delivery that rule does not apply)":""}. Relaxing the PAM will not help.`
+          :`${cands.length} convertible bases found, but none is reachable with an ${pamKind} PAM inside the editing window. Try a relaxed PAM (SpG or SpRY).`)}</div>`;
       return;
     }
     clean.sort((x,y)=>
       x.bystanders.length-y.bystanders.length ||
       Math.abs(x.pos-6)-Math.abs(y.pos-6) ||
       ((y.exonRow?y.exonRow.score:0)-(x.exonRow?x.exonRow.score:0)));
-    S.base={gene,species,strat,editor,pamKind,chrom:loc.chrom,ref:ref.name,
+    S.base={gene,species,strat,editor,pamKind,deliv,chrom:loc.chrom,ref:ref.name,
             nCand:cands.length,hits:clean.slice(0,12)};
     say("stB","");
     renderBase();

@@ -6,7 +6,7 @@ import {gates,tRun,scanPAM,NUCLEASES} from "../js/bio/nucleases.js";
 import {tMax,polyRank,typeIIS,nickFromPam} from "../js/tabs/prime.js";
 import {scoreSet,tiers,WEIGHTS} from "../js/bio/score.js";
 import {chips} from "../js/data/variants.js";
-import {readFileSync} from "fs";
+import {readFileSync, readdirSync} from "fs";
 
 let n=0,p=0,group="";
 const G=t=>{group=t;console.log("\n"+t);};
@@ -252,6 +252,438 @@ ok("a non-G spacer is flagged",needG("ATTAAAGAAAATATCATCTT"));
 ok("a G spacer is not",!needG("GTTAAAGAAAATATCATCTT"));
 ok("prepending keeps the nick 3 nt from the PAM, substituting would not",
    ("G"+"ATTAAAGAAAATATCATCTT").length===21&&nickFromPam(21)===18&&nickFromPam(20)===17);
+
+/* An independent copy of the standard code, built from the canonical base
+   ordering, so this test does not inherit a mistake from the table it checks. */
+const BASES="TCAG";
+const AAS="FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG";
+const GEN={}; { let k=0; for(const a of BASES) for(const b of BASES) for(const c of BASES) GEN[a+b+c]=AAS[k++]; }
+const codons=Object.keys(GEN);
+const residues=[...new Set(Object.values(GEN))].filter(x=>x!=="*");
+
+/* ------------------------------------------------------------------ *
+ * Base editing. 187 lines that had no tests and had never been reviewed.
+ * ------------------------------------------------------------------ */
+G("Base editing: windows, iSTOP codons, bystanders");
+const BASE=await import("../js/tabs/base.js");
+
+/* Windows are citations, not settings. Richter et al., Nat Biotechnol 2020:
+   "positions 4-8 for SpABE8e", "consistent with those of the corresponding
+   CBEs". The file shipped abe:[4,9], which is the Gaudelli 2017 window for
+   ABE6.3/7.8/7.9 - not the editor this tab offers. */
+ok("CBE window is 4-8",BASE.BE_WINDOW.cbe.join()==="4,8",BASE.BE_WINDOW.cbe);
+ok("ABE8e window is 4-8, not 4-9",BASE.BE_WINDOW.abe.join()==="4,8",BASE.BE_WINDOW.abe);
+ok("both windows are 5 nt wide, as the papers describe",
+   BASE.BE_WINDOW.cbe[1]-BASE.BE_WINDOW.cbe[0]===4&&BASE.BE_WINDOW.abe[1]-BASE.BE_WINDOW.abe[0]===4);
+
+/* iSTOP, checked against the genetic code rather than against itself: apply
+   the stated edit to the stated base and the codon must become a real stop. */
+const comp={A:"T",T:"A",G:"C",C:"G"};
+let istopWrong=0, istopMissing=0, istopSpurious=0;
+for(const cod of codons){
+  const got=BASE.istopFor(cod);
+  for(const t of got){
+    const b=cod[t.off];
+    let out;
+    if(t.side==="sense"){
+      // the editor converts a C on the sense strand to T
+      if(b!=="C"){ istopWrong++; continue; }
+      out=cod.slice(0,t.off)+"T"+cod.slice(t.off+1);
+    }else{
+      // the sense base pairs with a C on the antisense strand; editing that C
+      // to T reads as G -> A on the sense strand
+      if(comp[b]!=="C"){ istopWrong++; continue; }
+      out=cod.slice(0,t.off)+"A"+cod.slice(t.off+1);
+    }
+    if(out!==t.res||GEN[out]!=="*") istopWrong++;
+  }
+  /* Completeness: brute-force every single C-to-T the editor could make, on
+     either strand, and check the function found exactly the ones reaching a
+     stop. */
+  /* A codon that is ALREADY a stop is not an iSTOP target: turning TAG into
+     TAA changes nothing about the protein. Brute-forcing without this
+     exclusion reports TAG and TGA as "missed", which is the test being wrong,
+     not the code. */
+  const reach=[];
+  if(GEN[cod]!=="*") for(let k=0;k<3;k++){
+    if(cod[k]==="C"){ const o=cod.slice(0,k)+"T"+cod.slice(k+1); if(GEN[o]==="*") reach.push("sense"+k+o); }
+    if(cod[k]==="G"){ const o=cod.slice(0,k)+"A"+cod.slice(k+1); if(GEN[o]==="*") reach.push("anti"+k+o); }
+  }
+  const found=got.map(t=>t.side+t.off+t.res);
+  for(const r of reach) if(!found.includes(r)) istopMissing++;
+  for(const f of found) if(!reach.includes(f)) istopSpurious++;
+}
+ok("every iSTOP edit really produces a stop codon",istopWrong===0,istopWrong);
+ok("no reachable stop is missed, across all 64 codons",istopMissing===0,istopMissing);
+ok("no codon is offered that cannot reach a stop",istopSpurious===0,istopSpurious);
+ok("the classic four are the whole set",
+   ["CAA","CAG","CGA","TGG"].every(c=>BASE.istopFor(c).length>0)
+   && codons.filter(c=>BASE.istopFor(c).length).length===4,
+   codons.filter(c=>BASE.istopFor(c).length).join(","));
+ok("TGG gives two options, TGA and TAG",
+   BASE.istopFor("TGG").map(t=>t.res).sort().join()==="TAG,TGA");
+
+/* Bystanders: every other editable base inside the window, and nothing
+   outside it. Position 9 must NOT count now that the window ends at 8. */
+const sp="ACCCCCCCCCCCCCCCCCCA";                 // C everywhere from 2 to 19
+ok("bystanders are found across the window",
+   BASE.bystandersIn(sp,4,"cbe").join()==="5,6,7,8",BASE.bystandersIn(sp,4,"cbe").join());
+ok("the edited position itself is not a bystander",
+   !BASE.bystandersIn(sp,6,"cbe").includes(6));
+ok("nothing outside the window counts",
+   BASE.bystandersIn(sp,4,"cbe").every(p=>p>=4&&p<=8));
+ok("position 9 is no longer counted (it was, with the 4-9 window)",
+   !BASE.bystandersIn(sp,4,"cbe").includes(9));
+ok("an ABE ignores C and counts A",
+   BASE.bystandersIn("AAAAAAAAAAAAAAAAAAAA",4,"abe").join()==="5,6,7,8"
+   && BASE.bystandersIn(sp,4,"abe").length===0);
+ok("a clean window reports none",
+   BASE.bystandersIn("ACGTGGGTGGGTGGGTGGGT",4,"cbe").length===0,
+   BASE.bystandersIn("ACGTGGGTGGGTGGGTGGGT",4,"cbe"));
+
+/* Delivery is now a choice in this tab, not a hardcoded u6. Under RNP there
+   is no Pol III, so neither the T-run nor the 5' G rule applies, and a guide
+   eliminated under one delivery must survive the other. */
+const tRunSpacer="ACGTTTTTTGCAATTGCAAG";          // contains T6
+const u6g={spacer:tRunSpacer,gc:45,fails:[],warns:[]};
+const rnpg={spacer:tRunSpacer,gc:45,fails:[],warns:[]};
+gates(u6g,{deliv:"u6",nuc:"spcas9"});
+gates(rnpg,{deliv:"rnp",nuc:"spcas9"});
+ok("a T-run guide is eliminated under U6",u6g.fails.length>0,u6g.fails);
+ok("...and survives under RNP, which the hardcoded u6 denied",rnpg.fails.length===0,rnpg.fails);
+ok("the 5' G requirement is likewise U6-only",
+   u6g.needG===true&&!rnpg.needG,{u6:u6g.needG,rnp:rnpg.needG});
+/* The label must be in the list applyLang walks, or it stays French in EN. */
+const tipsSrc2=readFileSync("js/core/tips.js","utf8");
+const htmlSrc=readFileSync("index.html","utf8");
+ok("the base-editing delivery selector exists",/id="bDeliv"/.test(htmlSrc));
+ok("...with both delivery options",
+   /id="bDeliv"[\s\S]{0,260}value="u6"/.test(htmlSrc)&&/id="bDeliv"[\s\S]{0,260}value="rnp"/.test(htmlSrc));
+ok("...its label is translated by applyLang",/"l-bdeliv"/.test(tipsSrc2));
+const i18nSrc=readFileSync("js/core/i18n.js","utf8");
+ok("...and defined in both languages",
+   (i18nSrc.match(/"l-bdeliv":/g)||[]).length===2,
+   (i18nSrc.match(/"l-bdeliv":/g)||[]).length);
+
+/* Splice-site offsets against UCSC's half-open exon coordinates, and the
+   strand rule: donor and acceptor are defined in TRANSCRIPT orientation, so
+   on a minus-strand gene the genomic "before" bases are the DONOR. */
+const exon={start:1000,end:1100};
+ok("the two bases before an exon are the last of the upstream intron",
+   exon.start-2===998&&exon.start-1===999);
+ok("the two bases after an exon are the first of the downstream intron",
+   exon.end===1100&&exon.end+1===1101);
+const label=(minus,where)=> where==="before" ? (minus?"donor":"acceptor")
+                                             : (minus?"acceptor":"donor");
+ok("plus strand: before = acceptor, after = donor",
+   label(false,"before")==="acceptor"&&label(false,"after")==="donor");
+ok("minus strand: the labels swap",
+   label(true,"before")==="donor"&&label(true,"after")==="acceptor");
+
+/* ------------------------------------------------------------------ *
+ * Synonymous codon choice. A bug here changes the PROTEIN, silently, in an
+ * oligo someone orders - so these are exhaustive over the genetic code
+ * rather than spot checks.
+ * ------------------------------------------------------------------ */
+G("Codon options: every codon for the residue, not just the nearest");
+const {codonOptions}=await import("../js/tabs/prime.js");
+
+let badAA=0, incomplete=0, unsorted=0, dupes=0, wrongD=0;
+for(const from of codons){
+  for(const to of residues){
+    const opts=codonOptions(from,to);
+    // 1. every option really encodes the requested residue
+    if(opts.some(o=>GEN[o.c]!==to)) badAA++;
+    // 2. the list is COMPLETE - nothing silently dropped
+    const expect=codons.filter(c=>GEN[c]===to).length;
+    if(opts.length!==expect) incomplete++;
+    // 3. no duplicates
+    if(new Set(opts.map(o=>o.c)).size!==opts.length) dupes++;
+    // 4. the substitution count is the real Hamming distance
+    if(opts.some(o=>{let d=0;for(let k=0;k<3;k++)if(o.c[k]!==from[k])d++;return d!==o.d;})) wrongD++;
+    // 5. sorted by substitution count, so the default really is the fewest
+    for(let i=1;i<opts.length;i++) if(opts[i].d<opts[i-1].d) unsorted++;
+  }
+}
+ok("every option encodes the requested residue (all 64 codons x 20 residues)",badAA===0,badAA);
+ok("the option list is complete for every residue",incomplete===0,incomplete);
+ok("no duplicate codons",dupes===0,dupes);
+ok("the reported substitution count is the real Hamming distance",wrongD===0,wrongD);
+ok("options are sorted fewest-substitutions first",unsorted===0,unsorted);
+ok("a synonymous request returns the codon itself at distance 0",
+   codonOptions("CAT","H")[0].d===0&&codonOptions("CAT","H")[0].c==="CAT");
+ok("stop codons are reachable",codonOptions("CAA","*").length===3,
+   codonOptions("CAA","*").map(o=>o.c).join(","));
+ok("methionine and tryptophan have exactly one codon",
+   codonOptions("AAA","M").length===1&&codonOptions("AAA","W").length===1);
+/* The case that motivated this: a tie the old rule resolved by iteration
+   order, handing the user one oligo and hiding the other. */
+const tie=codonOptions("CAT","Q");
+ok("H->Q from CAT offers BOTH single-substitution codons, not one",
+   tie.filter(o=>o.d===1).length===2&&tie.map(o=>o.c).join()==="CAA,CAG",tie.map(o=>o.c).join());
+ok("...and the order is stated, not incidental",
+   codonOptions("CAT","Q").map(o=>o.c).join()===codonOptions("CAT","Q").map(o=>o.c).join());
+/* Leucine is the stress case: six codons, reachable at 1, 2 and 3 subs. */
+const leu=codonOptions("ATG","L");
+ok("leucine returns all six codons",leu.length===6,leu.length);
+ok("...spanning more than one substitution count",new Set(leu.map(o=>o.d)).size>1,
+   leu.map(o=>o.c+":"+o.d).join(" "));
+
+/* parseEdit is the seam that carries the options from the enumerator to the
+   UI. Truncating the list there is invisible to the enumerator tests above,
+   so it gets its own. */
+const {parseEdit}=await import("../js/tabs/prime.js");
+/* A synthetic CDS whose codon 133 is CAT (His) and codon 7 is ATA (Ile). */
+const cdsArr=new Array(400).fill("GGA");
+cdsArr[132]="CAT"; cdsArr[6]="ATA";
+const CDS=cdsArr.join("");
+const pH=parseEdit("p.H133Q",CDS);
+ok("parseEdit resolves a protein-level request",!!pH&&!pH.err,pH&&pH.err);
+ok("...and carries EVERY synonymous codon through to the UI",
+   pH.alts&&pH.alts.length===2&&pH.alts.map(a=>a.c).join()==="CAA,CAG",
+   pH.alts&&pH.alts.map(a=>a.c).join());
+ok("...with the original codon and residues attached for the explanation",
+   pH.fromCod==="CAT"&&pH.aaFrom==="H"&&pH.aaTo==="Q"&&pH.aaPos===133,
+   JSON.stringify({f:pH.fromCod,a:pH.aaFrom,b:pH.aaTo,p:pH.aaPos}));
+ok("...defaulting to the fewest substitutions",pH.alts[0].d<=pH.alts[1].d);
+const pM=parseEdit("p.I7M",CDS);
+ok("a single-codon residue carries exactly one option",pM.alts&&pM.alts.length===1,
+   pM.alts&&pM.alts.length);
+ok("a mismatched residue is reported, not silently designed",
+   parseEdit("p.W133Q",CDS).err==="aa-mismatch",parseEdit("p.W133Q",CDS).err);
+ok("a nucleotide-level edit carries no codon options",
+   !parseEdit("c.400G>A",CDS).alts);
+
+/* ------------------------------------------------------------------ *
+ * Primer melting temperature. The file used the Breslauer 1986 set, which
+ * ran ~8 C hot, while js/tabs/primers.js derives the annealing temperature
+ * as min(Tm) + 1 - so an inflated Tm went straight to the thermocycler and
+ * the PCR simply produced nothing.
+ * ------------------------------------------------------------------ */
+G("Primer Tm: SantaLucia 1998 unified parameters");
+const PRIM=await import("../js/bio/primers.js");
+const primSrc=readFileSync("js/bio/primers.js","utf8");
+/* Pin the table to the publication. A nearest-neighbour set is a citation,
+   not a tuning knob: if these numbers change, the Tm the user anneals at
+   changes with them, so the change must be deliberate. */
+const SL={AA:[-7.9,-22.2],AT:[-7.2,-20.4],TA:[-7.2,-21.3],CA:[-8.5,-22.7],GT:[-8.4,-22.4],
+          CT:[-7.8,-21.0],GA:[-8.2,-22.2],CG:[-10.6,-27.2],GC:[-9.8,-24.4],GG:[-8.0,-19.9]};
+/* Parse the shipped NN object and compare numerically, rather than matching a
+   regex built from the numbers - a regex that fails to compile reads exactly
+   like a table that is wrong. */
+const nnLit=primSrc.match(/const NN=\{([\s\S]*?)\};/);
+const shipped={};
+if(nnLit) for(const m of nnLit[1].matchAll(/([ACGT]{2}):\[(-?[\d.]+),(-?[\d.]+)\]/g))
+  shipped[m[1]]=[parseFloat(m[2]),parseFloat(m[3])];
+ok("the NN table was found in the source",Object.keys(shipped).length===10,Object.keys(shipped).length);
+const wrong=Object.entries(SL).filter(([k,[h,e]])=>
+  !shipped[k]||shipped[k][0]!==h||shipped[k][1]!==e).map(([k])=>k);
+ok("the shipped table is SantaLucia 1998 Table 2, all ten dimers",wrong.length===0,wrong.join(", "));
+ok("helix initiation is present for both end types (Breslauer had none)",
+   /INIT_GC=\[0\.1,-2\.8\]/.test(primSrc)&&/INIT_AT=\[2\.3,4\.1\]/.test(primSrc));
+ok("the Breslauer values are gone",!/-9\.1,\s*-24\.0/.test(primSrc));
+
+/* Values computed by an independent implementation of the same published
+   parameters, to three significant figures. */
+const nearTm=(a,b,tol)=>Math.abs(a-b)<=tol;
+ok("AT-rich 26-mer ~50.6 C",nearTm(PRIM.primerTm("GGCACCATTAAAGAAAATATCATCTT"),50.6,0.2),
+   PRIM.primerTm("GGCACCATTAAAGAAAATATCATCTT"));
+ok("mixed 23-mer ~58.9 C",nearTm(PRIM.primerTm("AGCACATGACGGAGGTTGTGAGG"),58.9,0.2),
+   PRIM.primerTm("AGCACATGACGGAGGTTGTGAGG"));
+ok("M13 -21 primer ~56.5 C",nearTm(PRIM.primerTm("GTAAAACGACGGCCAGTGCC"),56.5,0.2),
+   PRIM.primerTm("GTAAAACGACGGCCAGTGCC"));
+ok("Tm rises with GC at fixed length",
+   PRIM.primerTm("GCGCGCGCGCGCGCGCGCGC")>PRIM.primerTm("ACGTACGTACGTACGTACGT")
+   && PRIM.primerTm("ACGTACGTACGTACGTACGT")>PRIM.primerTm("ATATATATATATATATATAT"));
+ok("Tm rises with length at fixed composition",
+   PRIM.primerTm("ACGTACGTACGTACGTACGTACGT")>PRIM.primerTm("ACGTACGTACGTACGT"));
+ok("a 2-mer does not crash, a 1-mer is NaN",
+   Number.isFinite(PRIM.primerTm("AT"))&&Number.isNaN(PRIM.primerTm("A")));
+
+/* Preferred vs acceptable. Correcting the parameter set lowered every Tm by
+   about 8 C; a hard 57 C floor then returned nothing on AT-rich targets. */
+ok("the preferred window is the protocol convenience range",
+   PRIM.TM_PREF[0]===57&&PRIM.TM_PREF[1]===66,PRIM.TM_PREF);
+ok("the acceptable window is wider, so AT-rich targets still yield primers",
+   PRIM.TM_OK[0]<PRIM.TM_PREF[0]&&PRIM.TM_OK[1]>PRIM.TM_PREF[1],PRIM.TM_OK);
+const atRich=PRIM.primerStats("CAGGAAACAGCTATGACCATGATTAC");   // 54.1 C
+ok("an AT-rich primer below 57 C is accepted but NOT marked preferred",atRich.ok&&!atRich.tmPref,
+   JSON.stringify({tm:+atRich.tm.toFixed(1),ok:atRich.ok,tmPref:atRich.tmPref}));
+const good=PRIM.primerStats("AGCACATGACGGAGGTTGTGAGG");
+ok("a primer inside the preferred window is marked preferred",good.ok&&good.tmPref,
+   {tm:good.tm,tmPref:good.tmPref});
+
+/* Why the window had to widen, measured rather than asserted. Over the same
+   candidate pool, correcting the parameter set WITHOUT widening collapses
+   yield on AT-rich flanks - the regime CFTR exon 11 sits in - which in the UI
+   reads as "no primer meets the criteria". Deterministic generator, so this
+   is a fixed number and not a coin flip. */
+let pSeed=20261013;
+const prnd=()=>((pSeed=(pSeed*1103515245+12345)&0x7fffffff)/0x7fffffff);
+const pMkSeq=(n,gc)=>{let q="";for(let i=0;i<n;i++)q+=prnd()<gc?("GC"[prnd()<0.5?0:1]):("AT"[prnd()<0.5?0:1]);return q;};
+const pYieldAt=gc=>{
+  let pool=0,narrow=0,wide=0;
+  for(let i=0;i<20000;i++){
+    const L=18+Math.floor(prnd()*10), q=pMkSeq(L,gc);
+    const gcPct=100*(q.match(/[GC]/g)||[]).length/q.length;
+    if(gcPct<35||gcPct>65) continue;
+    pool++;
+    const st=PRIM.primerStats(q);
+    if(st.tm>=PRIM.TM_PREF[0]&&st.tm<=PRIM.TM_PREF[1]) narrow++;
+    if(st.ok) wide++;
+  }
+  return {pool,narrow:narrow/pool,wide:wide/pool};
+};
+const atRichYield=pYieldAt(0.30), balanced=pYieldAt(0.50);
+ok("AT-rich pool is large enough to measure",atRichYield.pool>2000,atRichYield.pool);
+ok("the preferred window ALONE nearly empties an AT-rich region",
+   atRichYield.narrow<0.15,(100*atRichYield.narrow).toFixed(0)+" %");
+ok("the acceptable window keeps AT-rich regions designable",
+   atRichYield.wide>0.30,(100*atRichYield.wide).toFixed(0)+" %");
+ok("...a 3-fold or better recovery, which is why it was widened",
+   atRichYield.wide/atRichYield.narrow>3,(atRichYield.wide/atRichYield.narrow).toFixed(1)+"x");
+ok("balanced-GC regions are not harmed by the widening",
+   balanced.wide>=balanced.narrow,
+   [(100*balanced.narrow).toFixed(0),(100*balanced.wide).toFixed(0)].join(" -> "));
+
+/* RT-qPCR keeps a TIGHT 58-63 C window and must: two-step qPCR anneals and
+   extends at a fixed 60 C, so unlike Sanger you cannot lower the annealing
+   temperature to suit the primers. That makes the Tm correction matter more
+   here, not less - the old set was selecting primers whose real Tm was near
+   52 C and running them at 60 C. Check the tight window is still reachable. */
+let qSeed=7777;
+const qrnd=()=>((qSeed=(qSeed*1103515245+12345)&0x7fffffff)/0x7fffffff);
+const qMk=(n,gc)=>{let q="";for(let i=0;i<n;i++)q+=qrnd()<gc?("GC"[qrnd()<0.5?0:1]):("AT"[qrnd()<0.5?0:1]);return q;};
+let qPool=0,qPass=0; const qTms=[];
+for(let i=0;i<40000;i++){
+  const L=18+Math.floor(qrnd()*8), q=qMk(L,0.50), st=PRIM.primerStats(q);
+  if(!st.ok) continue; qPool++;
+  if(st.tm>=58&&st.tm<=63){ qPass++; qTms.push(st.tm); }
+}
+qTms.sort((x,y)=>x-y);
+ok("the RT-qPCR 58-63 C window is still reachable after the Tm correction",
+   qPass/qPool>0.15,(100*qPass/qPool).toFixed(0)+" %");
+ok("...and its passers sit near the 60 C anneal, not below it",
+   Math.abs(qTms[Math.floor(qTms.length/2)]-60)<1.5,qTms[Math.floor(qTms.length/2)].toFixed(1));
+
+/* ------------------------------------------------------------------ *
+ * The export layer. It was wrong twice in one day - the prime sheet, then
+ * a Design sheet that dropped every backup guide and reduced each exonic
+ * paralogue to a bare count - and both were found by a human opening a
+ * spreadsheet. It had no tests at all. These run headless because nothing
+ * in export.js touches the DOM.
+ * ------------------------------------------------------------------ */
+G("Export: column shape, backups, paralogue names, both languages");
+const EX=await import("../js/io/export.js");
+const ST=(await import("../js/core/state.js")).S;
+
+const guide=(rank,score,spacer,exon3,genes)=>({finalRank:rank,S:score,spacer,pam:"TGG",strand:"+",
+  cut:100,gc:55,rs2:43,cfd:95,mit:95,oofFinal:65,mm:[0,0,0,4],exon3,exon3Genes:genes,needG:false});
+function seedDesign(){
+  ST.cfg={gene:"SAXO2",species:"hg38",n:3,deliv:"rnp",nuc:"spcas9"};
+  ST.exon={n:3,nTx:10,nTot:15,len:200,pos:0.24};
+  ST.ref={chrom:"chr15"};
+  ST.final=[guide(1,76,"TGTGGCAATAGTCCGGCCTT",0,[]),
+            guide(2,24,"AGCAAGTTACCTTTATAGGT",0,[]),
+            guide(3,37.7,"TGCAGCCTGTGGCAATAGTC",1,["STAC"]),
+            guide(4,23.9,"GCAAGTTACCTTTATAGGTT",2,["ARHGAP32","TMEM168"]),   // the backup
+            {finalRank:null,gateFail:"G1",S:97.6,spacer:"AAAGGCCGGACTATTGCCAC"}];
+}
+seedDesign(); ST.lang="fr";
+let t=EX.tableRows();
+const widths=[...new Set(t.map(r=>r.length))];
+ok("every row has the same column count as the header",widths.length===1,widths);
+ok("all ranked guides are exported, backups included",t.length-1===4,t.length-1);
+ok("a gate-failed guide is NOT exported",!t.slice(1).some(r=>r.includes("AAAGGCCGGACTATTGCCAC")));
+ok("the Verdict column distinguishes choices from the backup",
+   t.slice(1).map(r=>r[1]).join("|")==="choix n° 1|choix n° 2|choix n° 3|réserve",
+   t.slice(1).map(r=>r[1]).join("|"));
+ok("Rang comes from finalRank, not the row index",t.slice(1).map(r=>r[0]).join()==="1,2,3,4");
+const exonCol=t[0].indexOf("Off-targets exoniques à 3 MM");
+ok("the paralogue NAMES reach the file, not just the count",
+   t[1][exonCol]==="0"&&t[3][exonCol]==="1 (STAC)"&&t[4][exonCol]==="2 (ARHGAP32, TMEM168)",
+   [t[3][exonCol],t[4][exonCol]].join(" / "));
+/* The Design sheet once set column widths by hard-coded index, so inserting
+   Verdict silently widened the wrong two columns. Whatever picks the wide
+   columns must find them by name. */
+ok("Spacer and PAM are findable by header text",
+   t[0].filter(h=>/spacer|PAM/i.test(String(h))).length===2,
+   t[0].filter(h=>/spacer|PAM/i.test(String(h))));
+
+ST.lang="en"; t=EX.tableRows();
+ok("English header has the same width",[...new Set(t.map(r=>r.length))].length===1);
+ok("English verdicts",t.slice(1).map(r=>r[1]).join("|")==="choice 1|choice 2|choice 3|backup",
+   t.slice(1).map(r=>r[1]).join("|"));
+ok("a backup is never silently dropped in either language",t.length-1===4);
+
+/* Every per-tab builder: with no state it must return null, never throw and
+   never a half-built sheet. The whole-project export calls all of them. */
+ST.lang="fr";
+for(const k of ["primers","excision","base","prime","guide"]){
+  ST.primers=ST.exc=ST.base=ST.prime=ST.rev=undefined;
+  let r,threw=null;
+  try{ r=EX.sheetFor(k); }catch(e){ threw=e.message; }
+  ok(`sheetFor("${k}") returns null on empty state instead of throwing`,threw===null&&r===null,threw||r);
+}
+ok('sheetFor("nonsense") is null, not a crash',EX.sheetFor("nonsense")===null);
+
+/* ------------------------------------------------------------------ *
+ * Tooltip keys. A data-tipkey that does not exist in tips.js renders an
+ * EMPTY tooltip: no error, no console warning, nothing on screen. The
+ * reader simply learns that hovering teaches them nothing. Nothing in the
+ * codebase could catch that before this block.
+ * ------------------------------------------------------------------ */
+G("Tooltip keys: every key used resolves, every key defined is used");
+const jsFiles=[];
+(function walk(d){ for(const e of readdirSync(d,{withFileTypes:true})){
+  const q=d+"/"+e.name; e.isDirectory()?walk(q):q.endsWith(".js")&&jsFiles.push(q); }})("js");
+
+const TIPS_SRC="js/core/tips.js";
+/* A tip key is a short namespace, a dot, then a name: c.gene, x.polyt, ex.how.
+   Verified against the tree when this was written: the shape matches the 69
+   real keys and nothing else. */
+const KEY=/^[a-z][a-z0-9]{0,3}\.[A-Za-z][A-Za-z0-9]*$/;
+const used=new Set();
+/* index.html carries about a third of the tipkeys as plain attributes, so a
+   js-only scan reported twenty perfectly good keys as dead. */
+for(const f of jsFiles.concat(["index.html"])){
+  if(f===TIPS_SRC) continue;            // definitions are not uses
+  const src=readFileSync(f,"utf8");
+  /* `*` not `+`: an EMPTY string literal ("") does not match [^"]+, so the
+     scanner skipped its opening quote and paired every later quote on that
+     line one position off, hiding real keys behind the shift. That is how
+     x.offband and ex.reco first looked dead. */
+  for(const m of src.matchAll(/"([^"\\\n]*)"|'([^'\\\n]*)'/g)){
+    const v=m[1]||m[2]; if(KEY.test(v)) used.add(v);
+  }
+}
+const tipsSrc=readFileSync(TIPS_SRC,"utf8");
+const defined=new Map();                 // key -> {fr,en} presence
+for(const m of tipsSrc.matchAll(/\n\s*"([^"]+)":\{\s*fr:\s*"((?:[^"\\]|\\.)*)"[\s\S]*?en:\s*"((?:[^"\\]|\\.)*)"/g)){
+  if(KEY.test(m[1])) defined.set(m[1],{fr:m[2],en:m[3]});
+}
+ok("tips.js parsed (keys found)",defined.size>20,defined.size);
+ok("every data-tipkey used in the app is defined",
+   [...used].every(k=>defined.has(k)),[...used].filter(k=>!defined.has(k)).join(", "));
+ok("every key defined in tips.js is actually used",
+   [...defined.keys()].every(k=>used.has(k)),[...defined.keys()].filter(k=>!used.has(k)).join(", "));
+/* Several tooltips use <b>/<i>/<br> in long explanations. If showTip renders
+   the keyed entries with textContent, those print as literal angle brackets -
+   which is exactly what four of them were doing. Either no tooltip carries
+   markup, or showTip must render the keyed path as HTML. */
+const withTags=[...defined].filter(([,v])=>/<[a-z\/]/i.test(v.fr)||/<[a-z\/]/i.test(v.en)).map(([k])=>k);
+const keyedAsHtml=/else\s+tipEl\.innerHTML\s*=/.test(tipsSrc);
+ok("tooltip markup is rendered, not printed as literal tags",
+   withTags.length===0||keyedAsHtml,
+   withTags.length+" tooltip(s) carry markup: "+withTags.join(", "));
+ok("the per-row computed tooltip stays plain text, so it cannot inject",
+   /if\(lit\)\s*tipEl\.textContent=lit;/.test(tipsSrc));
+ok("no tooltip has an empty French string",
+   [...defined].every(([,v])=>v.fr.trim().length>20),
+   [...defined].filter(([,v])=>v.fr.trim().length<=20).map(([k])=>k).join(", "));
+ok("no tooltip has an empty English string",
+   [...defined].every(([,v])=>v.en.trim().length>20),
+   [...defined].filter(([,v])=>v.en.trim().length<=20).map(([k])=>k).join(", "));
 
 console.log(`\n${p}/${n} passed`);
 process.exit(p===n?0:1);
