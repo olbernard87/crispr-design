@@ -1,0 +1,205 @@
+/* Does a pegRNA this tool emits actually install the edit that was asked for?
+ *
+ * Every other test here checks that the code says what it does. This one
+ * checks the chemistry: it takes each emitted pegRNA and replays what the
+ * prime editor would do with it, against the raw genome, using an oracle
+ * written from the mechanism rather than from the tool's own index
+ * arithmetic.
+ *
+ *   PBS  anneals to the 3' end of the nicked strand, so RC(PBS) must equal
+ *        the UNEDITED protospacer-strand sequence ending at the nick.
+ *   RTT  templates the 3' flap, so RC(RTT) must equal the INTENDED EDITED
+ *        protospacer-strand sequence starting one base 3' of the nick.
+ *
+ * If both hold, the flap that gets synthesised is exactly the edited allele,
+ * and the design is right. If the second fails, the tool would have the user
+ * order an oligo that writes the wrong sequence into the genome - the one
+ * class of error here that costs a synthesis order rather than a re-run.
+ *
+ * The locus is synthetic and the edit is chosen in GENOMIC coordinates first,
+ * then converted to c. notation, so the oracle never needs the tool's own
+ * CDS-to-genome map. Both gene orientations are covered, because a minus
+ * strand gene runs its CDS opposite to the protospacer strand and that is
+ * where the arithmetic is easiest to get wrong.
+ *
+ * Run:  node tools/e2e-prime.mjs        (ENGINE=chromium|firefox|webkit)
+ */
+import http from "http"; import fs from "fs"; import path from "path";
+import {RC} from "../js/bio/seq.js";
+
+async function loadPlaywright(){
+  for(const spec of ["playwright","/opt/npm-tools/node_modules/playwright/index.js"]){
+    try{ const m=await import(spec); return m.default||m; }catch(e){}
+  }
+  throw new Error("playwright not found");
+}
+const pw=await loadPlaywright();
+const ENGINE=(process.env.ENGINE||"chromium").toLowerCase();
+const ROOT=process.cwd();
+const MIME={".html":"text/html",".js":"text/javascript",".css":"text/css"};
+const srv=http.createServer((req,res)=>{
+  let f=decodeURIComponent(req.url.split("?")[0]); if(f==="/")f="/index.html";
+  const p=path.join(ROOT,f);
+  if(!p.startsWith(ROOT)||!fs.existsSync(p)){ res.writeHead(404); return res.end(); }
+  res.writeHead(200,{"content-type":MIME[path.extname(p)]||"application/octet-stream"});
+  res.end(fs.readFileSync(p));
+});
+await new Promise(r=>srv.listen(0,r));
+const PORT=srv.address().port;
+
+let n=0,p=0;
+const add=(name,c,extra="")=>{n++;console.log(`${c?"PASS":"FAIL"} [${ENGINE}] ${name}`+(c?"":"  "+JSON.stringify(extra)));if(c)p++;};
+
+/* ---------------- fixture ---------------- */
+let rng=20260214;
+const rnd=()=>((rng=(rng*1103515245+12345)&0x7fffffff)/0x7fffffff);
+const CHR=Array.from({length:6000},()=>"ACGT"[Math.floor(rnd()*4)]).join("");
+const EX=[[1000,1200],[2000,2300],[3500,3700]];     // 0-based half-open
+const CDS_START=1050, CDS_END=3650;                  // thickStart / thickEnd
+
+/* My own CDS<->genome map, written from the exon table. Deliberately not
+   imported from js/bio/model.js: an oracle that shares the mapping it is
+   checking cannot catch a mapping error. */
+function cdsMap(minus){
+  const g=[];
+  for(const [s,e] of EX){
+    const a=Math.max(s,CDS_START), b=Math.min(e,CDS_END);
+    for(let x=a;x<b;x++) g.push(x);
+  }
+  g.sort((x,y)=>x-y);
+  if(minus) g.reverse();
+  return g;                      // g[cdsIndex] = genomic coordinate
+}
+const COMP={A:"T",T:"A",G:"C",C:"G"};
+
+function tx(minus){
+  return {chrom:"chr1",chromStart:1000,chromEnd:3700,thickStart:CDS_START,thickEnd:CDS_END,
+    strand:minus?"-":"+",name:"synth.1",geneName:"SYNTH",transcriptType:"protein_coding",
+    blockCount:EX.length,chromStarts:EX.map(e=>e[0]-1000).join(",")+",",
+    blockSizes:EX.map(e=>e[1]-e[0]).join(",")+",",tag:"MANE_Select"};
+}
+
+/* Apply an edit to the plus strand of the whole chromosome, from GENOMIC
+   facts only. gPos is the genomic coordinate of the first edited base; for an
+   insertion, ins is already given in plus-strand orientation. */
+function editedChr(kind,gPos,payload){
+  const s=CHR.split("");
+  if(kind==="sub"){ s[gPos]=payload; return s.join(""); }
+  if(kind==="ins"){ s.splice(payload.at,0,payload.seq); return s.join(""); }
+  if(kind==="del"){ s.splice(gPos,payload); return s.join(""); }
+  return CHR;
+}
+
+const browser=await pw[ENGINE].launch();
+const pg=await browser.newPage();
+const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
+
+/* ---------------- run one case ---------------- */
+async function runCase({label,minus,kind,cdsIdx,altCds,insCds,delN}){
+  const map=cdsMap(minus);
+  const gPos=map[cdsIdx];                       // genomic coord of the edited base
+  const refCds = minus ? COMP[CHR[gPos]] : CHR[gPos];
+  let edit, expectedChr;
+  if(kind==="sub"){
+    edit=`c.${cdsIdx+1}${refCds}>${altCds}`;
+    expectedChr=editedChr("sub",gPos, minus?COMP[altCds]:altCds);
+  }else if(kind==="ins"){
+    // c.N_N+1insXYZ: inserted between CDS positions N and N+1. On the plus
+    // strand that splice point is after gPos for a plus gene and before it
+    // for a minus gene, and the payload is reverse-complemented for a minus
+    // gene because the CDS runs the other way.
+    edit=`c.${cdsIdx+1}_${cdsIdx+2}ins${insCds}`;
+    expectedChr=editedChr("ins",gPos,{at: minus?gPos:gPos+1, seq: minus?RC(insCds):insCds});
+  }else{
+    // c.N_Mdel: the CDS run is contiguous in the genome, so on the plus strand
+    // it starts at the lowest of the mapped coordinates.
+    const gs=[]; for(let k=0;k<delN;k++) gs.push(map[cdsIdx+k]);
+    gs.sort((x,y)=>x-y);
+    edit=`c.${cdsIdx+1}_${cdsIdx+delN}del`;
+    expectedChr=editedChr("del",gs[0],delN);
+  }
+
+  await pg.addInitScript(({CHR,T,minus})=>{
+    window.fetch=async(url)=>{
+      const u=new URL(String(url)), q=u.searchParams, body={};
+      if(u.pathname==="/search") body.positionMatches=[{matches:[{posName:q.get("search"),position:"chr1:1001-3700"}]}];
+      else if(u.pathname==="/getData/track") body[q.get("track")]= q.get("track")==="knownGene"?[T]:[];
+      else if(u.pathname==="/getData/sequence") body.dna=CHR.slice(+q.get("start"),+q.get("end"));
+      return {ok:true,status:200,json:async()=>body};
+    };
+    void minus;
+  },{CHR,T:tx(minus),minus});
+
+  await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
+  const got=await pg.evaluate(async({edit})=>{
+    document.querySelector('[data-tab="prime"]').click();
+    document.getElementById("xGene").value="SYNTH";
+    document.getElementById("xEdit").value=edit;
+    document.getElementById("xSys").value="pe2";
+    document.getElementById("xPam").value="NGG";
+    document.getElementById("goPrime").click();
+    for(let i=0;i<300&&document.getElementById("goPrime").disabled;i++)
+      await new Promise(r=>setTimeout(r,20));
+    await new Promise(r=>setTimeout(r,60));
+    const P=window.__crisprDesign.S.prime;
+    if(!P) return {msg:(document.getElementById("xOut").textContent||"").slice(0,140)};
+    return {picked:P.picked.map(x=>({strand:x.strand,spacer:x.spacer,pam:x.pam,nickPlus:x.nickPlus,
+      matrix:x.matrix.map(m=>({pbsL:m.pbsL,PBS:m.PBS,rttLen:m.rttLen,RTT:m.RTT,homo:m.homo,ext:m.ext}))}))};
+  },{edit});
+
+  if(!got.picked){ add(`${label}: produced a design`,false,got.msg); return; }
+  add(`${label}: produced a design`,got.picked.length>0,got.picked.length);
+
+  // Protospacer-strand views of the unedited and intended-edited genome.
+  let rows=0, bad=[];
+  for(const ps of got.picked){
+    const plus = ps.strand==="+";
+    const X = plus ? CHR : RC(CHR);                       // unedited, protospacer strand
+    const Y = plus ? expectedChr : RC(expectedChr);       // INTENDED edited, protospacer strand
+    /* Index, on the protospacer strand, of the base immediately 5' of the
+       nick. nickPlus is the plus-strand coordinate of protospacer position 17.
+       For a minus-strand protospacer the edit lies at lower plus coordinates
+       than the nick, so bases above it are untouched and the reverse-strand
+       index of the nick is the same before and after the edit. */
+    const nk = plus ? ps.nickPlus : (CHR.length-1-ps.nickPlus);
+    if(X.slice(nk-16,nk+4)!==ps.spacer){ bad.push(`${ps.strand}: spacer not at the stated nick`); continue; }
+    if(X.slice(nk+4,nk+7)!==ps.pam){ bad.push(`${ps.strand}: PAM not 3 nt 3' of the nick`); continue; }
+    for(const m of ps.matrix){
+      rows++;
+      const pbsWant=X.slice(nk-m.pbsL+1,nk+1);
+      if(RC(m.PBS)!==pbsWant) bad.push(`${ps.strand} PBS${m.pbsL}: anneals to ${RC(m.PBS)} not ${pbsWant}`);
+      const flap=RC(m.RTT), flapWant=Y.slice(nk+1,nk+1+m.rttLen);
+      if(flap!==flapWant) bad.push(`${ps.strand} RTT${m.rttLen}: writes ${flap} but the edit needs ${flapWant}`);
+      if(flap===X.slice(nk+1,nk+1+m.rttLen)) bad.push(`${ps.strand} RTT${m.rttLen}: flap equals the unedited genome, no edit installed`);
+      if(m.ext!==m.RTT+m.PBS) bad.push(`${ps.strand}: extension is not RTT+PBS`);
+      if(bad.length>4) break;
+    }
+    if(bad.length>4) break;
+  }
+  add(`${label}: ${rows} pegRNAs — PBS anneals to the unedited genome, flap writes the intended allele`,
+      bad.length===0 && rows>0, bad.slice(0,4));
+}
+
+/* The edit sits well inside exon 2 (CDS indices 150-449 for a plus gene), so
+   nothing here is testing the splice-junction refusal, only the geometry. */
+const CASES=[
+  {label:"plus gene, substitution",      minus:false,kind:"sub",cdsIdx:200,altCds:null},
+  {label:"minus gene, substitution",     minus:true, kind:"sub",cdsIdx:200,altCds:null},
+  {label:"plus gene, 3 nt insertion",    minus:false,kind:"ins",cdsIdx:200,insCds:"ATG"},
+  {label:"minus gene, 3 nt insertion",   minus:true, kind:"ins",cdsIdx:200,insCds:"ATG"},
+  {label:"plus gene, 6 nt deletion",     minus:false,kind:"del",cdsIdx:200,delN:6},
+  {label:"minus gene, 6 nt deletion",    minus:true, kind:"del",cdsIdx:200,delN:6},
+];
+for(const c of CASES){
+  if(c.kind==="sub"){
+    const map=cdsMap(c.minus);
+    const ref=c.minus?COMP[CHR[map[c.cdsIdx]]]:CHR[map[c.cdsIdx]];
+    c.altCds={A:"G",G:"A",C:"T",T:"C"}[ref];          // transition, always a real change
+  }
+  await runCase(c);
+}
+
+add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
+await browser.close(); srv.close();
+console.log(`\n[${ENGINE}] ${p}/${n} passed`);
+process.exit(p===n?0:1);
