@@ -1,0 +1,207 @@
+/* The export question: this page only, or the whole project.
+ *
+ * Why this file exists: "export" meant two different things depending on which
+ * button the user happened to find. The button under a tab wrote that tab's
+ * table; the button in the header wrote the whole session as one workbook. The
+ * second was invisible from inside a tab, so someone who had designed guides,
+ * Sanger primers and qPCR primers for one gene left with three files and no
+ * way to know a single workbook existed. The download now asks, and this
+ * drives that question in a real browser.
+ *
+ * XLSX.writeFile is stubbed, so what is asserted is the workbook that WOULD be
+ * written - its sheet names and count - rather than a file on disk.
+ *
+ * Run:  node tools/e2e-export.mjs        (ENGINE=chromium|firefox|webkit)
+ */
+import http from "http"; import fs from "fs"; import path from "path";
+
+async function loadPlaywright(){
+  for(const spec of ["playwright","/opt/npm-tools/node_modules/playwright/index.js"]){
+    try{ const m=await import(spec); return m.default||m; }catch(e){}
+  }
+  throw new Error("playwright not found");
+}
+const pw=await loadPlaywright();
+const ENGINE=(process.env.ENGINE||"chromium").toLowerCase();
+const ROOT=process.cwd();
+const MIME={".html":"text/html",".js":"text/javascript",".css":"text/css",".json":"application/json"};
+const srv=http.createServer((req,res)=>{
+  let f=decodeURIComponent(req.url.split("?")[0]); if(f==="/")f="/index.html";
+  const p=path.join(ROOT,f);
+  if(!p.startsWith(ROOT)||!fs.existsSync(p)){ res.writeHead(404); return res.end(); }
+  res.writeHead(200,{"content-type":MIME[path.extname(p)]||"application/octet-stream"});
+  res.end(fs.readFileSync(p));
+});
+await new Promise(r=>srv.listen(0,r));
+const PORT=srv.address().port;
+
+let n=0,p=0;
+const add=(name,c,extra="")=>{n++;console.log(`${c?"PASS":"FAIL"} [${ENGINE}] ${name}`+(c?"":"  "+JSON.stringify(extra)));if(c)p++;};
+
+let rng=20261015;
+const rnd=()=>((rng=(rng*1103515245+12345)&0x7fffffff)/0x7fffffff);
+const CHR=Array.from({length:6000},()=>"ACGT"[Math.floor(rnd()*4)]).join("");
+const EX=[[1000,1300],[2200,2600],[4000,4400]];
+const T={chrom:"chr1",chromStart:EX[0][0],chromEnd:EX[2][1],
+  thickStart:EX[0][0]+50,thickEnd:EX[2][1]-50,
+  strand:"+",name:"synth.1",geneName:"SYNTH",transcriptType:"protein_coding",
+  blockCount:EX.length,
+  chromStarts:EX.map(e=>e[0]-EX[0][0]).join(",")+",",
+  blockSizes:EX.map(e=>e[1]-e[0]).join(",")+",",tag:"MANE_Select"};
+
+const browser=await pw[ENGINE].launch();
+const pg=await browser.newPage();
+await pg.setViewportSize({width:1280,height:900});
+const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
+await pg.addInitScript(({CHR,T,lo,hi})=>{
+  window.fetch=async(url)=>{
+    const u=new URL(String(url),location.origin), q=u.searchParams, body={};
+    if(u.pathname==="/search") body.positionMatches=[{matches:[{posName:q.get("search"),position:`chr1:${lo+1}-${hi}`}]}];
+    else if(u.pathname==="/getData/track") body[q.get("track")]= q.get("track")==="knownGene"?[T]:[];
+    else if(u.pathname==="/getData/sequence") body.dna=CHR.slice(+q.get("start"),+q.get("end"));
+    else return {ok:false,status:404,json:async()=>({})};
+    return {ok:true,status:200,json:async()=>body};
+  };
+},{CHR,T,lo:EX[0][0],hi:EX[2][1]});
+/* index.html pulls SheetJS from a CDN. Offline that request simply fails, so
+   the page ends up with no XLSX at all and the harness behaves differently from
+   a machine with a network - which is exactly how the first version of this
+   file came to pass here and fail on Olivier's. The request is answered locally
+   with a stand-in that behaves like the real script tag: it REPLACES
+   window.XLSX at load time. Both environments now run the same test. */
+await pg.route(/cdnjs\.cloudflare\.com.*xlsx/i,route=>route.fulfill({
+  status:200, contentType:"text/javascript",
+  body:`window.XLSX={utils:{book_new:()=>({SheetNames:[],Sheets:{}}),
+    aoa_to_sheet:a=>({__aoa:a}),
+    book_append_sheet:(wb,ws,n)=>{wb.SheetNames.push(n);wb.Sheets[n]=ws;},
+    sheet_to_csv:()=>""},read:()=>({SheetNames:[],Sheets:{}}),
+    writeFile:()=>{}};`
+}));
+await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
+
+/* The recorder replaces XLSX.writeFile AFTER the page has loaded, not before.
+   Installed in an init script it worked offline and silently did nothing on a
+   machine with a network: index.html pulls SheetJS from a CDN, and that script
+   replaces window.XLSX wholesale, taking the recorder with it. The test then
+   passed here and failed on Olivier's machine for a reason that had nothing to
+   do with the feature. Wrapping whatever XLSX the page ended up with - real or,
+   offline, a stand-in created here - is load-order independent.
+   What is asserted below is therefore the workbook the app ASKS to be written:
+   its sheet names and its file name. SheetJS's own serialisation is not under
+   test. */
+const rec=await pg.evaluate(()=>{
+  window.__written=[];
+  const had=typeof window.XLSX!=="undefined";
+  if(!had) window.XLSX={utils:{
+    book_new:()=>({SheetNames:[],Sheets:{}}),
+    aoa_to_sheet:a=>({__aoa:a}),
+    book_append_sheet:(wb,ws,name)=>{ wb.SheetNames.push(name); wb.Sheets[name]=ws; },
+    sheet_to_csv:()=>""}};
+  window.XLSX.writeFile=(wb,file)=>{ window.__written.push({file,sheets:wb.SheetNames.slice()}); };
+  return {had, recording:window.XLSX.writeFile.toString().includes("__written")};
+});
+add("the workbook writer is recorded, not run"+(rec.had?" (real SheetJS)":" (stand-in, offline)"),
+    rec.recording,rec);
+
+
+await pg.evaluate(async()=>{
+  document.querySelector('[data-tab="design"]').click();
+  document.getElementById("gene").value="SYNTH";
+  document.getElementById("species").value="hg38";
+  document.getElementById("goGene").click();
+  for(let i=0;i<500&&document.getElementById("goGene").disabled;i++) await new Promise(r=>setTimeout(r,20));
+  for(let i=0;i<400;i++){ await new Promise(r=>setTimeout(r,20));
+    if(document.querySelectorAll("#geneMap svg").length>1) break; }
+});
+
+/* The Design tab's download button lives in step 5 and is only shown once a
+   ranking exists, so the question is driven from the button that IS reachable
+   here: a tab export. The Sanger tab needs a spacer from the scan. */
+const ready=await pg.evaluate(async()=>{
+  const g=(window.__crisprDesign.S.guides||[]).filter(x=>!x.fails.length)[0];
+  if(!g) return {ok:false};
+  document.querySelector('[data-tab="primers"]').click();
+  document.getElementById("pGene").value="SYNTH";
+  document.getElementById("pSeq").value=g.spacer;
+  document.getElementById("goPrimers").click();
+  for(let i=0;i<600&&document.getElementById("goPrimers").disabled;i++) await new Promise(r=>setTimeout(r,20));
+  await new Promise(r=>setTimeout(r,200));
+  return {ok:!!document.querySelector('[data-xl="primers"][data-xlmode="dl"]'),spacer:g.spacer};
+});
+add("the fixture reaches a tab with its own export button",ready.ok,ready);
+
+const opened=await pg.evaluate(async()=>{
+  document.querySelector('[data-xl="primers"][data-xlmode="dl"]').click();
+  await new Promise(r=>setTimeout(r,120));
+  const el=document.getElementById("xlScope");
+  return {shown:!!el, text:el?el.textContent.replace(/\s+/g," ").trim():"",
+          picks:el?[...el.querySelectorAll("[data-xlpick]")].map(b=>b.dataset.xlpick):[],
+          written:window.__written.length};
+});
+add("downloading from a tab asks what to export",opened.shown,opened);
+add("...and offers this page, the whole project and a way out",
+    JSON.stringify(opened.picks)===JSON.stringify(["one","all","cancel"]),opened.picks);
+add("...and nothing is written until the reader answers",opened.written===0,opened);
+add("...and it names the sheets the project would carry",
+    /Feuilles/.test(opened.text)&&/Résumé/.test(opened.text),opened.text.slice(0,200));
+const count=+(opened.text.match(/(\d+) feuilles/)||[0,0])[1];
+add("...and counts them",count>=3,opened.text.slice(0,120));
+
+const cancelled=await pg.evaluate(async()=>{
+  document.querySelector('[data-xlpick="cancel"]').click();
+  await new Promise(r=>setTimeout(r,80));
+  return {panel:!!document.getElementById("xlScope"),written:window.__written.length};
+});
+add("cancelling writes nothing and closes the question",
+    !cancelled.panel&&cancelled.written===0,cancelled);
+
+const one=await pg.evaluate(async()=>{
+  window.__written=[];
+  document.querySelector('[data-xl="primers"][data-xlmode="dl"]').click();
+  await new Promise(r=>setTimeout(r,120));
+  document.querySelector('[data-xlpick="one"]').click();
+  await new Promise(r=>setTimeout(r,150));
+  return {written:window.__written.slice(),panel:!!document.getElementById("xlScope")};
+});
+add("“this page only” writes one file with one sheet",
+    one.written.length===1&&one.written[0].sheets.length===1,one.written);
+add("...and the question is gone",!one.panel,one);
+
+const all=await pg.evaluate(async()=>{
+  window.__written=[];
+  document.querySelector('[data-xl="primers"][data-xlmode="dl"]').click();
+  await new Promise(r=>setTimeout(r,120));
+  const listed=(document.getElementById("xlScope").textContent.match(/(\d+) feuilles/)||[0,0])[1];
+  document.querySelector('[data-xlpick="all"]').click();
+  await new Promise(r=>setTimeout(r,250));
+  return {written:window.__written.slice(),listed:+listed};
+});
+add("“the whole project” writes one file with every sheet",
+    all.written.length===1&&all.written[0].sheets.length===all.listed,all);
+add("...including the guides AND the Sanger primers, which is the point",
+    all.written.length===1&&all.written[0].sheets.some(s=>/[Gg]uides/.test(s))
+      &&all.written[0].sheets.some(s=>/Sanger|[Pp]rimers/.test(s)),
+    all.written[0]&&all.written[0].sheets);
+add("...and the file is named for the gene, not for a tab",
+    all.written.length===1&&/^SYNTH_crispr-design_/.test(all.written[0].file),
+    all.written[0]&&all.written[0].file);
+
+/* The question is built when it is asked, not translated in place afterwards,
+   so it has to be built in the reader's language. */
+const en=await pg.evaluate(async()=>{
+  document.querySelector('[data-lang="en"]').click();
+  await new Promise(r=>setTimeout(r,80));
+  document.querySelector('[data-xl="primers"][data-xlmode="dl"]').click();
+  await new Promise(r=>setTimeout(r,120));
+  const el=document.getElementById("xlScope");
+  const text=el?el.textContent.replace(/\s+/g," ").trim():"";
+  if(el) document.querySelector('[data-xlpick="cancel"]').click();
+  document.querySelector('[data-lang="fr"]').click();
+  return text;
+});
+add("the question is asked in English too",/What do you want to export/.test(en)&&/sheets/.test(en),en.slice(0,160));
+
+add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
+await browser.close(); srv.close();
+console.log(`\n[${ENGINE}] ${p}/${n} passed`);
+process.exit(p===n?0:1);

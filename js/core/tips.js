@@ -237,7 +237,7 @@ const METHOD_EN={
  "d-spon":"Support on GitHub Sponsors","d-sponl":"Support on GitHub Sponsors",
  "d-nb":"Not active yet.","d-nt":"The GitHub Sponsors account is not validated yet: the button leads to the page, but no payment is possible until enrolment is complete. Nothing is collected on this site, which has neither a server nor a database.",
  "d-p2":"If you use this site in published work, a line in the acknowledgements helps more than a donation.",
- "f-txt":"No data is stored. Calculations run in your browser. Genomic data: UCSC Genome Browser.",
+ "f-txt":"No data is stored. Genomic data: UCSC Genome Browser.",
 };
 
 export const METHOD_FR={};

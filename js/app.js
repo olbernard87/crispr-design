@@ -15,7 +15,7 @@ import {chooseExon, runGene} from "./flow.js";
 import {loadCrisporFile, loadOfftargetFile, parseCrispor} from "./io/crispor.js";
 import {sheetFor, tableRows} from "./io/export.js";
 import {thanks} from "./ui/thanks.js";
-import {exportProject} from "./io/project.js";
+import {exportProject, projectSheets} from "./io/project.js";
 import {restoreFromHash, stateToHash} from "./io/share.js";
 import {designBase} from "./tabs/base.js";
 import {designExcision} from "./tabs/excision.js";
@@ -137,7 +137,10 @@ document.addEventListener("keydown",e=>{
   e.preventDefault();
   btn.click();
 });
-$("dlXlsx").onclick=()=>{
+/* The Design tab's own download goes through the same question as the others:
+   it is the tab most likely to be only one part of what the user wants. */
+$("dlXlsx").onclick=e=>askScope(e.currentTarget,writeDesignSheet);
+function writeDesignSheet(){
   try{
     const aoa=tableRows();
     const wb=XLSX.utils.book_new();
@@ -154,8 +157,46 @@ $("dlXlsx").onclick=()=>{
     const dlb=document.getElementById("dlXlsx"); thanks(dlb.closest(".row")||dlb);
     say("st5","");
   }catch(e){ say("st5",F().dlBlocked,true); }
-};
+}
 $("cpTsv").onclick=e=>copy(tableRows().map(r=>r.join("\t")).join("\n"),"st5",e.currentTarget);
+
+/* "Export" meant two different things depending on which button you happened to
+   find: the one under a tab wrote that tab alone, the one in the header wrote
+   the whole session. Nothing on screen said the other existed, so a user who
+   had designed guides, Sanger primers and qPCR primers for one gene went away
+   with three files and no way to know a single workbook was available.
+   The download now asks - but only when there IS something else to include.
+   A question with one possible answer is noise, so a session holding one table
+   downloads it straight away, exactly as before. */
+let pendingOne=null;
+function askScope(btn,writeOne){
+  const fr=S.lang==="fr";
+  const sheets=projectSheets();
+  if(sheets.length<2){ writeOne(); return; }
+  pendingOne=writeOne;
+  const host=btn.closest(".row")||btn;
+  const old=$("xlScope"); if(old) old.remove();
+  const el=document.createElement("div");
+  el.className="note"; el.id="xlScope";
+  el.innerHTML=`<b>${fr?"Que voulez-vous exporter ?":"What do you want to export?"}</b>
+    <div class="row" style="margin-top:8px">
+      <button class="btn" type="button" data-xlpick="one">${fr?"Cette page seulement":"This page only"}</button>
+      <button class="btn" type="button" data-xlpick="all">${fr?`Tout le projet — ${sheets.length} feuilles`:`The whole project — ${sheets.length} sheets`}</button>
+      <button class="btn ghost" type="button" data-xlpick="cancel">${fr?"Annuler":"Cancel"}</button>
+    </div>
+    <div class="sorthint" style="margin-top:6px">${fr?"Feuilles":"Sheets"} : ${sheets.map(x=>x.name).join(", ")}</div>`;
+  host.insertAdjacentElement("afterend",el);
+  const first=el.querySelector("[data-xlpick]"); if(first) first.focus();
+}
+document.addEventListener("click",e=>{
+  const p=e.target.closest&&e.target.closest("[data-xlpick]");
+  if(!p) return;
+  const el=$("xlScope"); if(el) el.remove();
+  const pick=p.dataset.xlpick, one=pendingOne;
+  pendingOne=null;
+  if(pick==="one"&&one) one();
+  else if(pick==="all") exportProject();
+});
 
 /* Every tab's Excel export, delegated: the buttons live inside markup each
    tab re-renders, so they cannot be wired once by id the way Design's are. */
@@ -169,6 +210,10 @@ document.addEventListener("click",e=>{
     copy(sh.aoa.map(r=>r.join("\t")).join("\n"),sh.status,b);
     return;
   }
+  askScope(b,()=>writeOneSheet(b,sh));
+});
+
+function writeOneSheet(b,sh){
   try{
     if(typeof XLSX==="undefined") throw new Error("XLSX");
     const wb=XLSX.utils.book_new();
@@ -182,7 +227,7 @@ document.addEventListener("click",e=>{
     say(sh.status,"");
     thanks(b.closest(".row")||b);
   }catch(err){ say(sh.status,F().dlBlocked,true); }
-});
+}
 $("shareBtn").onclick=e=>{
   const url=stateToHash();
   try{ history.replaceState(null,"",url); }catch(_){}
@@ -278,15 +323,22 @@ wireGeneMemory();
   }
 }
 
-/* Build stamp, shown in the footer and carried into every export. */
+/* Build stamp, shown in the footer, quoted in the citation line and carried
+   into every export. */
 {
-  const e=$("f-build");
   /* 0.0.0 means no release has been declared yet, so the build alone is
      shown: a version number on an undeployed site is a promise nobody made.
      Setting package.json's version and re-stamping makes it appear here and
      in every export, with no other edit. */
   const rel=VERSION.version!=="0.0.0";
-  if(e) e.textContent=`crispr-design ${rel?"v"+VERSION.version+" · ":""}build ${VERSION.build} · ${VERSION.date}`;
+  const label=`crispr-design ${rel?"v"+VERSION.version+" · ":""}build ${VERSION.build} · ${VERSION.date}`;
+  /* One element, printed once: it is both the build stamp and the version the
+     citation line asks the reader to quote. Filled here rather than written
+     into the dictionary because applyLang overwrites the text of every element
+     it finds a key for - a translated version string would be wiped on the
+     first language switch, and the paper would cite nothing. */
+  const e=$("f-build");
+  if(e) e.textContent=label;
 }
 window.__crisprDesign = { S, chooseExon, runGene, designPrime, designPrimers, designQpcr,
                           designBase, designExcision, revLookup };

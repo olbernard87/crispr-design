@@ -472,7 +472,7 @@
 </section>
 
 <footer>
-  <span id="f-txt">Aucune donnée n'est enregistrée. Les calculs tournent dans votre navigateur. Données génomiques : UCSC Genome Browser.</span>
+  <span id="f-txt">Aucune donnée n'est enregistrée. Données génomiques : UCSC Genome Browser.</span>
   <!-- The build identifies the code a result came from. Without it a workbook
        found months later cannot be attributed to the rules that produced it,
        which for a tool whose Tm parameters have already changed once is the
@@ -481,9 +481,17 @@
        it is assembled at run time in js/app.js, which is a speed bump against
        the simplest harvesters and nothing more - anyone running a browser
        sees it. It is the cheapest measure that costs the reader nothing. -->
-  <span id="f-credit" class="credit">Crédit — le site crispr-design a été conçu par Olivier Bernard, PhD, en JavaScript natif (modules ES, sans framework ni étape de build), avec l'API REST de l'UCSC Genome Browser pour les annotations et les séquences, SheetJS pour l'export Excel et IBM Plex pour la typographie. Tests : Node et Playwright.</span>
-  <a id="f-contact" class="credit" href="#">Contact</a>
+  <span id="f-credit" class="credit">Crédit - le site crispr-design a été conçu par Olivier Bernard, PhD en JS, avec l'API REST de l'UCSC Genome Browser, SheetJS et IBM Plex.</span>
+  <!-- The citation is one sentence: a translated lead, then the version. Two
+       elements, because applyLang rewrites the text of anything it has a
+       dictionary key for - a version nested inside the translated element
+       would be erased on the first language switch. f-build carries it and is
+       the only place the version appears; it is deliberately absent from the
+       dictionary. -->
+  <span id="f-cite" class="credit">Pour toute publication, merci d'indiquer la version utilisée :</span>
   <span id="f-build" class="build"></span>
+  <span id="f-contact-lead" class="credit">Pour toute remarque, n'hésitez pas à me contacter :</span>
+  <a id="f-contact" class="credit" href="#">Contact</a>
 </footer>
 </main>
 

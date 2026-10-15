@@ -4,12 +4,16 @@ import {S} from "../core/state.js";
 import {sheetFor} from "./export.js";
 import {thanks} from "../ui/thanks.js";
 
-export function exportProject(){
+/* The sheets the whole-session workbook would contain, built but not written.
+   Separated from the download so the export button can SAY what it is about to
+   include - the per-tab button and this one wrote two different things and
+   nothing on screen said so - and so the two can never disagree about what the
+   project holds: there is one list, and the writer below consumes it. */
+export function projectSheets(){
   const fr=S.lang==="fr";
-  if(typeof XLSX==="undefined"){ alert("XLSX"); return; }
-  const wb=XLSX.utils.book_new();
-  const add=(name,aoa)=>{ if(aoa&&aoa.length>1) XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),name.slice(0,31)); };
-  const gene=(S.cfg&&S.cfg.gene)||$("gene").value||"projet";
+  const out=[];
+  const add=(name,aoa)=>{ if(aoa&&aoa.length>1) out.push({name:name.slice(0,31),aoa}); };
+  const gene=(S.cfg&&S.cfg.gene)||($("gene")&&$("gene").value)||"projet";
   const now=new Date().toISOString().slice(0,16).replace("T"," ");
 
   add(fr?"Résumé":"Summary",[
@@ -77,7 +81,17 @@ export function exportProject(){
     .concat(S.lit.papers.map(x=>["PubMed",x.pmid,x.title,x.src,x.year]))
     .concat(S.lit.preprints.map(x=>[fr?"préprint":"preprint",x.doi,x.title,"",x.year])));
 
-  if(!wb.SheetNames.length){ say("st1",fr?"Rien à exporter : lancez d'abord une analyse.":"Nothing to export: run an analysis first.",true); return; }
+  return out;
+}
+
+export function exportProject(){
+  const fr=S.lang==="fr";
+  if(typeof XLSX==="undefined"){ alert("XLSX"); return; }
+  const sheets=projectSheets();
+  if(!sheets.length){ say("st1",fr?"Rien à exporter : lancez d'abord une analyse.":"Nothing to export: run an analysis first.",true); return; }
+  const gene=(S.cfg&&S.cfg.gene)||($("gene")&&$("gene").value)||"projet";
+  const wb=XLSX.utils.book_new();
+  sheets.forEach(s=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(s.aoa),s.name));
   try{
     XLSX.writeFile(wb,`${gene}_crispr-design_${new Date().toISOString().slice(0,10)}.xlsx`);
     const b=document.getElementById("exportBtn"); if(b) thanks(b.parentNode?b:null);

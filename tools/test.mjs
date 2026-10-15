@@ -1027,11 +1027,52 @@ G("Finding the gene: suggestions from the failed lookup, and nothing stored");
        /mailto:\$\{user\}@\$\{host\}/.test(app));
     ok("the credit names the author in both languages",
        ["fr","en"].every(l=>/Olivier Bernard, PhD/.test(T[l]["f-credit"]||"")));
-    ok("...and the technologies it actually uses",
-       ["fr","en"].every(l=>/UCSC/.test(T[l]["f-credit"])&&/SheetJS/.test(T[l]["f-credit"])
-                          &&/Playwright/.test(T[l]["f-credit"])));
+    /* The credit was shortened, so the list it names changed. The assertion
+       that matters is not WHICH names are there but that each one is really
+       used: a credit is a claim about the code, and an unused name in it is
+       the same defect as a missing one. Each is checked against the repo. */
+    const USES={UCSC:()=>/ucsc/i.test(readFileSync("js/data/ucsc.js","utf8")),
+                SheetJS:()=>/XLSX\./.test(app),
+                "IBM Plex":()=>/IBM\+?Plex/i.test(html)};
+    for(const [name,used] of Object.entries(USES)){
+      ok(`the credit names ${name} in both languages`,
+         ["fr","en"].every(l=>T[l]["f-credit"].includes(name)),
+         ["fr","en"].map(l=>T[l]["f-credit"]).join(" | ").slice(0,160));
+      ok(`...and ${name} is really used`,used());
+    }
+    ok("...and the credit claims nothing the site dropped",
+       ["fr","en"].every(l=>!/Playwright|build step|\u00e9tape de build/.test(T[l]["f-credit"])));
     ok("the contact link is translated, so applyLang cannot miss it",
        !!T.fr["f-contact"]&&!!T.en["f-contact"]);
+    /* The invitation to write in, and the link it introduces. Checked as a
+       pair and in order: a lead-in sentence ending in a colon with nothing
+       after it reads as a broken page. */
+    /* The citation line is two elements on purpose: a translated lead, and a
+       span app.js fills with the version. If the version span ever gets a
+       dictionary entry, applyLang will overwrite it and the first language
+       switch will erase the number a reader is being asked to cite. */
+    ok("the footer asks for the version to be cited, in both languages",
+       !!T.fr["f-cite"]&&!!T.en["f-cite"],[T.fr["f-cite"],T.en["f-cite"]].join(" | "));
+    ok("...and the version element is NOT translated, so applyLang cannot wipe it",
+       !T.fr["f-build"]&&!T.en["f-build"]);
+    ok("...and the version is printed once, from one format string",
+       (html.match(/id="f-build"/g)||[]).length===1
+       &&(app.match(/`crispr-design /g)||[]).length===1);
+    /* css/app.css puts the two on one line with `#f-cite+.build`, an adjacent
+       sibling selector: slip any element between them and the version drops to
+       its own line with nothing to explain it. The markup is pinned here. */
+    ok("...and the version element immediately follows the lead",
+       /id="f-cite"[^>]*>[^<]*<\/span>\s*<span id="f-build"/.test(html),
+       (html.match(/id="f-cite"[\s\S]{0,220}/)||["(absent)"])[0].slice(0,220));
+    ok("...which is what the stylesheet selects",
+       /#f-cite\+\.build\{[^}]*display:inline/.test(readFileSync("css/app.css","utf8")));
+    ok("the footer invites a remark, in both languages",
+       !!T.fr["f-contact-lead"]&&!!T.en["f-contact-lead"],
+       [T.fr["f-contact-lead"],T.en["f-contact-lead"]].join(" | "));
+    ok("...and the invitation comes before the link it introduces",
+       html.indexOf('id="f-contact-lead"')>0
+       && html.indexOf('id="f-contact-lead"')<html.indexOf('id="f-contact"'),
+       `${html.indexOf('id="f-contact-lead"')} vs ${html.indexOf('id="f-contact"')}`);
   }
 
   /* Every <select> stayed French in English mode, because applyLang keys on
@@ -1285,6 +1326,34 @@ G("The tier tooltip quotes a measurement, and the measurement is reproducible");
      JSON.stringify(bins.filter(b=>b.lo>=8).map(b=>b.pct)));
   /* The claim the tooltip rests on: the SET the user acts on does not move. */
   ok("...and the kept set really does not move at this jitter",sweep.setChanged===0,sweep.setChanged);
+}
+
+G("Export asks what to export, and both routes write the same project");
+/* Two buttons meant two different things: the one under a tab wrote that tab,
+   the one in the header wrote the whole session, and nothing on screen said
+   the second existed. The download now asks. The structural half is checked
+   here - the behaviour is driven in a browser by tools/e2e-export.mjs. */
+{
+  const prj=readFileSync("js/io/project.js","utf8"), ap=readFileSync("js/app.js","utf8");
+  ok("the project's sheets can be listed without writing a file",
+     /export function projectSheets\(/.test(prj));
+  ok("...and the writer consumes that list rather than building its own",
+     /const sheets=projectSheets\(\)/.test(prj)
+     &&(prj.match(/book_append_sheet/g)||[]).length===1);
+  ok("...so the question and the workbook can never disagree",
+     /projectSheets/.test(ap));
+  ok("every download goes through the question",
+     /askScope\(b,\(\)=>writeOneSheet\(b,sh\)\)/.test(ap)
+     &&/askScope\(e\.currentTarget,writeDesignSheet\)/.test(ap));
+  /* A question with one possible answer is noise: a session holding a single
+     table must still download it in one click, as it always did. */
+  ok("...but it is skipped when there is nothing else to include",
+     /if\(sheets\.length<2\)\{ writeOne\(\); return; \}/.test(ap));
+  ok("the three answers exist, and only those three",
+     ["one","all","cancel"].every(k=>ap.includes(`data-xlpick="${k}"`))
+     &&(ap.match(/data-xlpick="/g)||[]).length===3);
+  ok("...and the question is written in both languages",
+     /Que voulez-vous exporter/.test(ap)&&/What do you want to export/.test(ap));
 }
 
 G("The S score: weights nobody measured, and what that costs");

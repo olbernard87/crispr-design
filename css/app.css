@@ -223,6 +223,10 @@ footer{border-top:1px solid var(--line);margin-top:40px;padding-top:16px;font-si
    specificity, so the inline rule - and the class that briefly replaced it -
    were both decoration over a rule that was already doing the work. */
 .build{display:block;margin-top:6px;color:var(--fg-faint);font-size:12px}
+/* The citation is one sentence, so its lead and the version it names share a
+   line, while every other footer entry stays a block of its own. */
+#f-cite{display:inline}
+#f-cite+.build{display:inline;margin-left:4px}
 /* The credit sits between the privacy sentence and the build stamp, at the
    same weight as the rest of the footer: it is attribution, not a banner. */
 .credit{display:block;margin-top:6px;color:var(--fg-faint)}

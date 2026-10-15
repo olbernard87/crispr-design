@@ -61,6 +61,38 @@ add("9 tabs",s.tabs===9,s.tabs);
 add("one placeholder gene, HPRT1",s.ph.length===1&&s.ph[0]==="HPRT1",s.ph);
 add("every gene field starts empty",s.empty===true,s.empty);
 
+/* The citation line asks readers to name the version they used, so the version
+   has to BE there - and still be there after a language switch. applyLang
+   rewrites the text of every element whose id it finds in the dictionary, so a
+   translated citation would have wiped the build id the moment the reader
+   pressed EN. Read in the real page, in both languages, rather than reasoned
+   about. */
+{
+  const cite=await pg.evaluate(async()=>{
+    const read=()=>({lead:(document.getElementById("f-cite")||{}).textContent||"",
+                     ver:(document.getElementById("f-build")||{}).textContent||"",
+                     sameLine:(()=>{const a=document.getElementById("f-cite"),b=document.getElementById("f-build");
+                       return !!a&&!!b&&Math.abs(a.getBoundingClientRect().top-b.getBoundingClientRect().top)<4;})()});
+    const fr=read();
+    document.querySelector('[data-lang="en"]').click();
+    await new Promise(r=>setTimeout(r,60));
+    const en=read();
+    document.querySelector('[data-lang="fr"]').click();
+    await new Promise(r=>setTimeout(r,60));
+    return {fr,en,back:read()};
+  });
+  add("the footer asks for the version to be cited",
+      /publication/i.test(cite.fr.lead)&&/publication/i.test(cite.en.lead),cite);
+  add("...and the lead is translated",cite.fr.lead!==cite.en.lead,
+      [cite.fr.lead,cite.en.lead]);
+  add("...and the version itself is printed",
+      /crispr-design/.test(cite.fr.ver)&&/build [0-9a-f]{10}/.test(cite.fr.ver),cite.fr.ver);
+  add("...on the same line as the sentence that asks for it",cite.fr.sameLine,cite.fr);
+  add("...and a language switch does not wipe it",
+      cite.en.ver===cite.fr.ver&&cite.back.ver===cite.fr.ver,
+      [cite.fr.ver,cite.en.ver,cite.back.ver]);
+}
+
 // every tab, both languages, every step folded and unfolded
 await pg.evaluate(()=>{
   document.querySelectorAll("[data-tab]").forEach(t=>t.click());
