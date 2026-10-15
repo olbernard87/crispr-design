@@ -97,7 +97,8 @@ const rec=await pg.evaluate(()=>{
     aoa_to_sheet:a=>({__aoa:a}),
     book_append_sheet:(wb,ws,name)=>{ wb.SheetNames.push(name); wb.Sheets[name]=ws; },
     sheet_to_csv:()=>""}};
-  window.XLSX.writeFile=(wb,file)=>{ window.__written.push({file,sheets:wb.SheetNames.slice()}); };
+  window.XLSX.writeFile=(wb,file)=>{ window.__written.push({file,sheets:wb.SheetNames.slice(),
+    cols:wb.SheetNames.map(n=>{const c=wb.Sheets[n]&&wb.Sheets[n]["!cols"];return c?c.map(x=>x.wch):null;})}); };
   return {had, recording:window.XLSX.writeFile.toString().includes("__written")};
 });
 add("the workbook writer is recorded, not run"+(rec.had?" (real SheetJS)":" (stand-in, offline)"),
@@ -169,6 +170,9 @@ const one=await pg.evaluate(async()=>{
 });
 add("“this page only” writes one file with one sheet",
     one.written.length===1&&one.written[0].sheets.length===1,one.written);
+add("...with its widths set too",
+    one.written.length===1&&Array.isArray(one.written[0].cols[0])&&one.written[0].cols[0].length>0,
+    one.written[0]&&one.written[0].cols);
 add("...and the question is gone",!one.panel,one);
 
 const all=await pg.evaluate(async()=>{
@@ -186,6 +190,15 @@ add("...including the guides AND the Sanger primers, which is the point",
     all.written.length===1&&all.written[0].sheets.some(s=>/[Gg]uides/.test(s))
       &&all.written[0].sheets.some(s=>/Sanger|[Pp]rimers/.test(s)),
     all.written[0]&&all.written[0].sheets);
+/* Measured on a real HMMR workbook with openpyxl: not one sheet carried a
+   width, so Excel used its 8.43-character default and cut every spacer in
+   half. */
+add("...and every sheet in it carries column widths",
+    all.written.length===1&&all.written[0].cols.every(c=>Array.isArray(c)&&c.length>0),
+    all.written[0]&&all.written[0].cols);
+add("...wide enough for a 20 nt spacer",
+    all.written.length===1&&all.written[0].cols.some(c=>c&&c.some(w=>w>=22)),
+    all.written[0]&&all.written[0].cols);
 add("...and the file is named for the gene, not for a tab",
     all.written.length===1&&/^SYNTH_crispr-design_/.test(all.written[0].file),
     all.written[0]&&all.written[0].file);

@@ -1,7 +1,7 @@
 import {$, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
-import {sheetFor} from "./export.js";
+import {fitCols, sheetFor} from "./export.js";
 import {thanks} from "../ui/thanks.js";
 
 /* The sheets the whole-session workbook would contain, built but not written.
@@ -90,7 +90,11 @@ export function exportProject(pick,anchor){
   if(!sheets.length){ say("st1",fr?"Rien \u00e0 exporter : lancez d'abord une analyse.":"Nothing to export: run an analysis first.",true); return; }
   const gene=(S.cfg&&S.cfg.gene)||($("gene")&&$("gene").value)||"projet";
   const wb=XLSX.utils.book_new();
-  sheets.forEach(s=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(s.aoa),s.name));
+  sheets.forEach(s=>{
+    const ws=XLSX.utils.aoa_to_sheet(s.aoa);
+    ws["!cols"]=fitCols(s.aoa);
+    XLSX.utils.book_append_sheet(wb,ws,s.name);
+  });
   try{
     XLSX.writeFile(wb,`${gene}_crispr-design_${new Date().toISOString().slice(0,10)}.xlsx`);
     if(anchor&&anchor.parentNode) thanks(anchor);

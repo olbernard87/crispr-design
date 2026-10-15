@@ -54,6 +54,25 @@ const SPECIES={hg38:"Homo sapiens",mm39:"Mus musculus",rn7:"Rattus norvegicus"};
 const n1=v=>v==null?"":Math.round(v);
 const d1=v=>v==null?"":+(+v).toFixed(1);
 
+/* Column widths, computed from the content, for every workbook this site
+   writes. Measured on a real HMMR project file: not one of its twelve sheets
+   carried a width, so Excel used its 8.43-character default and cut the spacer
+   column - 20 to 27 characters - in half. A reader cannot check a guide they
+   cannot read, and widening a column by hand is not something to ask of someone
+   opening a file a colleague sent them.
+   Width is taken from the LONGEST CELL, not from the header: "Spacer 20 nt" is
+   twelve characters and the sequence under it is twenty. Floor 10 so a one-digit
+   column still shows its title, cap 60 so a long donor oligo stays on screen
+   without one column pushing every other off it. */
+export function fitCols(aoa){
+  const w=[];
+  (aoa||[]).forEach(r=>(r||[]).forEach((c,i)=>{
+    const n=String(c==null?"":c).length+2;
+    w[i]=Math.max(w[i]||10,Math.min(60,n));
+  }));
+  return w.map(wch=>({wch}));
+}
+
 /** The two buttons every tab shows under its results. */
 export function xlRow(kind,fr){
   return `<div class="row" style="margin-top:12px">

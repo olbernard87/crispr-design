@@ -19,6 +19,7 @@ import {predictProfile, frameshiftFraction, featureNames} from "../js/bio/foreca
 import {appliesTo} from "../js/bio/forecast.js";
 import {nearNames,aliasOf,locateGene,geneSuggestions} from "../js/data/ucsc.js";
 import {ownExport} from "../js/io/crispor.js";
+import {fitCols} from "../js/io/export.js";
 import {pairFlips, weightSweep} from "./sensitivity.mjs";
 
 let n=0,p=0,group="";
@@ -1374,6 +1375,34 @@ G("Export asks what to export, and both routes write the same project");
      order, so the empty check has to come first in the qPCR handler. */
   ok("...and RT-qPCR checks the selection before asking",
      qp.indexOf("Cochez au moins une paire")<qp.indexOf("askScope(btn"));
+}
+
+G("Every workbook sets its column widths, from the longest cell");
+/* Measured on a real HMMR project file opened with openpyxl: not one of its
+   twelve sheets carried a width, so Excel fell back to 8.43 characters and cut
+   the spacer column - 20 to 27 characters - in half. The per-tab exports did
+   set widths; the project workbook never did, because it was the one writer
+   that had no such line. There is one rule now, and every writer calls it. */
+{
+  const aoa=[["Rang","Spacer 20 nt","PAM"],
+             [1,"TGAAGCTGCAGCTGAGGGAA","AGG"],
+             [2,"AGACTCTTCGAGACTCCTTT","GGG"]];
+  const w=fitCols(aoa);
+  ok("a column is as wide as its longest cell, not its header",
+     w[1].wch===22,JSON.stringify(w));
+  ok("...a narrow column still shows its title",w[0].wch===10,JSON.stringify(w));
+  ok("...and nothing is wider than 60, so one column cannot push out the rest",
+     fitCols([["x".repeat(400)]])[0].wch===60);
+  ok("...empty input does not crash",fitCols().length===0&&fitCols([[]]).length===0);
+  ok("...and a null cell counts as empty, not as \"null\"",
+     fitCols([[null,"abc"]])[0].wch===10);
+  for(const [f,src] of [["js/app.js",readFileSync("js/app.js","utf8")],
+                        ["js/io/project.js",readFileSync("js/io/project.js","utf8")],
+                        ["js/tabs/qpcr.js",readFileSync("js/tabs/qpcr.js","utf8")]])
+    ok(`${f} sets its widths through the shared rule`,
+       /fitCols\(/.test(src)&&!/wch:\s*(?!\})/.test(src.replace(/fitCols[^\n]*/g,"")),src.match(/!cols[^\n]*/g)||"(none)");
+  ok("...and the rule lives in exactly one place",
+     (readFileSync("js/io/export.js","utf8").match(/export function fitCols/g)||[]).length===1);
 }
 
 G("The literature panel is gone, and nothing still reaches for it");

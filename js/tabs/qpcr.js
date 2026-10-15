@@ -7,6 +7,7 @@ import {F, L, T} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 import {askScope} from "../io/scope.js";
+import {fitCols} from "../io/export.js";
 
 function splice(ref,dna,winA){
   const es=String(ref.exonStarts).split(",").filter(x=>x!=="").map(Number);
@@ -302,7 +303,7 @@ export function renderQpcr(){
       [fr?"Date":"Date",new Date().toISOString().slice(0,10)]];
     const wb=XLSX.utils.book_new();
     const ws=XLSX.utils.aoa_to_sheet(rows.concat(ctx));
-    ws["!cols"]=head.map((h,i)=>({wch:i===3?30:Math.max(11,String(h).length+2)}));
+    ws["!cols"]=fitCols(rows.concat(ctx));
     XLSX.utils.book_append_sheet(wb,ws,"qPCR");
     try{ XLSX.writeFile(wb,`${Q.gene}_qPCR_primers_${Q.species}.xlsx`); say("stQ","");}
     catch(e){ say("stQ",F().dlBlocked,true); }

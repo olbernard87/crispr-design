@@ -13,7 +13,7 @@ import {wireGeneMemory} from "./ui/genes.js";
 import {METHOD_FR, METHOD_IDS, applyLang, hideTip, showTip, tipEl} from "./core/tips.js";
 import {chooseExon, runGene} from "./flow.js";
 import {loadCrisporFile, loadOfftargetFile, parseCrispor} from "./io/crispor.js";
-import {sheetFor, tableRows} from "./io/export.js";
+import {fitCols, sheetFor, tableRows} from "./io/export.js";
 import {thanks} from "./ui/thanks.js";
 import {askScope} from "./io/scope.js";
 import {restoreFromHash} from "./io/share.js";
@@ -145,11 +145,10 @@ function writeDesignSheet(){
     const aoa=tableRows();
     const wb=XLSX.utils.book_new();
     const ws=XLSX.utils.aoa_to_sheet(aoa);
-    /* Width by HEADER, not by index: adding the Verdict column shifted every
-       position and silently widened Coupure and Spacer instead of Spacer and
-       PAM. A hard-coded column index is a bug waiting on the next edit. */
-    const wide=/spacer|PAM/i;
-    ws["!cols"]=aoa[0].map(h=>({wch:wide.test(String(h))?26:Math.max(10,String(h).length+2)}));
+    /* One rule for every workbook the site writes (io/export.js): width from
+       the longest cell, not from the header. Keying on the header meant a
+       sequence column was as wide as the words "Spacer 20 nt". */
+    ws["!cols"]=fitCols(aoa);
     XLSX.utils.book_append_sheet(wb,ws,"guides");
     /* Not <gene>_guides_<genome>.xlsx: that is what the CRISPOR drop zone in
        step 4 asks for, so our own result came back in as the input. */
@@ -180,10 +179,7 @@ function writeOneSheet(b,sh){
     if(typeof XLSX==="undefined") throw new Error("XLSX");
     const wb=XLSX.utils.book_new();
     const ws=XLSX.utils.aoa_to_sheet(sh.aoa);
-    // Width from the widest cell, so sequences are readable without dragging.
-    const w=[];
-    sh.aoa.forEach(r=>r.forEach((c,i)=>{ w[i]=Math.max(w[i]||10,Math.min(42,String(c==null?"":c).length+2)); }));
-    ws["!cols"]=w.map(wch=>({wch}));
+    ws["!cols"]=fitCols(sh.aoa);
     XLSX.utils.book_append_sheet(wb,ws,sh.sheet.slice(0,31));
     XLSX.writeFile(wb,sh.file);
     say(sh.status,"");
