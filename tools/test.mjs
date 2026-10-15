@@ -1358,7 +1358,19 @@ G("Export asks what to export, and both routes write the same project");
   /* A question with one possible answer is noise: a session holding a single
      table must still download it in one click, as it always did. */
   ok("...but it is skipped when there is nothing else to include",
-     /if\(sheets\.length<2\)\{ writeOne\(\); return; \}/.test(sc));
+     /if\(sheets\.length<2&&!todo\.length\)\{ writeOne\(\); return; \}/.test(sc));
+  /* An analysis the session has not run is not a sheet yet, so it cannot be a
+     tick in the list - it is offered as one more line that runs it first. */
+  ok("...and an analysis not yet run is offered, unticked",
+     /class="xlrun"/.test(sc)&&!/class="xlrun"[^>]*checked/.test(sc));
+  ok("...from the top-ranked guide",
+     /find\(x=>x\.finalRank===1\)/.test(sc));
+  ok("...through app.js, so io never calls into the tabs",
+     /setPreparer/.test(sc)&&/setPreparer\(async kinds=>/.test(ap)&&!/designPrimers|designQpcr/.test(sc));
+  ok("...and what it adds is read from the project, not from a list of names",
+     /projectSheets\(\)\.map\(x=>x\.name\)\.filter/.test(sc));
+  ok("...and the reader is put back on the tab they came from",
+     /back\.click\(\)/.test(ap));
   ok("the three answers exist, and only those three",
      ["sel","one","cancel"].every(k=>sc.includes(`data-xlpick="${k}"`))
      &&(sc.match(/data-xlpick="/g)||[]).length===3);

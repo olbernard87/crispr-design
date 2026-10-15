@@ -15,7 +15,7 @@ import {chooseExon, runGene} from "./flow.js";
 import {loadCrisporFile, loadOfftargetFile, parseCrispor} from "./io/crispor.js";
 import {fitCols, sheetFor, tableRows} from "./io/export.js";
 import {thanks} from "./ui/thanks.js";
-import {askScope} from "./io/scope.js";
+import {askScope, setPreparer} from "./io/scope.js";
 import {designBase} from "./tabs/base.js";
 import {designExcision} from "./tabs/excision.js";
 import {revLookup} from "./tabs/guide.js";
@@ -157,6 +157,20 @@ function writeDesignSheet(){
   }catch(e){ say("st5",F().dlBlocked,true); }
 }
 $("cpTsv").onclick=e=>copy(tableRows().map(r=>r.join("\t")).join("\n"),"st5",e.currentTarget);
+
+/* How the export question runs a design it offered to run. The same path the
+   "Sanger" and "qPCR" buttons of the final table take, so what lands in the
+   workbook is exactly what the tab shows - and the tab really does show it
+   afterwards, which is the point of offering it. The active tab is restored:
+   a download should not leave the reader somewhere they did not ask to go. */
+setPreparer(async kinds=>{
+  const g=(S.final||[]).find(x=>x.finalRank===1)
+        ||(S.guides||[]).find(x=>!x.fails.length);
+  if(!g) return;
+  const back=document.querySelector('[role="tab"][aria-selected="true"]');
+  for(const k of kinds) await handOff(k,g.spacer);
+  if(back) back.click();
+});
 
 /* Every tab's Excel export, delegated: the buttons live inside markup each
    tab re-renders, so they cannot be wired once by id the way Design's are. */

@@ -59,7 +59,26 @@ await pg.addInitScript(({CHR,T,lo,hi})=>{
     return {ok:true,status:200,json:async()=>body};
   };
 },{CHR,T,lo:EX[0][0],hi:EX[2][1]});
+/* index.html pulls SheetJS from a CDN; offline that request fails and the page
+   has no XLSX at all, which is not how it behaves on a real machine. The request
+   is answered locally with a stand-in that replaces window.XLSX the way the real
+   script tag does, and the recorder wraps whatever the page ended up with. */
+await pg.route(/cdnjs\.cloudflare\.com.*xlsx/i,route=>route.fulfill({
+  status:200, contentType:"text/javascript",
+  body:`window.XLSX={utils:{book_new:()=>({SheetNames:[],Sheets:{}}),
+    aoa_to_sheet:a=>({__aoa:a}),
+    book_append_sheet:(wb,ws,n)=>{wb.SheetNames.push(n);wb.Sheets[n]=ws;},
+    sheet_to_csv:()=>""},read:()=>({SheetNames:[],Sheets:{}}),
+    writeFile:()=>{}};`
+}));
 await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
+await pg.evaluate(()=>{
+  window.__written=[];
+  if(typeof window.XLSX==="undefined") window.XLSX={utils:{
+    book_new:()=>({SheetNames:[],Sheets:{}}),aoa_to_sheet:a=>({__aoa:a}),
+    book_append_sheet:(wb,ws,n)=>{wb.SheetNames.push(n);wb.Sheets[n]=ws;},sheet_to_csv:()=>""}};
+  window.XLSX.writeFile=(wb,file)=>{ window.__written.push({file,sheets:wb.SheetNames.slice()}); };
+});
 
 await pg.evaluate(async()=>{
   document.querySelector('[data-tab="design"]').click();
@@ -172,6 +191,52 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
   });
   add("...and nothing was removed from the data, only from the view",
       inProject.out>0&&inProject.final>inProject.out,inProject);
+}
+
+/* The export question can run an analysis the session has not done yet. Asked
+   for because the workbook was the reason to visit the other tabs at all: the
+   reader wanted guides, Sanger primers and qPCR primers for one gene in one
+   file, and had to go and run each tab by hand first. */
+{
+  const offered=await pg.evaluate(async()=>{
+    document.getElementById("dlXlsx").click();
+    await new Promise(r=>setTimeout(r,200));
+    const el=document.getElementById("xlScope");
+    return {runs:el?[...el.querySelectorAll(".xlrun")].map(c=>({kind:c.value,checked:c.checked})):[],
+            sheets:el?[...el.querySelectorAll(".xlsheet")].map(c=>c.value):[],
+            hint:el?el.textContent.replace(/\s+/g," ").trim():""};
+  });
+  add("the question offers to run the analyses not yet done",
+      offered.runs.length===2&&offered.runs.some(r=>r.kind==="sanger")
+      &&offered.runs.some(r=>r.kind==="qpcr"),offered);
+  add("...unticked, since each one costs a round trip",
+      offered.runs.every(r=>!r.checked),offered.runs);
+  add("...and says where they will be designed from",
+      /guide n\u00b0 1/.test(offered.hint),offered.hint.slice(0,200));
+  add("...and they are not already sheets",
+      !offered.sheets.some(n=>/Sanger/i.test(n)),offered.sheets);
+
+  const ran=await pg.evaluate(async()=>{
+    window.__written=[];
+    const tabBefore=document.querySelector('[role="tab"][aria-selected="true"]').dataset.tab;
+    document.querySelector('#xlScope .xlrun[value="sanger"]').checked=true;
+    document.querySelector('[data-xlpick="sel"]').click();
+    for(let i=0;i<600;i++){ await new Promise(r=>setTimeout(r,20));
+      if(window.__written.length) break; }
+    const S=window.__crisprDesign.S;
+    return {tabBefore, tabAfter:document.querySelector('[role="tab"][aria-selected="true"]').dataset.tab,
+            written:window.__written.slice(),
+            primers:S.primers&&S.primers.picked?S.primers.picked.length:0,
+            pSeq:document.getElementById("pSeq").value,
+            best:(S.final||[]).filter(g=>g.finalRank===1).map(g=>g.spacer)[0]};
+  });
+  add("ticking one runs it before the workbook is written",ran.primers>0,ran);
+  add("...from the top-ranked guide",ran.pSeq===ran.best,ran);
+  add("...and the sheet it produced is in the file",
+      ran.written.length===1&&ran.written[0].sheets.some(n=>/Sanger/i.test(n)),
+      ran.written[0]&&ran.written[0].sheets);
+  add("...the result stays on its own tab, which is the point",ran.primers>0&&!!ran.pSeq,ran);
+  add("...and the reader is put back where they were",ran.tabAfter===ran.tabBefore,ran);
 }
 
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
