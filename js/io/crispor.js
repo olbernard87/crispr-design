@@ -19,14 +19,34 @@ async function fileToText(file){
   return new TextDecoder("utf-8").decode(buf);
 }
 
+/* Loading a file no longer computes the ranking.
+   It used to parse immediately, which meant the table appeared before the
+   user had loaded the Off-targets file - so the first ranking they saw was
+   the one computed WITHOUT the mismatch counts, and the better one replaced
+   it a moment later. Two different answers, no indication which was which.
+   Now both files are loaded, their names are shown, and the user presses the
+   button when the inputs are the ones they meant. */
 export async function loadCrisporFile(file){
   try{
     say("st4",F().reading(file.name));
     const txt=await fileToText(file);
     const box=$("crisporIn"); if(box) box.value=txt;
-    say("st4",F().fileLoaded(file.name));
-    parseCrispor(txt);
+    S.fileGuides=file.name;
+    showLoadedFiles();
+    say("st4",F().fileReady(file.name));
   }catch(e){ say("st4",F().fileFail,true); }
+}
+
+/* The names stay on screen, not just in the status line, which the next
+   message overwrites. Without them there is nothing to tell you WHICH file
+   you dropped, and the two CRISPOR downloads are both called "guides". */
+export function showLoadedFiles(){
+  const fr=S.lang==="fr";
+  const set=(id,name)=>{ const e=$(id); if(!e) return;
+    e.textContent=name?(fr?"Chargé : ":"Loaded: ")+name:"";
+    e.hidden=!name; };
+  set("guidesFileName",S.fileGuides);
+  set("otFileName",S.fileOfft);
 }
 
 function readMeta(lines){
@@ -101,9 +121,11 @@ export async function loadOfftargetFile(file){
     const agg=parseOfftargets(txt);
     if(!agg){ say("st4",F().offtFail,true); return; }
     S.offt=agg;
+    S.fileOfft=file.name;
+    showLoadedFiles();
     const n=Object.keys(agg).length;
-    if(S.guidesRaw){ parseCrispor(S.guidesRaw); say("st4",F().offtOk(n)); }
-    else say("st4",F().offtWait(n));
+    // Also no longer re-ranks on its own: the user asks for the ranking.
+    say("st4",F().offtReady(n));
     if($("otState")) $("otState").textContent=F().offtLoaded(n);
   }catch(e){ say("st4",F().offtFail,true); }
 }

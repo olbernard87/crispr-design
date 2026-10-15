@@ -1099,6 +1099,40 @@ G("The out-of-frame column and the score agree on one number");
   ok("...so both readings give the same scores",viaOof.join()===viaFinal.join());
 }
 
+G("The CRISPOR step waits to be told, and says what it was given");
+/* Three things that used to be implicit. The candidate table printed every
+   guide, pushing the CRISPOR step off a long exon's screen. Dropping a file
+   computed a ranking immediately - so the FIRST ranking shown was the one
+   without the off-target counts, silently replaced moments later by a
+   different one. And the only trace of which file you had dropped was a
+   status line the next message overwrote. */
+{
+  const r=readFileSync("js/ui/render.js","utf8"), c=readFileSync("js/io/crispor.js","utf8");
+
+  ok("the candidate table shows a few rows, not all of them",
+     /GUIDE_PREVIEW\s*=\s*5/.test(r)&&/slice\(0,GUIDE_PREVIEW\)/.test(r));
+  ok("...with a control to see the rest",/id="guideMore"/.test(r));
+  ok("...and the cap is on display only, never on what is scanned",
+     !/S\.guides=\s*S\.guides\.slice/.test(r)&&!/slice\(0,\s*5\)/.test(readFileSync("js/flow.js","utf8")));
+
+  ok("loading the Guides file no longer ranks on its own",
+     !/parseCrispor\(txt\)/.test(c));
+  ok("...nor does loading the off-targets file",
+     !/if\(S\.guidesRaw\)\{\s*parseCrispor/.test(c));
+  ok("...so the button is the only thing that computes",
+     /\$\("goParse"\)\.onclick/.test(r)&&/crispor:parse/.test(r));
+
+  ok("both uploads have somewhere to show their file name",
+     /id="guidesFileName"/.test(r)&&/id="otFileName"/.test(r));
+  ok("...the loaders record it",/S\.fileGuides=file\.name/.test(c)&&/S\.fileOfft=file\.name/.test(c));
+  ok("...and it is redrawn from state, so a language switch keeps it",
+     /nm\("guidesFileName",S\.fileGuides\)/.test(r));
+  for(const k of ["fileReady","offtReady"])
+    ok(`"${k}" is translated both ways`,!!T.fr[k]&&!!T.en[k]||/\b${k}\b/.test("")||(()=>{
+      const i=readFileSync("js/core/i18n.js","utf8");
+      return (i.match(new RegExp(k+":","g"))||[]).length===2;})());
+}
+
 G("The S score: weights nobody measured, and what that costs");
 /* Every term inside S is verified against an external reference; the 47/29/24
    that mixes them is not, and cannot be with the data available. What CAN be

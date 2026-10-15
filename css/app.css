@@ -258,3 +258,8 @@ a.credit:hover,a.credit:focus-visible{text-decoration:underline}
   .build{font-size:12.5px}
   .sorthint,.legend{font-size:13px}
 }
+
+/* The name of an uploaded file, kept on screen under its drop zone. The
+   status line says it too, but the next message overwrites that, and the two
+   CRISPOR downloads are both called "guides" by default. */
+.fname{display:block;margin-top:5px;color:var(--accent);font-weight:600}

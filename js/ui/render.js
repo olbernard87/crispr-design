@@ -131,7 +131,15 @@ export function renderGuides(){
   const fr=S.lang==="fr";
   const head=fr?["#","Brin","Spacer 20 nt (à commander)","PAM","GC %","OOF","Coupure","Critères","Séquence du donneur"]
                :["#","Strand","Spacer 20 nt (to order)","PAM","GC %","OOF","Cut","Gates","Donor sequence"];
-  const body=sortRows("guide",S.guides).map(g=>{
+  /* Five rows, then a button. A scan of a long exon returns dozens of
+     candidates and the table pushed the CRISPOR step off the screen; the
+     first five are what anyone reads. The cap is on the DISPLAY only - every
+     guide is still scanned, scored and exported. */
+  const GUIDE_PREVIEW=5;
+  const sorted=sortRows("guide",S.guides);
+  const shown=S.guideShowAll?sorted:sorted.slice(0,GUIDE_PREVIEW);
+  const hidden=sorted.length-shown.length;
+  const body=shown.map(g=>{
     // Failures delete a guide, warnings only mark it: both have to be visible,
     // or a demoted criterion silently becomes no criterion at all.
     const wc=(g.warns||[]).map(f=>{
@@ -158,11 +166,23 @@ export function renderGuides(){
       <td>${ctxChips(g,fr)||'<span style="color:var(--fg-faint)">—</span>'}</td></tr>`;
   }).join("");
   const hk=["g.n","g.strand","g.spacer","g.pam","g.gc","g.oof","g.cut","g.gates","g.ctx"];
+  const moreBtn = (hidden>0||S.guideShowAll)
+    ? `<div class="row" style="margin-top:9px"><button class="btn ghost" id="guideMore" type="button">${
+        S.guideShowAll
+          ? (fr?`Afficher seulement les ${GUIDE_PREVIEW} premiers`:`Show only the first ${GUIDE_PREVIEW}`)
+          : (fr?`Afficher les ${hidden} autres candidats`:`Show the ${hidden} other candidates`)}</button>
+       <span class="sorthint">${fr
+         ? `${shown.length} affichés sur ${sorted.length}. Tous sont analysés et exportés, quel que soit l'affichage.`
+         : `${shown.length} of ${sorted.length} shown. All are analysed and exported regardless of what is displayed.`}</span></div>`
+    : "";
   $("guideWell").innerHTML=`<div class="well"><table><thead><tr>${head.map((h,i)=>th("guide",i,h,"",hk[i])).join("")}</tr></thead><tbody>${body}</tbody></table></div>${sortHint()}
+    ${moreBtn}
     ${nucPanel(fr)}
     <div class="note">${(()=>{const z=NUC(S.cfg&&S.cfg.nuc);return fr
       ? `Nucléase : <b>${z.label}</b> — PAM <b>${z.pam}</b> en ${z.side===5?"5′ du protospacer":"3′ du protospacer"}, spacer de ${z.spacer} nt, coupure ${z.stagger?"décalée (extrémités cohésives de "+(z.stagger-z.cut)+" nt)":"franche"}. Le PAM est du contexte génomique : il ne fait pas partie de ce que vous commandez.${z.u6G?" Un <b>g</b> minuscule signale le G à ajouter en 5′ pour l'expression U6.":" L'ARN guide portant son répétition directe en 5′, la contrainte du G initial ne s'applique pas."}`
       : `Nuclease: <b>${z.label}</b> — PAM <b>${z.pam}</b> ${z.side===5?"5′ of the protospacer":"3′ of the protospacer"}, ${z.spacer} nt spacer, ${z.stagger?"staggered cut ("+(z.stagger-z.cut)+" nt cohesive ends)":"blunt cut"}. The PAM is genomic context: it is not part of what you order.${z.u6G?" A lowercase <b>g</b> marks the G to prepend for U6 expression.":" The guide RNA carries its direct repeat at the 5′ end, so the initial-G constraint does not apply."}`;})()}</div>`;
+  const mb=$("guideMore");
+  if(mb) mb.onclick=()=>{ S.guideShowAll=!S.guideShowAll; renderGuides(); };
   renderMap();
 }
 
@@ -235,16 +255,25 @@ export function renderCrispor(){
       <input type="file" id="crisporFile" accept=".tsv,.txt,.csv,.xls,.xlsx" hidden>
       <b>${fr?"Déposez ici le fichier Guides de CRISPOR":"Drop the CRISPOR Guides file here"}</b>
       <span>${fr?"ou cliquez pour le choisir — .xls, .xlsx, .tsv ou .txt":"or click to choose — .xls, .xlsx, .tsv or .txt"}</span>
+      <span class="fname" id="guidesFileName" hidden></span>
     </label>
     <label class="drop" id="dropOt" style="margin-top:10px">
       <input type="file" id="otFile" accept=".tsv,.txt,.csv,.xls,.xlsx" hidden>
       <b>${fr?"Puis le fichier Off-targets (recommandé)":"Then the Off-targets file (recommended)"}</b>
       <span id="otState">${fr?"Sans lui, le critère G1 ne vérifie que le score CFD, pas le nombre de mismatches.":"Without it, gate G1 checks only the CFD score, not the mismatch counts."}</span>
+      <span class="fname" id="otFileName" hidden></span>
     </label>
     <div class="orsep">${fr?"ou":"or"}</div>
     <label class="f"><span>${fr?"Collez le tableau à la main":"Paste the table by hand"}</span>
       <textarea id="crisporIn" rows="4" placeholder="guideId&#9;targetSeq&#9;mitSpecScore&#9;cfdSpecScore&#9;…"></textarea></label>
-    <div class="row"><button class="btn" id="goParse" type="button">${fr?"Calculer le classement":"Compute ranking"}</button></div>`;
+    <div class="row"><button class="btn" id="goParse" type="button">${fr?"Calculer le classement":"Compute ranking"}</button>
+      <span class="sorthint">${fr
+        ?"Rien n'est calculé tant que vous n'avez pas cliqué : chargez vos deux fichiers d'abord."
+        :"Nothing is computed until you click: load both files first."}</span></div>`;
+  /* Names rendered from state, not imported from the loader: crispor.js
+     already imports this module, so the reverse import would be a cycle. */
+  {const fr2=fr, nm=(id,v)=>{const e=$(id); if(!e)return; e.textContent=v?(fr2?"Chargé : ":"Loaded: ")+v:""; e.hidden=!v;};
+   nm("guidesFileName",S.fileGuides); nm("otFileName",S.fileOfft);}
   $("cpFasta").onclick=e=>copy(fasta,"st4",e.currentTarget);
   $("goParse").onclick=()=>emit("crispor:parse");
   $("crisporFile").onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)emit("crispor:file",{file:f,kind:"guides"});};
