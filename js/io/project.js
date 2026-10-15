@@ -1,7 +1,7 @@
 import {$, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
-import {fitCols, sheetFor} from "./export.js";
+import {fitCols, sheetFor, versionLabel} from "./export.js";
 import {thanks} from "../ui/thanks.js";
 
 /* The sheets the whole-session workbook would contain, built but not written.
@@ -12,7 +12,9 @@ import {thanks} from "../ui/thanks.js";
 export function projectSheets(){
   const fr=S.lang==="fr";
   const out=[];
-  const add=(name,aoa)=>{ if(aoa&&aoa.length>1) out.push({name:name.slice(0,31),aoa}); };
+  /* `off` marks a sheet the question offers UNTICKED. The knowledge belongs
+     here, with the sheet, not in the panel that draws the list. */
+  const add=(name,aoa,off)=>{ if(aoa&&aoa.length>1) out.push({name:name.slice(0,31),aoa,off:!!off}); };
   const gene=(S.cfg&&S.cfg.gene)||($("gene")&&$("gene").value)||"projet";
   const now=new Date().toISOString().slice(0,16).replace("T"," ");
 
@@ -28,21 +30,42 @@ export function projectSheets(){
     [fr?"Délivrance":"Delivery",(S.cfg&&S.cfg.deliv)||""],
     [fr?"Nucléase":"Nuclease",(S.cfg&&S.cfg.nuc)||""],
     [fr?"Généré le":"Generated",now],
-    [fr?"Outil":"Tool","crispr-design.fr"]
+    [fr?"Outil":"Tool","crispr-design.fr"],
+    /* Which code produced this workbook. Without it a file found months later
+       cannot be attributed to the rules that made it, and those rules have
+       already changed once. */
+    [fr?"Version du site":"Site version",versionLabel()]
   ]);
 
+  /* Nineteen rows of exons and nothing saying which one the guides came from:
+     the Summary names it, but the sheet a reader scrolls does not. First column,
+     so it is seen before the numbers. Excel cell colours are out of reach -
+     SheetJS's community build writes no styles - so it is a word, not a fill. */
   if(S.exons&&S.exons.length) add(fr?"Exons":"Exons",
-    [[fr?"Exon":"Exon",fr?"Transcrits":"Transcripts",fr?"Longueur":"Length",fr?"Codant":"Coding","% CDS","≢3","NMD",fr?"Domaines":"Domains",fr?"Score":"Score"]]
-    .concat(S.exons.map(e=>[e.n,`${e.nTx}/${e.nTot}`,e.len,e.cl,Math.round(100*e.pos)+"%",e.mod3?"oui":"non",e.nmdRisk?"risque":"ok",
+    [[fr?"Ciblé":"Targeted",fr?"Exon":"Exon",fr?"Transcrits":"Transcripts",fr?"Longueur":"Length",fr?"Codant":"Coding","% CDS","≢3","NMD",fr?"Domaines":"Domains",fr?"Score":"Score"]]
+    .concat(S.exons.map(e=>[
+      S.exon&&e.n===S.exon.n?(fr?"◀ guides dessinés ici":"◀ guides designed here")
+        :(e.n===S.reco?(fr?"recommandé":"recommended"):""),
+      e.n,`${e.nTx}/${e.nTot}`,e.len,e.cl,Math.round(100*e.pos)+"%",e.mod3?"oui":"non",e.nmdRisk?"risque":"ok",
       (e.dom||[]).map(d=>d.desc||d.type).join("; "),+e.score.toFixed(2)])));
 
-  if(S.final&&S.final.length) add(fr?"Guides classés":"Ranked guides",
-    [[fr?"Rang":"Rank","S",fr?"Spacer 20 nt":"Spacer 20 nt","PAM",fr?"Brin":"Strand","RS2","CFD","MIT","OOF","0/1/2/3 MM",fr?"Verdict":"Verdict"]]
-    .concat(S.final.map(g=>[g.finalRank||"",g.notScored?"":+g.S.toFixed(1),(g.needG?"g":"")+g.spacer,g.pam,g.strand,
+  /* Two sheets, not one. A workbook sent to a colleague showed fourteen guides
+     of which eleven were rejected, and nothing but a verdict column told them
+     apart - the rejected ones are kept because a high S beside one shows what
+     you would have ordered without the off-target check, but they are not what
+     the file is for. The rejected sheet is offered UNTICKED. */
+  const gRow=g=>[g.finalRank||"",g.notScored?"":+g.S.toFixed(1),(g.needG?"g":"")+g.spacer,g.pam,g.strand,
       g.rs2==null?"":Math.round(g.rs2),g.cfd==null?"":Math.round(g.cfd),g.mit==null?"":Math.round(g.mit),
       g.oofFinal==null?"":Math.round(g.oofFinal),g.mm?g.mm.join("/"):"",
-      g.notScored?(fr?"non évalué":"not assessed"):(g.gateFail?(fr?"écarté ":"rejected ")+g.gateFail:(g.finalRank<=S.cfg.n?(fr?"choix ":"choice ")+g.finalRank:(fr?"réserve":"backup")))])));
-  else if(S.guides&&S.guides.length) add(fr?"Guides candidats":"Candidate guides",
+      g.notScored?(fr?"non évalué":"not assessed"):(g.gateFail?(fr?"écarté ":"rejected ")+g.gateFail:(g.finalRank<=S.cfg.n?(fr?"choix ":"choice ")+g.finalRank:(fr?"réserve":"backup")))];
+  const gHead=[[fr?"Rang":"Rank","S",fr?"Spacer 20 nt":"Spacer 20 nt","PAM",fr?"Brin":"Strand","RS2","CFD","MIT","OOF","0/1/2/3 MM",fr?"Verdict":"Verdict"]];
+  if(S.final&&S.final.length){
+    add(fr?"Guides classés":"Ranked guides",
+        gHead.concat(S.final.filter(g=>g.finalRank).map(gRow)));
+    add(fr?"Guides écartés":"Rejected guides",
+        gHead.concat(S.final.filter(g=>!g.finalRank).map(gRow)),true);
+  }
+  if(!(S.final&&S.final.length)&&S.guides&&S.guides.length) add(fr?"Guides candidats":"Candidate guides",
     [[fr?"Rang":"Rank",fr?"Brin":"Strand",fr?"Spacer 20 nt":"Spacer 20 nt","PAM","GC %","OOF",fr?"Coupure":"Cut",fr?"Critères":"Gates"]]
     .concat(S.guides.map(g=>[g.rank,g.strand,(g.needG?"g":"")+g.spacer,g.pam,Math.round(g.gc),g.oof==null?"":Math.round(g.oof),g.cut+1,(g.fails.concat(g.warns||[]).join(",")||"ok")])));
 

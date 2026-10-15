@@ -203,9 +203,13 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
     await new Promise(r=>setTimeout(r,200));
     const el=document.getElementById("xlScope");
     return {runs:el?[...el.querySelectorAll(".xlrun")].map(c=>({kind:c.value,checked:c.checked})):[],
-            sheets:el?[...el.querySelectorAll(".xlsheet")].map(c=>c.value):[],
+            sheets:el?[...el.querySelectorAll(".xlsheet")].filter(c=>c.checked).map(c=>c.value):[],
+            sheetsOff:el?[...el.querySelectorAll(".xlsheet")].filter(c=>!c.checked).map(c=>c.value):[],
             hint:el?el.textContent.replace(/\s+/g," ").trim():""};
   });
+  add("the rejected guides are a sheet of their own, offered unticked",
+      offered.sheetsOff.indexOf("Guides \u00e9cart\u00e9s")>=0
+      &&offered.sheets.indexOf("Guides class\u00e9s")>=0,offered);
   add("the question offers to run the analyses not yet done",
       offered.runs.length===2&&offered.runs.some(r=>r.kind==="sanger")
       &&offered.runs.some(r=>r.kind==="qpcr"),offered);
@@ -232,6 +236,9 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
   });
   add("ticking one runs it before the workbook is written",ran.primers>0,ran);
   add("...from the top-ranked guide",ran.pSeq===ran.best,ran);
+  add("...and the rejected guides stay out unless ticked",
+      ran.written.length===1&&!ran.written[0].sheets.some(n=>/\u00e9cart/i.test(n)),
+      ran.written[0]&&ran.written[0].sheets);
   add("...and the sheet it produced is in the file",
       ran.written.length===1&&ran.written[0].sheets.some(n=>/Sanger/i.test(n)),
       ran.written[0]&&ran.written[0].sheets);

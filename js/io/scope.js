@@ -64,7 +64,7 @@ export function askScope(btn,writeOne){
       ? "Un classeur, une feuille par analyse déjà faite. Décochez ce dont vous n'avez pas besoin."
       : "One workbook, one sheet per analysis already run. Untick whatever you do not need."}</div>
     <div class="xlpicks">${sheets.map((x,i)=>
-      `<label><input type="checkbox" class="xlsheet" value="${x.name.replace(/"/g,"&quot;")}" checked> ${x.name}</label>`).join("")}
+      `<label><input type="checkbox" class="xlsheet" value="${x.name.replace(/"/g,"&quot;")}"${x.off?"":" checked"}> ${x.name}</label>`).join("")}
       ${todo.map(t=>`<label><input type="checkbox" class="xlrun" value="${t.kind}"> ${t.label}</label>`).join("")}</div>
     ${todo.length?`<div class="sorthint" style="margin-top:6px">${fr
       ? "Ce qui est \u00e0 calculer l'est depuis le guide n\u00b0 1, et le r\u00e9sultat reste affich\u00e9 dans son onglet."

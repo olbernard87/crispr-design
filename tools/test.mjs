@@ -19,7 +19,7 @@ import {predictProfile, frameshiftFraction, featureNames} from "../js/bio/foreca
 import {appliesTo} from "../js/bio/forecast.js";
 import {nearNames,aliasOf,locateGene,geneSuggestions} from "../js/data/ucsc.js";
 import {ownExport} from "../js/io/crispor.js";
-import {fitCols} from "../js/io/export.js";
+import {fitCols, versionLabel} from "../js/io/export.js";
 import {pairFlips, weightSweep} from "./sensitivity.mjs";
 
 let n=0,p=0,group="";
@@ -1376,8 +1376,21 @@ G("Export asks what to export, and both routes write the same project");
      &&(sc.match(/data-xlpick="/g)||[]).length===3);
   /* The ticks ARE the options: one per sheet the session holds, all on by
      default, and only the ticked ones reach the workbook. */
-  ok("...one tick per sheet, all ticked to begin with",
-     /class="xlsheet"[^>]*checked/.test(sc)&&/sheets\.map\(/.test(sc));
+  /* Not every sheet starts ticked any more: the rejected guides are kept in the
+     workbook but are not what it is for, so they are offered unticked. The
+     knowledge sits with the sheet in io/project.js, not in the panel. */
+  ok("...a sheet can be offered unticked, and the rejected guides are",
+     /add\(fr\?"Guides \u00e9cart\u00e9s":"Rejected guides",[\s\S]{0,120}?,true\)/.test(prj)
+     &&/off:!!off/.test(prj)&&/\$\{x\.off\?"":" checked"\}/.test(sc));
+  ok("...and the ranked sheet carries only ranked guides",
+     /filter\(g=>g\.finalRank\)\.map\(gRow\)/.test(prj)
+     &&/filter\(g=>!g\.finalRank\)\.map\(gRow\)/.test(prj));
+  ok("...from one row builder, so the two sheets cannot drift apart",
+     (prj.match(/const gRow=/g)||[]).length===1&&(prj.match(/const gHead=/g)||[]).length===1);
+  ok("...and the exon sheet says which exon the guides came from",
+     /fr\?"Cibl\u00e9":"Targeted"/.test(prj)&&/guides dessin\u00e9s ici/.test(prj));
+  ok("...one tick per sheet, ticked unless the sheet says otherwise",
+     /class="xlsheet"/.test(sc)&&/sheets\.map\(/.test(sc));
   ok("...and only the ticked sheets are written",
      /filter\(c=>c\.checked\)/.test(sc)&&/exportProject\(picked/.test(sc)
      &&/if\(pick&&pick\.length\) sheets=sheets\.filter/.test(prj));
@@ -1692,6 +1705,17 @@ G("Build stamp: a result can be attributed to the code that produced it");
   const stamped=(exp.match(/fr\?"Version du site":"Site version"/g)||[]).length;
   ok(`all ${builders} export sheets carry the version`,builders>0&&stamped===builders,{builders,stamped});
   ok("...and the export date",(exp.match(/"Exported on"/g)||[]).length===builders);
+  /* The one file a colleague actually receives is the project workbook, and it
+     was the one with no version at all. The wording is shared, so the per-tab
+     sheets and the project summary can never say it differently. */
+  ok("...and the project workbook says it too",
+     /versionLabel\(\)/.test(readFileSync("js/io/project.js","utf8"))
+     &&/fr\?"Version du site":"Site version"/.test(readFileSync("js/io/project.js","utf8")));
+  ok("...from one shared expression, not a copy per sheet",
+     (exp.match(/export function versionLabel/g)||[]).length===1
+     &&(exp.match(/VERSION\.build/g)||[]).length===1);
+  ok("...and a released version shows as v1.0.0, not as a bare build",
+     /^v1\.0\.0 build [0-9a-f]{10} \(\d{4}-\d{2}-\d{2}\)$/.test(versionLabel()),versionLabel());
   ok("the footer has somewhere to show it",/id="f-build"/.test(readFileSync("index.html","utf8")));
   ok("...and app.js fills it in",/VERSION\.build/.test(readFileSync("js/app.js","utf8")));
   /* version.js must not hash itself, or stamping would never settle. */

@@ -71,6 +71,15 @@ const d1=v=>v==null?"":+(+v).toFixed(1);
    showed about 20.2 characters and clipped the last base of four 20 nt spacers.
    Four characters of slack covers that spread; a spacer missing its last base is
    a wasted synthesis, and no column is unreadable for being two units wide. */
+/* The version string every sheet carries. It was written out inline in each
+   builder, five copies of the same expression, and the project workbook had no
+   copy at all - so the one file a colleague actually receives was the one that
+   could not say which code produced it. One function, one wording. */
+export function versionLabel(){
+  return (VERSION.version!=="0.0.0"?"v"+VERSION.version+" ":"")
+         +"build "+VERSION.build+" ("+VERSION.date+")";
+}
+
 export function fitCols(aoa){
   const w=[];
   (aoa||[]).forEach(r=>(r||[]).forEach((c,i)=>{
@@ -106,7 +115,7 @@ function sanger(fr){
     /* Which code produced these numbers, and when. The Tm parameters of
        this tool have already changed once; a workbook that does not say
        which build it came from cannot be reproduced. */
-    [fr?"Version du site":"Site version",(VERSION.version!=="0.0.0"?"v"+VERSION.version+" ":"")+"build "+VERSION.build+" ("+VERSION.date+")"],
+    [fr?"Version du site":"Site version",versionLabel()],
     [fr?"Date d'export":"Exported on",new Date().toISOString().slice(0,10)],[]
   ];
   const hdr=fr
@@ -142,7 +151,7 @@ function excision(fr){
     /* Which code produced these numbers, and when. The Tm parameters of
        this tool have already changed once; a workbook that does not say
        which build it came from cannot be reproduced. */
-    [fr?"Version du site":"Site version",(VERSION.version!=="0.0.0"?"v"+VERSION.version+" ":"")+"build "+VERSION.build+" ("+VERSION.date+")"],
+    [fr?"Version du site":"Site version",versionLabel()],
     [fr?"Date d'export":"Exported on",new Date().toISOString().slice(0,10)],[]
   ];
   const hdr=fr
@@ -174,7 +183,7 @@ function baseEdit(fr){
     /* Which code produced these numbers, and when. The Tm parameters of
        this tool have already changed once; a workbook that does not say
        which build it came from cannot be reproduced. */
-    [fr?"Version du site":"Site version",(VERSION.version!=="0.0.0"?"v"+VERSION.version+" ":"")+"build "+VERSION.build+" ("+VERSION.date+")"],
+    [fr?"Version du site":"Site version",versionLabel()],
     [fr?"Date d'export":"Exported on",new Date().toISOString().slice(0,10)],[]
   ];
   const hdr=fr
@@ -214,7 +223,7 @@ function primeEdit(fr){
     /* Which code produced these numbers, and when. The Tm parameters of
        this tool have already changed once; a workbook that does not say
        which build it came from cannot be reproduced. */
-    [fr?"Version du site":"Site version",(VERSION.version!=="0.0.0"?"v"+VERSION.version+" ":"")+"build "+VERSION.build+" ("+VERSION.date+")"],
+    [fr?"Version du site":"Site version",versionLabel()],
     [fr?"Date d'export":"Exported on",new Date().toISOString().slice(0,10)],[]
   ];
   const hdr=fr
@@ -279,7 +288,7 @@ function guideCheck(fr){
     /* Which code produced these numbers, and when. The Tm parameters of
        this tool have already changed once; a workbook that does not say
        which build it came from cannot be reproduced. */
-    [fr?"Version du site":"Site version",(VERSION.version!=="0.0.0"?"v"+VERSION.version+" ":"")+"build "+VERSION.build+" ("+VERSION.date+")"],
+    [fr?"Version du site":"Site version",versionLabel()],
     [fr?"Date d'export":"Exported on",new Date().toISOString().slice(0,10)],
     []
   ];
