@@ -19,6 +19,7 @@ import {predictProfile, frameshiftFraction, featureNames} from "../js/bio/foreca
 import {appliesTo} from "../js/bio/forecast.js";
 import {nearNames,aliasOf,locateGene,geneSuggestions} from "../js/data/ucsc.js";
 import {ownExport} from "../js/io/crispor.js";
+import {pairFlips, weightSweep} from "./sensitivity.mjs";
 
 let n=0,p=0,group="";
 const G=t=>{group=t;console.log("\n"+t);};
@@ -103,9 +104,26 @@ ok(`the old staircase was not (${s1.toFixed(3)} -> ${s2.toFixed(3)})`,Math.abs(s
 ok("bounded to 0..1",(()=>{for(let x=0;x<=1;x+=0.001)if(pt(x)<0||pt(x)>1)return false;return true;})());
 
 G("Pipeline: AT-rich windows, all seven nucleases");
-const rnd=(len,gc)=>{let s="";for(let i=0;i<len;i++){const q=Math.random();
+/* Seeded, like the two primer-yield fixtures below. It used to draw from the
+   global unseeded generator, so the counts printed beside these assertions
+   changed on every run - 203 candidates one time, 181 the next, SpRY 3980 then
+   3979 - on the same code. The
+   assertions are relative and passed either way, which is exactly the problem:
+   a number that moves on its own cannot be used to compare two versions of the
+   code, and this suite's whole method is to compare. */
+let aSeed=20261015;
+const arnd=()=>((aSeed=(aSeed*1103515245+12345)&0x7fffffff)/0x7fffffff);
+const rnd=(len,gc)=>{let s="";for(let i=0;i<len;i++){const q=arnd();
   s+= q<gc/2?"G":q<gc?"C":q<gc+(1-gc)/2?"A":"T";}return s;};
 const seq=rnd(4000,0.30);
+/* The generator is the fixture: if it ever stops being deterministic, every
+   count below becomes noise again without a single assertion failing. */
+{
+  const again=(()=>{const keep=aSeed; aSeed=20261015; const q=rnd(4000,0.30); aSeed=keep; return q;})();
+  ok("the AT-rich fixture is reproducible from its seed",again===seq);
+  ok(`...and is the AT-rich sequence it claims (${(100*seq.split("").filter(c=>c==="G"||c==="C").length/seq.length).toFixed(1)} % GC)`,
+     Math.abs(seq.split("").filter(c=>c==="G"||c==="C").length/seq.length-0.30)<0.03);
+}
 const hits=scanPAM(seq,0,0,4000,"wt");
 ok(`AT-rich window still yields candidates (${hits.length})`,hits.length>20);
 const rnp=hits.map(h=>({...h})); rnp.forEach(g=>gates(g,{deliv:"rnp",nuc:"wt"}));
@@ -1238,6 +1256,37 @@ G("Step 4 refuses our own export, because its name invited the mistake");
      /ownExport:n=>/.test(readFileSync("js/core/i18n.js","utf8")));
 }
 
+G("The tier tooltip quotes a measurement, and the measurement is reproducible");
+/* The tooltip tells the reader how often the ranking flips. Those percentages
+   came from tools/sensitivity.mjs, which drew from an unseeded generator: two
+   runs of the SAME code gave 6.8 % and 6.4 % for the 2-4 point bin, on either
+   side of the "more than one in fifteen" the sentence claimed. The harness is
+   seeded now, and the sentence is checked against it here rather than copied
+   by hand, so the two cannot drift apart again. */
+{
+  const bins=pairFlips(), again=pairFlips();
+  ok("the sensitivity harness is reproducible",
+     JSON.stringify(bins)===JSON.stringify(again));
+  const at=(lo,hi)=>bins.find(b=>b.lo===lo&&b.hi===hi);
+  const sweep=weightSweep(0.25);
+  const meas=[Math.round(at(1,2).pct),Math.round(at(2,4).pct),Math.round(at(4,6).pct),
+              Math.round(sweep.oneChanged),Math.round(sweep.setChanged)];
+  const r=readFileSync("js/ui/render.js","utf8");
+  const cut=t=>{const i=r.indexOf(t); return i<0?"":r.slice(i,i+700);};
+  const pct=t=>[...cut(t).matchAll(/(\d+)\u00a0%/g)].map(m=>+m[1]);
+  for(const [lang,marker] of [["French","graine fixe"],["English","fixed seed"]]){
+    const got=pct(marker);
+    ok(`the ${lang} tooltip quotes five percentages`,got.length===5,JSON.stringify(got));
+    ok(`...and every one matches the harness`,JSON.stringify(got)===JSON.stringify(meas),
+       `tooltip ${JSON.stringify(got)} vs measured ${JSON.stringify(meas)}`);
+  }
+  ok("...and nothing flips beyond eight points, as the tooltip says",
+     bins.filter(b=>b.lo>=8).every(b=>b.pct===0),
+     JSON.stringify(bins.filter(b=>b.lo>=8).map(b=>b.pct)));
+  /* The claim the tooltip rests on: the SET the user acts on does not move. */
+  ok("...and the kept set really does not move at this jitter",sweep.setChanged===0,sweep.setChanged);
+}
+
 G("The S score: weights nobody measured, and what that costs");
 /* Every term inside S is verified against an external reference; the 47/29/24
    that mixes them is not, and cannot be with the data available. What CAN be
@@ -1729,6 +1778,18 @@ ok("no tooltip has an empty French string",
 ok("no tooltip has an empty English string",
    [...defined].every(([,v])=>v.en.trim().length>20),
    [...defined].filter(([,v])=>v.en.trim().length<=20).map(([k])=>k).join(", "));
+
+/* One guard for the whole file, so an unseeded fixture cannot come back under
+   another name. Every generator here must be reproducible from a seed: the
+   suite's method is to compare two versions of the code, and a number that
+   moves on its own compares nothing. The needle is assembled at run time -
+   written out, it would match itself. */
+{
+  const needle="Math"+".random";
+  const dirty=readdirSync("tools").filter(f=>/\.(mjs|js)$/.test(f))
+    .filter(f=>readFileSync("tools/"+f,"utf8").includes(needle));
+  ok("no harness in tools/ draws unseeded randomness",dirty.length===0,dirty.join(", "));
+}
 
 console.log(`\n${p}/${n} passed`);
 process.exit(p===n?0:1);
