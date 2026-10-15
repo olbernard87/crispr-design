@@ -16,7 +16,6 @@ import {loadCrisporFile, loadOfftargetFile, parseCrispor} from "./io/crispor.js"
 import {fitCols, sheetFor, tableRows} from "./io/export.js";
 import {thanks} from "./ui/thanks.js";
 import {askScope} from "./io/scope.js";
-import {restoreFromHash} from "./io/share.js";
 import {designBase} from "./tabs/base.js";
 import {designExcision} from "./tabs/excision.js";
 import {revLookup} from "./tabs/guide.js";
@@ -299,4 +298,3 @@ window.__crisprDesign = { S, chooseExon, runGene, designPrime, designPrimers, de
 renderGateTable();
 setStep(1);
 initSteps();
-restoreFromHash();

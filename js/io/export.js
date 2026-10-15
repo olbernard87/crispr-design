@@ -63,11 +63,18 @@ const d1=v=>v==null?"":+(+v).toFixed(1);
    Width is taken from the LONGEST CELL, not from the header: "Spacer 20 nt" is
    twelve characters and the sequence under it is twenty. Floor 10 so a one-digit
    column still shows its title, cap 60 so a long donor oligo stays on screen
-   without one column pushing every other off it. */
+   without one column pushing every other off it.
+   The margin is 4, not 2. Excel's width unit counts characters OF THE WORKBOOK'S
+   DEFAULT FONT, and SheetJS's community build cannot declare one, so the reader's
+   own default applies - Calibri 11 on older installs, Calibri 12 or Aptos Narrow
+   12 on current ones. Seen in a real Excel at Calibri 12: a column asked for 22
+   showed about 20.2 characters and clipped the last base of four 20 nt spacers.
+   Four characters of slack covers that spread; a spacer missing its last base is
+   a wasted synthesis, and no column is unreadable for being two units wide. */
 export function fitCols(aoa){
   const w=[];
   (aoa||[]).forEach(r=>(r||[]).forEach((c,i)=>{
-    const n=String(c==null?"":c).length+2;
+    const n=String(c==null?"":c).length+4;
     w[i]=Math.max(w[i]||10,Math.min(60,n));
   }));
   return w.map(wch=>({wch}));

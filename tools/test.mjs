@@ -1388,8 +1388,14 @@ G("Every workbook sets its column widths, from the longest cell");
              [1,"TGAAGCTGCAGCTGAGGGAA","AGG"],
              [2,"AGACTCTTCGAGACTCCTTT","GGG"]];
   const w=fitCols(aoa);
-  ok("a column is as wide as its longest cell, not its header",
-     w[1].wch===22,JSON.stringify(w));
+  ok("a column is wider than its longest cell, not sized on its header",
+     w[1].wch===24,JSON.stringify(w));
+  /* Measured in a real Excel at Calibri 12: a column asked for 22 showed about
+     20.2 characters and clipped the last base of four 20 nt spacers. The unit
+     counts characters of the READER's default font, which the file cannot
+     declare, so the margin absorbs the spread rather than guessing it. */
+  ok("...with four characters of slack, not two",
+     w[1].wch-"TGAAGCTGCAGCTGAGGGAA".length===4,JSON.stringify(w));
   ok("...a narrow column still shows its title",w[0].wch===10,JSON.stringify(w));
   ok("...and nothing is wider than 60, so one column cannot push out the rest",
      fitCols([["x".repeat(400)]])[0].wch===60);
@@ -1422,9 +1428,23 @@ G("The literature panel is gone, and nothing still reaches for it");
      &&!/m-m2/.test(readFileSync("js/core/tips.js","utf8")));
 }
 
+G("The share link is gone, in both directions");
+/* Removed on request. The button that produced a URL went first; the reader
+   that consumed one stayed behind, which left a module nothing could reach and
+   a feature only half present. Both halves are gone now. */
+{
+  const a=readFileSync("js/app.js","utf8");
+  ok("the module is deleted",!readdirSync("js/io").includes("share.js"),readdirSync("js/io").join(", "));
+  ok("...nothing imports it",!/share\.js/.test(a));
+  ok("...and nothing restores a session from the address bar",
+     !/restoreFromHash/.test(a));
+  for(const f of readdirSync("js").filter(x=>x.endsWith(".js")))
+    ok(`js/${f} does not reach for it either`,!/share\.js|stateToHash|restoreFromHash/.test(readFileSync("js/"+f,"utf8")));
+}
+
 G("The header no longer carries a Link or an Export button");
 /* Removed on request. exportProject is still reachable - every download asks
-   the scope question - but stateToHash now has no caller, and a wiring left
+   the scope question - the share link is gone entirely, and a wiring left
    behind would throw on a null element at boot, which is the one failure that
    takes the whole page down. */
 {
