@@ -125,6 +125,55 @@ const good=await rank(REAL);
 add("a genuine CRISPOR table still ranks",good.ranked>0,good);
 add("...and opens the final step",good.step5on,good);
 
+/* The final table folds its rejected rows away. Reported on HMMR exon 7: three
+   ranked guides and twelve written off by the off-target gate, so the answer
+   sat in the first three rows under four screens of red. A table where half the
+   guides fail the gate is built here on purpose - the earlier one has no
+   rejects at all, so it could not have caught this. */
+const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoench '16 Score\tOut-of-Frame\n"
+  +spacers.map((s,i)=>`chr1:${2300+i}\t${s}\t${80-i}\t${i<3?90-i:20}\t${40+i}\t${60+i}\t${65+i}`).join("\n");
+{
+  const r=await rank(MIXED);
+  add("the mixed table ranks some guides and rejects others",
+      r.ranked>0&&r.ranked<spacers.length,r);
+  const folded=await pg.evaluate(()=>{
+    const rows=[...document.querySelectorAll("#finalWell tbody tr")];
+    const b=document.getElementById("finalMore");
+    return {rows:rows.length, dead:rows.filter(t=>t.classList.contains("dead")).length,
+            btn:b?b.textContent.trim():null,
+            ranked:(window.__crisprDesign.S.final||[]).filter(g=>g.finalRank).length,
+            out:(window.__crisprDesign.S.final||[]).filter(g=>g.gateFail||g.notScored).length};
+  });
+  add("rejected guides are not shown by default",folded.dead===0,folded);
+  add("...while every ranked guide still is",folded.rows===folded.ranked,folded);
+  add("...and a button says how many are folded away",
+      !!folded.btn&&folded.btn.includes(String(folded.out)),folded);
+  const opened=await pg.evaluate(async()=>{
+    document.getElementById("finalMore").click();
+    await new Promise(r=>setTimeout(r,120));
+    const rows=[...document.querySelectorAll("#finalWell tbody tr")];
+    return {rows:rows.length, dead:rows.filter(t=>t.classList.contains("dead")).length,
+            btn:document.getElementById("finalMore").textContent.trim()};
+  });
+  add("one click brings them back",opened.dead===folded.out&&opened.rows===folded.rows+folded.out,opened);
+  add("...and the button then offers to hide them again",
+      /Masquer|Hide/.test(opened.btn),opened.btn);
+  const closed=await pg.evaluate(async()=>{
+    document.getElementById("finalMore").click();
+    await new Promise(r=>setTimeout(r,120));
+    return [...document.querySelectorAll("#finalWell tbody tr")].filter(t=>t.classList.contains("dead")).length;
+  });
+  add("...and a second click folds them away again",closed===0,closed);
+  /* Folding is display only: the whole-project workbook still carries them,
+     which is what the hint under the button promises. */
+  const inProject=await pg.evaluate(()=>{
+    const S=window.__crisprDesign.S;
+    return {final:S.final.length, out:S.final.filter(g=>g.gateFail||g.notScored).length};
+  });
+  add("...and nothing was removed from the data, only from the view",
+      inProject.out>0&&inProject.final>inProject.out,inProject);
+}
+
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
 await browser.close(); srv.close();
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);

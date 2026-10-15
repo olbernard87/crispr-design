@@ -3,7 +3,6 @@ import {$, say, setStep} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {scoreSet} from "../bio/score.js";
-import {fetchLiterature, renderLiterature} from "../data/literature.js";
 import {renderFinal} from "../ui/render.js";
 import {SORT} from "../ui/sort.js";
 
@@ -282,5 +281,4 @@ export function parseCrispor(rawIn){
   SORT.final=null;
   S.final=out;renderFinal();setStep(5);
   say("st4", locusNote?F().parsedOk(matched,locusNote):F().parsed(matched));
-  fetchLiterature(S.cfg.gene).then(renderLiterature).catch(()=>{});
 }

@@ -76,25 +76,24 @@ export function projectSheets(){
      columns cannot drift apart. */
   ["base","prime","guide"].forEach(k=>{ const sh=sheetFor(k); if(sh) add(sh.sheet,sh.aoa); });
 
-  if(S.lit&&(S.lit.papers.length||S.lit.preprints.length)) add(fr?"Littérature":"Literature",
-    [[fr?"Type":"Type",fr?"Identifiant":"Identifier",fr?"Titre":"Title",fr?"Source":"Source",fr?"Année":"Year"]]
-    .concat(S.lit.papers.map(x=>["PubMed",x.pmid,x.title,x.src,x.year]))
-    .concat(S.lit.preprints.map(x=>[fr?"préprint":"preprint",x.doi,x.title,"",x.year])));
-
   return out;
 }
 
-export function exportProject(){
+/* `pick` is the list of sheet names the reader ticked; without it, everything.
+   `anchor` is the control they pressed, so the thank-you box still has somewhere
+   to appear now that the header Export button is gone. */
+export function exportProject(pick,anchor){
   const fr=S.lang==="fr";
   if(typeof XLSX==="undefined"){ alert("XLSX"); return; }
-  const sheets=projectSheets();
-  if(!sheets.length){ say("st1",fr?"Rien à exporter : lancez d'abord une analyse.":"Nothing to export: run an analysis first.",true); return; }
+  let sheets=projectSheets();
+  if(pick&&pick.length) sheets=sheets.filter(x=>pick.indexOf(x.name)>=0);
+  if(!sheets.length){ say("st1",fr?"Rien \u00e0 exporter : lancez d'abord une analyse.":"Nothing to export: run an analysis first.",true); return; }
   const gene=(S.cfg&&S.cfg.gene)||($("gene")&&$("gene").value)||"projet";
   const wb=XLSX.utils.book_new();
   sheets.forEach(s=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(s.aoa),s.name));
   try{
     XLSX.writeFile(wb,`${gene}_crispr-design_${new Date().toISOString().slice(0,10)}.xlsx`);
-    const b=document.getElementById("exportBtn"); if(b) thanks(b.parentNode?b:null);
+    if(anchor&&anchor.parentNode) thanks(anchor);
   }
   catch(e){ say("st1",F().dlBlocked,true); }
 }

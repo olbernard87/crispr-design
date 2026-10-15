@@ -15,8 +15,8 @@ import {chooseExon, runGene} from "./flow.js";
 import {loadCrisporFile, loadOfftargetFile, parseCrispor} from "./io/crispor.js";
 import {sheetFor, tableRows} from "./io/export.js";
 import {thanks} from "./ui/thanks.js";
-import {exportProject, projectSheets} from "./io/project.js";
-import {restoreFromHash, stateToHash} from "./io/share.js";
+import {askScope} from "./io/scope.js";
+import {restoreFromHash} from "./io/share.js";
 import {designBase} from "./tabs/base.js";
 import {designExcision} from "./tabs/excision.js";
 import {revLookup} from "./tabs/guide.js";
@@ -160,44 +160,6 @@ function writeDesignSheet(){
 }
 $("cpTsv").onclick=e=>copy(tableRows().map(r=>r.join("\t")).join("\n"),"st5",e.currentTarget);
 
-/* "Export" meant two different things depending on which button you happened to
-   find: the one under a tab wrote that tab alone, the one in the header wrote
-   the whole session. Nothing on screen said the other existed, so a user who
-   had designed guides, Sanger primers and qPCR primers for one gene went away
-   with three files and no way to know a single workbook was available.
-   The download now asks - but only when there IS something else to include.
-   A question with one possible answer is noise, so a session holding one table
-   downloads it straight away, exactly as before. */
-let pendingOne=null;
-function askScope(btn,writeOne){
-  const fr=S.lang==="fr";
-  const sheets=projectSheets();
-  if(sheets.length<2){ writeOne(); return; }
-  pendingOne=writeOne;
-  const host=btn.closest(".row")||btn;
-  const old=$("xlScope"); if(old) old.remove();
-  const el=document.createElement("div");
-  el.className="note"; el.id="xlScope";
-  el.innerHTML=`<b>${fr?"Que voulez-vous exporter ?":"What do you want to export?"}</b>
-    <div class="row" style="margin-top:8px">
-      <button class="btn" type="button" data-xlpick="one">${fr?"Cette page seulement":"This page only"}</button>
-      <button class="btn" type="button" data-xlpick="all">${fr?`Tout le projet — ${sheets.length} feuilles`:`The whole project — ${sheets.length} sheets`}</button>
-      <button class="btn ghost" type="button" data-xlpick="cancel">${fr?"Annuler":"Cancel"}</button>
-    </div>
-    <div class="sorthint" style="margin-top:6px">${fr?"Feuilles":"Sheets"} : ${sheets.map(x=>x.name).join(", ")}</div>`;
-  host.insertAdjacentElement("afterend",el);
-  const first=el.querySelector("[data-xlpick]"); if(first) first.focus();
-}
-document.addEventListener("click",e=>{
-  const p=e.target.closest&&e.target.closest("[data-xlpick]");
-  if(!p) return;
-  const el=$("xlScope"); if(el) el.remove();
-  const pick=p.dataset.xlpick, one=pendingOne;
-  pendingOne=null;
-  if(pick==="one"&&one) one();
-  else if(pick==="all") exportProject();
-});
-
 /* Every tab's Excel export, delegated: the buttons live inside markup each
    tab re-renders, so they cannot be wired once by id the way Design's are. */
 document.addEventListener("click",e=>{
@@ -228,12 +190,6 @@ function writeOneSheet(b,sh){
     thanks(b.closest(".row")||b);
   }catch(err){ say(sh.status,F().dlBlocked,true); }
 }
-$("shareBtn").onclick=e=>{
-  const url=stateToHash();
-  try{ history.replaceState(null,"",url); }catch(_){}
-  copy(url,"st1",e.currentTarget);
-};
-$("exportBtn").onclick=exportProject;
 
 /* Redesign with a different synonymous codon. The parser defaults to the
    fewest substitutions; this lets the user take any of the others, which is

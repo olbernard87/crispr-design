@@ -1335,25 +1335,77 @@ G("Export asks what to export, and both routes write the same project");
    here - the behaviour is driven in a browser by tools/e2e-export.mjs. */
 {
   const prj=readFileSync("js/io/project.js","utf8"), ap=readFileSync("js/app.js","utf8");
+  const sc=readFileSync("js/io/scope.js","utf8"), qp=readFileSync("js/tabs/qpcr.js","utf8");
   ok("the project's sheets can be listed without writing a file",
      /export function projectSheets\(/.test(prj));
   ok("...and the writer consumes that list rather than building its own",
-     /const sheets=projectSheets\(\)/.test(prj)
+     /let sheets=projectSheets\(\)/.test(prj)
      &&(prj.match(/book_append_sheet/g)||[]).length===1);
   ok("...so the question and the workbook can never disagree",
-     /projectSheets/.test(ap));
+     /projectSheets/.test(sc));
+  /* THREE buttons raise it, and the third was missed: the RT-qPCR tab writes
+     its own workbook - only the ticked pairs - so it never touched the shared
+     data-xl path and offered no choice at all. The question lives in one module
+     and every route is pinned here. */
   ok("every download goes through the question",
      /askScope\(b,\(\)=>writeOneSheet\(b,sh\)\)/.test(ap)
-     &&/askScope\(e\.currentTarget,writeDesignSheet\)/.test(ap));
+     &&/askScope\(e\.currentTarget,writeDesignSheet\)/.test(ap)
+     &&/askScope\(btn,\(\)=>writePairs\(idx\)\)/.test(qp));
+  ok("...and it is defined once, not copied into each caller",
+     /export function askScope\(/.test(sc)
+     &&!/function askScope\(/.test(ap)&&!/function askScope\(/.test(qp));
   /* A question with one possible answer is noise: a session holding a single
      table must still download it in one click, as it always did. */
   ok("...but it is skipped when there is nothing else to include",
-     /if\(sheets\.length<2\)\{ writeOne\(\); return; \}/.test(ap));
+     /if\(sheets\.length<2\)\{ writeOne\(\); return; \}/.test(sc));
   ok("the three answers exist, and only those three",
-     ["one","all","cancel"].every(k=>ap.includes(`data-xlpick="${k}"`))
-     &&(ap.match(/data-xlpick="/g)||[]).length===3);
+     ["sel","one","cancel"].every(k=>sc.includes(`data-xlpick="${k}"`))
+     &&(sc.match(/data-xlpick="/g)||[]).length===3);
+  /* The ticks ARE the options: one per sheet the session holds, all on by
+     default, and only the ticked ones reach the workbook. */
+  ok("...one tick per sheet, all ticked to begin with",
+     /class="xlsheet"[^>]*checked/.test(sc)&&/sheets\.map\(/.test(sc));
+  ok("...and only the ticked sheets are written",
+     /filter\(c=>c\.checked\)/.test(sc)&&/exportProject\(picked/.test(sc)
+     &&/if\(pick&&pick\.length\) sheets=sheets\.filter/.test(prj));
   ok("...and the question is written in both languages",
-     /Que voulez-vous exporter/.test(ap)&&/What do you want to export/.test(ap));
+     /Que voulez-vous exporter/.test(sc)&&/What do you want to export/.test(sc));
+  /* Being asked what to export and then told you ticked nothing is the wrong
+     order, so the empty check has to come first in the qPCR handler. */
+  ok("...and RT-qPCR checks the selection before asking",
+     qp.indexOf("Cochez au moins une paire")<qp.indexOf("askScope(btn"));
+}
+
+G("The literature panel is gone, and nothing still reaches for it");
+/* Removed on request. A half-removal is the dangerous kind: a dead import, a
+   sheet nobody can fill, a Méthode bullet describing a feature that no longer
+   exists. Each of those is checked here rather than remembered. */
+{
+  const files=["js/app.js","js/flow.js","js/io/crispor.js","js/io/project.js",
+               "js/ui/render.js","js/core/tips.js","index.html"];
+  for(const f of files)
+    ok(`${f} no longer mentions the literature search`,
+       !/literature|litBox|S\.lit\b|Litt\u00e9rature/i.test(readFileSync(f,"utf8")),f);
+  ok("...and its module is deleted, not left orphaned",
+     !readdirSync("js/data").includes("literature.js"),readdirSync("js/data").join(", "));
+  ok("...and the Méthode page no longer documents it",
+     !/m-m2/.test(readFileSync("index.html","utf8"))
+     &&!/m-m2/.test(readFileSync("js/core/tips.js","utf8")));
+}
+
+G("The header no longer carries a Link or an Export button");
+/* Removed on request. exportProject is still reachable - every download asks
+   the scope question - but stateToHash now has no caller, and a wiring left
+   behind would throw on a null element at boot, which is the one failure that
+   takes the whole page down. */
+{
+  const h=readFileSync("index.html","utf8"), a=readFileSync("js/app.js","utf8");
+  ok("the buttons are gone from the page",!/id="shareBtn"/.test(h)&&!/id="exportBtn"/.test(h));
+  ok("...and nothing is wired to them",!/\$\("shareBtn"\)/.test(a)&&!/\$\("exportBtn"\)/.test(a));
+  ok("...nor are they left in the dictionaries",
+     !T.fr.shareBtn&&!T.en.shareBtn&&!T.fr.exportBtn&&!T.en.exportBtn);
+  ok("...and the whole-project export is still reachable",
+     /exportProject/.test(readFileSync("js/io/scope.js","utf8")));
 }
 
 G("The S score: weights nobody measured, and what that costs");

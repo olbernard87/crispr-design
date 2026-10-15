@@ -389,7 +389,17 @@ export function renderFinal(){
     : [];
   const head=fr?["Rang","S","Spacer 20 nt","PAM","Brin","RS2","CFD","MIT","OOF","Cadre %","0/1/2/3 MM","Verdict","Valider"]
                :["Rank","S","Spacer 20 nt","PAM","Strand","RS2","CFD","MIT","OOF","Frame %","0/1/2/3 MM","Verdict","Validate"];
-  const body=sortRows("final",S.final).map(g=>{
+  /* The rejected guides are kept in the table but folded away. On HMMR exon 7
+     three guides are ranked and twelve are written off by the off-target gate,
+     so the answer sat in the top three rows and the eye had to walk past four
+     screens of red to be sure nothing else mattered. They are not deleted: a
+     high S beside a rejected guide is the point of showing them at all - it is
+     what you would have ordered without the off-target check - and one click
+     brings them back. */
+  const sortedF=sortRows("final",S.final);
+  const isOut=g=>!!(g.gateFail||g.notScored);
+  const outRows=sortedF.filter(isOut);
+  const body=(S.finalShowOut?sortedF:sortedF.filter(g=>!isOut(g))).map(g=>{
     const top=g.finalRank&&g.finalRank<=S.cfg.n;
     const out=g.notScored||g.gateFail;
     // The reason rides on the verdict chip itself, keyboard-reachable like the
@@ -430,7 +440,26 @@ export function renderFinal(){
   const hk=["f.rank","f.S","g.spacer","g.pam","g.strand","f.rs2","f.cfd","f.mit","g.oof","f.fs","f.mm","f.verdict","f.handoff"];
   // Verdict is the one column whose width is driven by data (paralogue names).
   const hcls=["","","","","","","","","","","","wrapv",""];
+  /* Counted separately, because "rejected" and "not assessed" are different
+     verdicts and a button that merges them under one word would be lying. */
+  const nGate=outRows.filter(g=>g.gateFail).length, nUn=outRows.filter(g=>g.notScored).length;
+  const outLabel=fr
+    ? (nGate&&nUn ? `${outRows.length} guides écartés ou non évalués`
+      : nGate ? `${nGate} guide${nGate>1?"s":""} écarté${nGate>1?"s":""}`
+      : `${nUn} guide${nUn>1?"s":""} non évalué${nUn>1?"s":""}`)
+    : (nGate&&nUn ? `${outRows.length} rejected or unassessed guides`
+      : nGate ? `${nGate} rejected guide${nGate>1?"s":""}`
+      : `${nUn} unassessed guide${nUn>1?"s":""}`);
+  const outBtn = outRows.length
+    ? `<div class="row" style="margin-top:9px"><button class="btn ghost" id="finalMore" type="button">${
+        S.finalShowOut ? (fr?`Masquer les ${outLabel}`:`Hide the ${outLabel}`)
+                       : (fr?`Afficher les ${outLabel}`:`Show the ${outLabel}`)}</button>
+       <span class="sorthint">${fr
+         ? `Ils restent dans le classeur « Tout le projet », avec leur verdict.`
+         : `They stay in the “whole project” workbook, with their verdict.`}</span></div>`
+    : "";
   $("finalWell").innerHTML=`<div class="well"><table><thead><tr>${head.map((h,i)=>th("final",i,h,hcls[i],hk[i])).join("")}</tr></thead><tbody>${body}</tbody></table></div>${sortHint()}
+   ${outBtn}
    ${S.flat&&nOk>1?`<div class="note warn">${fr
      ?`<b>Ce classement ne sépare rien.</b> Tous les guides retenus tiennent dans moins de 4 points sur 100, soit en dessous de la résolution des prédicteurs d'efficacité. Prenez-les comme équivalents et départagez-les sur autre chose : position dans l'exon, variant commun ou répétition sous le protospacer, facilité de la PCR de validation.`
      :`<b>This ranking separates nothing.</b> Every kept guide falls within 4 points out of 100, below the resolution of the efficiency predictors. Treat them as equivalent and choose on something else: position in the exon, a common variant or repeat under the protospacer, ease of the validation PCR.`}</div>`:""}
@@ -441,8 +470,9 @@ export function renderFinal(){
    ${short?`<div class="note warn">${fr
       ?`<b>Seulement ${nOk} guide${nOk>1?"s":""} exploitable${nOk>1?"s":""} sur les ${S.cfg.n} demandés</b> dans l'exon ${S.exon.n}. Les prédicteurs d'efficacité étant faibles, un guide unique est un pari. Exons alternatifs les mieux notés : ${altEx.map(e=>`<b>exon ${e.n}</b> (score ${e.score.toFixed(2)}, ${e.cl} pb codantes, ${e.nTx}/${e.nTot} transcrits)`).join(", ")}. Cliquez la ligne correspondante dans le tableau de l'étape 2 pour y basculer.`
       :`<b>Only ${nOk} usable guide${nOk>1?"s":""} out of the ${S.cfg.n} requested</b> in exon ${S.exon.n}. Efficiency predictors being weak, a single guide is a gamble. Best-scoring alternative exons: ${altEx.map(e=>`<b>exon ${e.n}</b> (score ${e.score.toFixed(2)}, ${e.cl} coding bp, ${e.nTx}/${e.nTot} transcripts)`).join(", ")}. Click that row in the step 2 table to switch.`}</div>`:""}
-   <div id="litBox"></div>
    ${nNot?`<div class="note warn">${fr?`<b>${nNot} guides non évalués.</b> Ils ne figurent pas dans le tableau collé, donc leur spécificité est inconnue — ce n'est pas un rejet. Collez le tableau CRISPOR complet pour les départager.`:`<b>${nNot} guides not assessed.</b> They are absent from the pasted table, so their specificity is unknown — this is not a rejection. Paste the full CRISPOR table to rank them.`}</div>`:""}`;
+  const fb=$("finalMore");
+  if(fb) fb.onclick=()=>{ S.finalShowOut=!S.finalShowOut; renderFinal(); };
   $("exportRow").hidden=false;
   renderMap();
   forecastShortlist();

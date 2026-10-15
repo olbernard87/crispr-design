@@ -1,7 +1,6 @@
 import {$} from "./dom.js";
 import {L} from "./i18n.js";
 import {S} from "./state.js";
-import {renderLiterature} from "../data/literature.js";
 import {renderBase} from "../tabs/base.js";
 import {renderExcision} from "../tabs/excision.js";
 import {renderPrime} from "../tabs/prime.js";
@@ -188,7 +187,7 @@ export function showTip(el){
 
 export function hideTip(){tipEl.hidden=true;}
 
-export const METHOD_IDS=["m-h1","m-p1","m-h2","m-p2","m-p3","m-h2b","m-p2b","m-r1","m-r2","m-r3","m-r4","m-h3","m-p4","m-h4","m-p5","m-p6","m-h5","m-p7","m-p8","m-h6","m-p9","m-h7","m-m1","m-m2","m-m3","m-h9","m-p10","m-p11","m-p12","m-p13","m-fexon","m-h10","m-p14","m-p15","m-p16","m-p17","m-p18","m-h8","m-src2","m-src","d-h1","d-p1","d-t1","d-t2","d-t3","d-sponl","d-nb","d-nt","d-p2","f-txt"];
+export const METHOD_IDS=["m-h1","m-p1","m-h2","m-p2","m-p3","m-h2b","m-p2b","m-r1","m-r2","m-r3","m-r4","m-h3","m-p4","m-h4","m-p5","m-p6","m-h5","m-p7","m-p8","m-h6","m-p9","m-h7","m-m1","m-m3","m-h9","m-p10","m-p11","m-p12","m-p13","m-fexon","m-h10","m-p14","m-p15","m-p16","m-p17","m-p18","m-h8","m-src2","m-src","d-h1","d-p1","d-t1","d-t2","d-t3","d-sponl","d-nb","d-nt","d-p2","f-txt"];
 
 const METHOD_EN={
  "m-h1":"What this site does, and what it does not",
@@ -214,7 +213,6 @@ const METHOD_EN={
  "m-p9":"The NGG is genomic context, not part of the crRNA. It appears throughout this site in a separate column, in red, and the Excel file keeps it separate from the spacer. Putting both in one cell is the most common way to order a 23-mer by mistake.",
  "m-h7":"Still missing",
  "m-m1":"A feedback loop: no measured efficiency ever reaches the score. Until the site compares its predictions against indels actually observed, the weights in the formula stay defensible without being validated.",
- "m-m2":"The literature search runs by gene, never by sequence: a 20 nt spacer lives in supplementary tables that PubMed does not index. PubMed answers through E-utilities, preprints through Europe PMC, bioRxiv's own API offering no keyword search.",
  "m-m3":"Automatic design of validation primers for TIDE / ICE around the cut site.",
  "m-fexon":"EXON = 0.5 \u00d7 constitutivity + 0.3 \u00d7 (length \u2262\u0338 0 mod 3) + 0.2 \u00d7 CDS position",
  "m-h10":"Predicting repair",
@@ -276,7 +274,7 @@ export function applyLang(){
   if(S.exons.length) renderExons();
   if(S.guides.length) renderGuides();
   if(S.exon) renderCrispor();
-  if(S.final.length){ renderFinal(); if(S.lit) renderLiterature(S.lit); }
+  if(S.final.length){ renderFinal(); }
   // Every tab that holds a result must redraw it, or switching language leaves
   // the output in the old language while the chrome around it changes.
   if(S.primers) renderPrimers();

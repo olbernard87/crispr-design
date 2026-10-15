@@ -134,18 +134,22 @@ const opened=await pg.evaluate(async()=>{
   document.querySelector('[data-xl="primers"][data-xlmode="dl"]').click();
   await new Promise(r=>setTimeout(r,120));
   const el=document.getElementById("xlScope");
+  const ticks=el?[...el.querySelectorAll(".xlsheet")]:[];
   return {shown:!!el, text:el?el.textContent.replace(/\s+/g," ").trim():"",
           picks:el?[...el.querySelectorAll("[data-xlpick]")].map(b=>b.dataset.xlpick):[],
+          ticks:ticks.length, checked:ticks.filter(c=>c.checked).length,
+          sheets:ticks.length,
           written:window.__written.length};
 });
 add("downloading from a tab asks what to export",opened.shown,opened);
-add("...and offers this page, the whole project and a way out",
-    JSON.stringify(opened.picks)===JSON.stringify(["one","all","cancel"]),opened.picks);
+add("...and offers a selection, this page alone, and a way out",
+    JSON.stringify(opened.picks)===JSON.stringify(["sel","one","cancel"]),opened.picks);
 add("...and nothing is written until the reader answers",opened.written===0,opened);
-add("...and it names the sheets the project would carry",
-    /Feuilles/.test(opened.text)&&/Résumé/.test(opened.text),opened.text.slice(0,200));
-const count=+(opened.text.match(/(\d+) feuilles/)||[0,0])[1];
-add("...and counts them",count>=3,opened.text.slice(0,120));
+add("...and offers one tick per sheet the session holds",
+    opened.ticks>=3,opened);
+add("...all ticked to begin with",opened.checked===opened.ticks,opened);
+add("...each labelled with its sheet name",
+    /R\u00e9sum\u00e9/.test(opened.text)&&/Exons/.test(opened.text),opened.text.slice(0,200));
 
 const cancelled=await pg.evaluate(async()=>{
   document.querySelector('[data-xlpick="cancel"]').click();
@@ -171,8 +175,8 @@ const all=await pg.evaluate(async()=>{
   window.__written=[];
   document.querySelector('[data-xl="primers"][data-xlmode="dl"]').click();
   await new Promise(r=>setTimeout(r,120));
-  const listed=(document.getElementById("xlScope").textContent.match(/(\d+) feuilles/)||[0,0])[1];
-  document.querySelector('[data-xlpick="all"]').click();
+  const listed=document.querySelectorAll("#xlScope .xlsheet").length;
+  document.querySelector('[data-xlpick="sel"]').click();
   await new Promise(r=>setTimeout(r,250));
   return {written:window.__written.slice(),listed:+listed};
 });
@@ -185,6 +189,21 @@ add("...including the guides AND the Sanger primers, which is the point",
 add("...and the file is named for the gene, not for a tab",
     all.written.length===1&&/^SYNTH_crispr-design_/.test(all.written[0].file),
     all.written[0]&&all.written[0].file);
+
+/* The point of ticks rather than a yes/no: a reader can take two of three. */
+const subset=await pg.evaluate(async()=>{
+  window.__written=[];
+  document.querySelector('[data-xl="primers"][data-xlmode="dl"]').click();
+  await new Promise(r=>setTimeout(r,120));
+  const boxes=[...document.querySelectorAll("#xlScope .xlsheet")];
+  const dropped=boxes[1].value; boxes[1].checked=false;
+  document.querySelector('[data-xlpick="sel"]').click();
+  await new Promise(r=>setTimeout(r,250));
+  return {dropped,written:window.__written.slice(),total:boxes.length};
+});
+add("unticking a sheet leaves it out of the workbook",
+    subset.written.length===1&&subset.written[0].sheets.length===subset.total-1
+    &&subset.written[0].sheets.indexOf(subset.dropped)<0,subset);
 
 /* The question is built when it is asked, not translated in place afterwards,
    so it has to be built in the reader's language. */
@@ -199,7 +218,8 @@ const en=await pg.evaluate(async()=>{
   document.querySelector('[data-lang="fr"]').click();
   return text;
 });
-add("the question is asked in English too",/What do you want to export/.test(en)&&/sheets/.test(en),en.slice(0,160));
+add("the question is asked in English too",
+    /What do you want to export/.test(en)&&/One workbook/.test(en)&&/Summary/.test(en),en.slice(0,160));
 
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
 await browser.close(); srv.close();

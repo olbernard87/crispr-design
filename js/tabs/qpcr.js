@@ -6,6 +6,7 @@ import {$, copy, say} from "../core/dom.js";
 import {F, L, T} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
+import {askScope} from "../io/scope.js";
 
 function splice(ref,dna,winA){
   const es=String(ref.exonStarts).split(",").filter(x=>x!=="").map(Number);
@@ -256,10 +257,19 @@ export function renderQpcr(){
   document.querySelectorAll(".qpick").forEach(c=>c.onchange=hint);
   hint();
   const btn=$("qXlsx");
+  /* This tab writes its own workbook - only the pairs the user ticked, in a
+     16-column layout nothing else uses - so it never went through the shared
+     data-xl path and never asked the scope question. Olivier found it showing
+     "Exporter les paires" alone while every other tab offered the choice. The
+     check for an empty selection stays BEFORE the question: being asked what to
+     export and then told you selected nothing is the wrong order. */
   if(btn) btn.onclick=()=>{
     const idx=picked();
     if(!idx.length){ say("stQ",fr?"Cochez au moins une paire.":"Tick at least one pair.",true); return; }
     if(typeof XLSX==="undefined"){ say("stQ",F().dlBlocked,true); return; }
+    askScope(btn,()=>writePairs(idx));
+  };
+  function writePairs(idx){
     const verdict=g=>g>=2000?(fr?"ADN génomique non amplifié":"genomic DNA not amplified")
                   :g>=700 ?(fr?"amplification possible":"amplification possible")
                            :(fr?"amplifiable — DNase obligatoire":"amplifiable — DNase required");
@@ -296,7 +306,7 @@ export function renderQpcr(){
     XLSX.utils.book_append_sheet(wb,ws,"qPCR");
     try{ XLSX.writeFile(wb,`${Q.gene}_qPCR_primers_${Q.species}.xlsx`); say("stQ","");}
     catch(e){ say("stQ",F().dlBlocked,true); }
-  };
+  }
 }
 
 const VENDORS={
