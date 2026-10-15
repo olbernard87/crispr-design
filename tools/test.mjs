@@ -1047,6 +1047,104 @@ G("Finding the gene: suggestions from the failed lookup, and nothing stored");
   }
 }
 
+G("Every score column says, first, which way it reads");
+/* A column of numbers between 0 and 100 is useless until the reader knows
+   whether 100 is good, and the answer is not the same for all of them: CFD is
+   specificity, RS2 is cutting, out-of-frame and Frame % are repair, S is
+   relative to the list rather than absolute, and GC is not a score at all.
+   Each tooltip now opens with its own rule, in both languages. */
+{
+  const tips=readFileSync("js/core/tips.js","utf8");
+  const blocks={};
+  for(const k of ["f.rs2","f.cfd","f.mit","f.S","g.oof","r.oof","f.fs","r.forecast","g.gc","r.gc"]){
+    const i=tips.indexOf('"'+k+'":{');
+    ok(`${k} exists`,i>=0);
+    blocks[k]=tips.slice(i,tips.indexOf("},",i));
+  }
+  const opensWith=(k,re)=>{
+    const b=blocks[k];
+    const fr=(b.match(/\bfr:"([^"]{0,110})/)||[])[1]||"";
+    const en=(b.match(/\ben:"([^"]{0,110})/)||[])[1]||"";
+    return re.test(fr)&&re.test(en);
+  };
+  for(const k of ["f.rs2","f.cfd","f.mit","f.S","g.oof","r.oof","f.fs","r.forecast"])
+    ok(`${k} opens by saying 100 is best`,opensWith(k,/100/),blocks[k].slice(0,60));
+  for(const k of ["g.oof","r.oof","f.fs","r.forecast"])
+    ok(`${k} says best FOR WHAT, since a frameshift is only good for a knockout`,
+       opensWith(k,/knock-?out/i));
+  ok("S says its 100 is relative to the list, not absolute",
+     opensWith("f.S",/liste|list/));
+  for(const k of ["g.gc","r.gc"])
+    ok(`${k} says GC is a range, not a score`,opensWith(k,/fourchette|range/));
+}
+
+G("The out-of-frame column and the score agree on one number");
+/* scoreSet() reads the `oof` property; the parser's rows carry `oof` from the
+   guide and used to carry a DIFFERENT `oofFinal` taken from the pasted CRISPOR
+   table. So the column on screen showed CRISPOR's value while the ranking used
+   ours - on a real GSDMD run, 76/69/72 displayed against 76/76/65 ranked. The
+   two must stay the same value. */
+{
+  const c=readFileSync("js/io/crispor.js","utf8");
+  ok("oofFinal is our own score, not the pasted one",/const oofFinal=g\.oof;/.test(c));
+  ok("...and nothing else assigns it",(c.match(/oofFinal\s*=/g)||[]).length===1);
+  ok("the score still reads the oof key these rows carry",
+     /\{rs2:g\.rs2,cfd:g\.cfd,oof:g\.oofFinal\}/.test(c));
+  /* Behavioural: a row built the way the parser builds one must score the same
+     whether the reader looks at oof or oofFinal. */
+  const mk=(rs2,cfd,oof)=>Object.assign({rs2,cfd,oof},{oofFinal:oof});
+  const rows=[mk(69,86,76),mk(63,93,76),mk(70,95,65),mk(24,88,57)];
+  const viaOof=scoreSet(rows).scores;
+  const viaFinal=scoreSet(rows.map(r=>({rs2:r.rs2,cfd:r.cfd,oof:r.oofFinal}))).scores;
+  ok("...so both readings give the same scores",viaOof.join()===viaFinal.join());
+}
+
+G("The S score: weights nobody measured, and what that costs");
+/* Every term inside S is verified against an external reference; the 47/29/24
+   that mixes them is not, and cannot be with the data available. What CAN be
+   measured is whether the answer survives the weights being wrong, and
+   tools/sensitivity.mjs measures it on a real exon. These assertions pin the
+   two facts the interface now states, so neither can drift away from the
+   harness that produced them. */
+{
+  const rows="69,86,76;63,93,76;70,95,65;62,94,65;68,92,58;65,88,64;56,95,64;56,94,63;42,97,74;67,77,64;47,94,66;52,91,63;59,89,57;61,82,61;49,84,72;53,90,62;47,91,66;54,84,65;49,83,70;52,89,60;51,94,53;49,85,64;48,76,74;39,86,66;48,87,50;40,73,72;35,87,62;41,75,67;39,77,66;37,86,56;45,74,59;49,66,56;24,88,57"
+    .split(";").map(t=>{const[rs2,cfd,oof]=t.split(",").map(Number);return{rs2,cfd,oof};});
+  const order=w=>scoreSet(rows,w).scores.map((s,i)=>[s,i]).sort((a,b)=>b[0]-a[0]).map(x=>x[1]);
+
+  ok("passing the shipped weights explicitly changes nothing",
+     scoreSet(rows).scores.join()===scoreSet(rows,WEIGHTS).scores.join());
+
+  /* Deterministic corners rather than a random sweep: a test that rolls dice
+     reports a different number every run and cannot fail honestly. */
+  const base3=order().slice(0,3);
+  const same=w=>{const o=order(w).slice(0,3); return o.length===3&&o.every(x=>base3.includes(x));};
+  ok("the kept set survives equal weighting",same({rs2:1,cfd:1,oof:1}));
+  ok("...and survives doubling the out-of-frame term",same({rs2:47,cfd:29,oof:48}));
+  ok("...and survives a quarter off each weight",
+     same({rs2:47*0.75,cfd:29*1.25,oof:24*0.75})&&same({rs2:47*1.25,cfd:29*0.75,oof:24*1.25}));
+
+  /* The honest other half: the identity of the top guide is NOT stable, which
+     is why the interface tells the reader to order the whole kept set. */
+  /* Two corners, both well inside a quarter of the shipped weights, each
+     naming a different guide as the best while keeping the same three. Of the
+     26 corners at ±25%, 14 move the top guide. */
+  ok("but which guide ranks first is not stable",
+     order({rs2:47,cfd:29*0.75,oof:24})[0]!==order()[0]
+     && order({rs2:47,cfd:29,oof:24*0.75})[0]!==order()[0]);
+  ok("...and the two corners disagree with each other as well",
+     order({rs2:47,cfd:29*0.75,oof:24})[0]!==order({rs2:47,cfd:29,oof:24*0.75})[0]);
+
+  /* Dropping a term entirely is outside any defensible range and does move
+     the set - the guard is that this remains visibly different, so nobody
+     mistakes the score for robust against removing a whole predictor. */
+  ok("dropping a whole term does change the kept set",!same({rs2:47,cfd:29,oof:0}));
+
+  ok("the harness that measured this is in the repo",
+     readFileSync("tools/sensitivity.mjs","utf8").includes("scoreSet"));
+  ok("...and the interface cites it",
+     /sensitivity\.mjs/.test(readFileSync("js/ui/render.js","utf8")));
+}
+
 G("Final table: the columns stay in step with each other");
 /* Adding the Frame % column meant touching five places that are indexed by
    column number - the header labels in each language, the tooltip keys, the

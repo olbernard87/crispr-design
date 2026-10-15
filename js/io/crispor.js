@@ -156,7 +156,21 @@ export function parseCrispor(rawIn){
     const r=map.get(g.spacer)||map.get(RC(g.spacer))||null;
     if(r) matched++;
     const cfd=r?r.cfd:null, mit=r?r.mit:null, rs2=r?r.rs2:null;
-    const oofFinal=(r&&r.oof!=null)?r.oof:g.oof;
+    /* Always our own out-of-frame score, never the pasted one.
+       Two reasons, and the second is the one that matters.
+       Both are Bae 2014, but CRISPOR splits the sequence at the first base of
+       the PAM rather than at the double-strand break three nucleotides
+       upstream - its code trims to 30 nt either side of "the beginning of
+       PAM". The two are therefore the same model answering at different
+       positions, and on one GSDMD guide they read 66 and 56.
+       The second reason: scoreSet() reads the `oof` property, and these
+       objects carry `oof` from the guide itself. So S has always ranked on our
+       value while this column displayed the pasted one - the table showed a
+       number the ranking was not using. On a real GSDMD run the column read
+       76/69/72 while the score was computed from 76/76/65. Making them one
+       value removes that, and it is why the ranking does not move when this
+       changes: it never depended on the pasted figure. */
+    const oofFinal=g.oof;
     // The off-targets file, when loaded, supersedes the Guides file's single
     // total: only it carries the per-mismatch breakdown the gate needs.
     const ot=S.offt?S.offt[g.spacer]:null;

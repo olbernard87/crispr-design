@@ -40,10 +40,16 @@ function range(rows,key){
  * @returns {{scores:number[], spread:number, flat:boolean, terms:object}}
  *   spread = max - min of the final score across the set.
  */
-export function scoreSet(rows){
+/* `w` exists so the weights can be varied from outside without copying this
+   function. tools/sensitivity.mjs does exactly that: a harness that
+   reimplemented the scoring would measure the harness, not the tool. The
+   default is the shipped weighting, so every caller in the app is
+   unaffected. */
+export function scoreSet(rows,w){
+  const W=w||WEIGHTS;
   const keys=["rs2","cfd","oof"];
   const rg={}; keys.forEach(k=>{ rg[k]=range(rows,k); });
-  const total=keys.reduce((a,k)=>a+WEIGHTS[k],0);
+  const total=keys.reduce((a,k)=>a+W[k],0);
 
   const scores=rows.map(r=>{
     let s=0, used=0;
@@ -54,8 +60,8 @@ export function scoreSet(rows){
       // a flat 0.5 would just add a constant, so it is dropped from both the
       // numerator and the weight total.
       if(g.hi===g.lo) continue;
-      s += WEIGHTS[k]*((r[k]-g.lo)/(g.hi-g.lo));
-      used += WEIGHTS[k];
+      s += W[k]*((r[k]-g.lo)/(g.hi-g.lo));
+      used += W[k];
     }
     return used ? s*(total/used)/total*100 : 0;
   });
