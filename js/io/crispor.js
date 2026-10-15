@@ -26,10 +26,28 @@ async function fileToText(file){
    it a moment later. Two different answers, no indication which was which.
    Now both files are loaded, their names are shown, and the user presses the
    button when the inputs are the ones they meant. */
+/* crispr-design's own Excel export was called <GENE>_guides_<genome>.xlsx and
+   this drop zone asks for "the Guides file": the two names met in the same
+   Downloads folder, and the export came back in here. Reported by Olivier with
+   HMMR_guides_hg38.xlsx loaded and the ranking answering "no column
+   recognised" - true, and useless, because the real answer is "this is one of
+   OUR files". The export is now named <GENE>_crispr-design_<genome>.xlsx
+   (js/app.js), and recognised here whatever it is called, since the old files
+   are already on disk. Matched on the header io/export.js writes and on the
+   provenance string stamped in its last column, in both languages. */
+export function ownExport(text){
+  const t=String(text||"").slice(0,8000);
+  if(/crispr-design\.fr/i.test(t)) return true;
+  return /\bScore S\b/.test(t)&&/Spacer 20 nt (À COMMANDER|TO ORDER)/i.test(t);
+}
+
 export async function loadCrisporFile(file){
   try{
     say("st4",F().reading(file.name));
     const txt=await fileToText(file);
+    /* Rejected before it reaches the textarea: dropping it there would leave
+       the wrong table sitting in the box, ready to be parsed by hand. */
+    if(ownExport(txt)){ say("st4",F().ownExport(file.name),true); return; }
     const box=$("crisporIn"); if(box) box.value=txt;
     S.fileGuides=file.name;
     showLoadedFiles();
@@ -133,6 +151,7 @@ export async function loadOfftargetFile(file){
 export function parseCrispor(rawIn){
   const raw=String(rawIn!=null?rawIn:$("crisporIn").value).trim();
   if(!raw){say("st4",F().parseFail,true);return;}
+  if(ownExport(raw)){say("st4",F().ownExport(),true);return;}
   const lines=raw.split(/\r?\n/).filter(l=>l.trim());
   const meta=readMeta(lines);
   const bad=metaProblem(meta);

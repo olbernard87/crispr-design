@@ -18,6 +18,7 @@ import {generateIndels, validateTarget} from "../js/bio/forecast-gen.js";
 import {predictProfile, frameshiftFraction, featureNames} from "../js/bio/forecast-score.js";
 import {appliesTo} from "../js/bio/forecast.js";
 import {nearNames,aliasOf,locateGene,geneSuggestions} from "../js/data/ucsc.js";
+import {ownExport} from "../js/io/crispor.js";
 
 let n=0,p=0,group="";
 const G=t=>{group=t;console.log("\n"+t);};
@@ -1099,6 +1100,74 @@ G("The out-of-frame column and the score agree on one number");
   ok("...so both readings give the same scores",viaOof.join()===viaFinal.join());
 }
 
+G("The Méthode page describes the tool that exists");
+/* It had drifted badly: the page printed S = 40*RS2 + 25*CFD + 20*OOF +
+   10*EXON + 5*CONC while the code computed 47/29/24 with EXON and CONC
+   removed. Anyone following the documentation would have computed a
+   different number. It also never mentioned FORECasT, which it now runs. */
+{
+  const html=readFileSync("index.html","utf8");
+  const tips=readFileSync("js/core/tips.js","utf8");
+
+  /* The printed formula must name exactly the terms the code weights, and
+     the weights it actually uses. */
+  /* Two formulas on the page: the exon one and the score one. Pick by what
+     it defines, not by position, or this test silently checks the wrong one -
+     which it did on the first attempt. */
+  const formulas=[...html.matchAll(/<div class="formula"[^>]*>([^<]*)<\/div>/g)].map(m=>m[1]);
+  const formula=formulas.find(f=>/^\s*S\s*=/.test(f))||"";
+  const exonFormula=formulas.find(f=>/^\s*EXON\s*=/.test(f))||"";
+  ok("both formulas are on the page",!!formula&&!!exonFormula,formulas.join(" // "));
+  /* A formula written in words is text like any other. The exon one sat in a
+     div with no id, so applyLang never reached it and it stayed French in
+     English mode - invisible to a dictionary check, because it was not in the
+     dictionary at all. Every .formula carrying words must now be keyed. */
+  {
+    const divs=[...html.matchAll(/<div class="formula"([^>]*)>([^<]*)<\/div>/g)]
+      .map(m=>({attrs:m[1],text:m[2]}));
+    const wordy=divs.filter(d=>/[A-Za-zÀ-ÿ]{4,}/.test(d.text.replace(/EXON|RS2|CFD|OOF|mod/g,"")));
+    ok("a formula written in words carries an id",wordy.every(d=>/id="/.test(d.attrs)),
+       wordy.filter(d=>!/id="/.test(d.attrs)).map(d=>d.text).join(" | "));
+    const tipsIds=JSON.parse(tips.match(/export const METHOD_IDS=(\[[^\]]*\])/)[1]);
+    ok("...and is registered for translation",
+       wordy.every(d=>tipsIds.includes((d.attrs.match(/id="([^"]+)"/)||[])[1])));
+  }
+  /* The exon formula still matches js/bio/model.js, which weights
+     0.5*frac + 0.3*mod3 + 0.2*posTerm. */
+  {
+    const m=readFileSync("js/bio/model.js","utf8");
+    const got=(m.match(/sc\s*=\s*([\d.]+)\*frac\s*\+\s*([\d.]+)\*\(mod3[^)]*\)\s*\+\s*([\d.]+)\*posTerm/)||[]).slice(1);
+    ok("the exon formula matches the code",
+       got.length===3&&got.every(w=>exonFormula.includes(w.replace(".",","))),
+       got.join("/")+" vs "+exonFormula);
+  }
+  for(const [k,w] of Object.entries(WEIGHTS))
+    ok(`the formula states the real weight for ${k} (${w})`,
+       new RegExp(String(w)+"\\s*[×x*]\\s*"+k.toUpperCase()).test(formula),formula);
+  for(const gone of ["EXON","CONC"])
+    ok(`...and no longer multiplies by ${gone}, which the code removed`,
+       !new RegExp("[×x*]\\s*"+gone).test(formula),formula);
+
+  ok("the method page names FORECasT",/FORECasT/.test(html)&&/FORECasT/.test(tips));
+  ok("...and cites Allen 2019",/Allen et al/.test(html)&&/Allen et al/.test(tips));
+  ok("...and warns that CRISPOR's out-of-frame sits at the PAM, not the cut",
+     /premier nucl[ée]otide du PAM/.test(html)&&/first base of the PAM/.test(tips));
+  ok("...and says which nucleases FORECasT refuses",
+     /Cas12a/.test(html)&&/Cas12a/.test(tips));
+  ok("...and that it was trained on cell lines",
+     /K562/.test(html)&&/K562/.test(tips));
+
+  /* Every documented id must exist on the page AND have an English text, or
+     the Méthode silently stays French for half its paragraphs. */
+  const ids=JSON.parse(tips.match(/export const METHOD_IDS=(\[[^\]]*\])/)[1]);
+  const blk=tips.slice(tips.indexOf("const METHOD_EN={"),tips.indexOf("\n};",tips.indexOf("const METHOD_EN={")));
+  const enKeys=[...blk.matchAll(/"([^"]+)"\s*:/g)].map(m=>m[1]);
+  ok("every documented id is on the page",ids.every(i=>html.includes('id="'+i+'"')),
+     ids.filter(i=>!html.includes('id="'+i+'"')).join(","));
+  ok("...and has an English version",ids.every(i=>enKeys.includes(i)),
+     ids.filter(i=>!enKeys.includes(i)).join(","));
+}
+
 G("The CRISPOR step waits to be told, and says what it was given");
 /* Three things that used to be implicit. The candidate table printed every
    guide, pushing the CRISPOR step off a long exon's screen. Dropping a file
@@ -1131,6 +1200,42 @@ G("The CRISPOR step waits to be told, and says what it was given");
     ok(`"${k}" is translated both ways`,!!T.fr[k]&&!!T.en[k]||/\b${k}\b/.test("")||(()=>{
       const i=readFileSync("js/core/i18n.js","utf8");
       return (i.match(new RegExp(k+":","g"))||[]).length===2;})());
+}
+
+G("Step 4 refuses our own export, because its name invited the mistake");
+/* Reported with HMMR_guides_hg38.xlsx loaded and the ranking answering "no
+   column recognised". That file was crispr-design's OWN export: app.js named
+   it <GENE>_guides_<genome>.xlsx while the drop zone asks for "the Guides
+   file" from CRISPOR, so the two sat side by side in the Downloads folder
+   under near-identical names. The export is renamed, and the old ones already
+   on disk are recognised by content.
+   The detector is checked against the header io/export.js actually writes,
+   pulled out of the source here: renaming a column must break this test
+   rather than silently stop the file being recognised months later. */
+{
+  const ex=readFileSync("js/io/export.js","utf8"), ap=readFileSync("js/app.js","utf8");
+  const hdrs=[...ex.matchAll(/[?:]\[("Rang"|"Rank")[\s\S]*?\]/g)].map(m=>m[0]);
+  ok("both export headers were found in the source",hdrs.length===2,hdrs.length);
+  hdrs.forEach((h,i)=>{
+    const cells=[...h.matchAll(/"([^"]+)"/g)].map(m=>m[1]).join("\t");
+    ok(`the ${i?"English":"French"} export header is recognised as ours`,ownExport(cells),cells.slice(0,80));
+  });
+  ok("so is the provenance stamp, whatever the header says",
+     ownExport("anything at all\nCRISPOR + crispr-design.fr"));
+  /* The expensive half of a detector is what it must NOT catch. */
+  ok("a real CRISPOR Guides header is not mistaken for ours",
+     !ownExport("guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoench '16 Score\tOut-of-Frame"));
+  ok("...nor is a CRISPOR off-targets header",
+     !ownExport("guideId\tguideSeq\tofftargetSeq\tmismatchCount\tlocusDesc"));
+  ok("...nor an empty box",!ownExport("")&&!ownExport(null));
+
+  ok("the export no longer shares CRISPOR's file name",!/_guides_\$\{S\.cfg\.species\}/.test(ap),
+     (ap.match(/XLSX\.writeFile\(wb,[^)]*\)/)||["(absent)"])[0]);
+  ok("...and says what it is instead",/_crispr-design_\$\{S\.cfg\.species\}/.test(ap));
+  ok("the refusal is translated both ways",
+     (readFileSync("js/core/i18n.js","utf8").match(/ownExport:/g)||[]).length===2);
+  ok("...and both halves name the file that was refused",
+     /ownExport:n=>/.test(readFileSync("js/core/i18n.js","utf8")));
 }
 
 G("The S score: weights nobody measured, and what that costs");

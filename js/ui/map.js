@@ -49,7 +49,7 @@ export function renderMap(){
     ${arrows.join("")}${g1}</svg>`;
 
   /* ---- track 2: chosen exon at true scale, with guides ---- */
-  let track2="";
+  let track2="", legend="";
   if(S.exon&&S.seq){
     const e=S.exon, a0=S.seqStart, b0=S.seqStart+S.seq.length;
     const H2=130, mid=66, exY=56, exH=20;
@@ -59,17 +59,29 @@ export function renderMap(){
     // guides that cleared the off-target gates. Array order is not the ranking
     // and using it highlighted rejected guides.
     const topN=(S.cfg&&S.cfg.n)||3;
-    const finalSet=new Set((S.final||[]).filter(g=>g.finalRank).map(g=>g.spacer));
-    const chosen=new Set((S.final||[]).filter(g=>g.finalRank&&g.finalRank<=topN).map(g=>g.spacer));
+    const rankOf=new Map((S.final||[]).filter(g=>g.finalRank).map(g=>[g.spacer,g.finalRank]));
+    /* A guide the off-target gate rejected is "écarté" in the step-5 table, so
+       it has to be red here too. It used to stay grey - the same colour as a
+       guide nobody has judged yet - which made the map disagree with the table
+       it sits under. */
+    const gateOut=new Set((S.final||[]).filter(g=>g.gateFail).map(g=>g.spacer));
+    const n={top:0,fin:0,dead:0,cand:0};
     const marks=gs.map(g=>{
       const gx=X(g.cut), up=g.strand==="+";
-      const isFinal=finalSet.has(g.spacer), isTop=chosen.has(g.spacer);
-      const dead=g.fails&&g.fails.length;
+      const fRank=rankOf.get(g.spacer)||0;
+      const isFinal=fRank>0, isTop=isFinal&&fRank<=topN;
+      const dead=!isFinal&&((g.fails&&g.fails.length)||gateOut.has(g.spacer));
+      if(isTop) n.top++; else if(isFinal) n.fin++; else if(dead) n.dead++; else n.cand++;
       const col=isTop?"var(--accent)":isFinal?"var(--pass)":dead?"var(--fail)":"var(--fg-faint)";
       const len=isTop?22:isFinal?16:10, w=isTop?2.6:isFinal?1.8:1.1;
       const y0=up?exY-2:exY+exH+2, y2=up?y0-len:y0+len;
       const head=isTop?`<circle cx="${gx.toFixed(1)}" cy="${y2}" r="3.2" fill="${col}"/>`:"";
-      return `<g><title>${g.spacer} ${g.pam} · ${fr?"brin":"strand"} ${g.strand} · ${fr?"coupure":"cut"} ${(g.cut+1).toLocaleString("en-US")}${dead?" · "+(fr?"écarté":"rejected")+" ("+g.fails.concat(g.warns||[]).join(",")+")":isTop?" · "+(fr?"retenu":"kept"):""}</title>
+      const why=(g.fails||[]).concat(g.warns||[]).concat(gateOut.has(g.spacer)?["G1"]:[]);
+      const state=dead?" · "+(fr?"écarté":"rejected")+(why.length?" ("+why.join(",")+")":"")
+                 :isTop?" · "+(fr?"retenu n° ":"kept #")+fRank
+                 :isFinal?" · "+(fr?"classé n° ":"ranked #")+fRank
+                 :"";
+      return `<g><title>${g.spacer} ${g.pam} · ${fr?"brin":"strand"} ${g.strand} · ${fr?"coupure":"cut"} ${(g.cut+1).toLocaleString("en-US")}${state}</title>
         <line x1="${gx.toFixed(1)}" y1="${y0}" x2="${gx.toFixed(1)}" y2="${y2}" stroke="${col}" stroke-width="${w}" stroke-linecap="round"/>${head}</g>`;
     }).join("");
     const exX=X(e.start), exW=Math.max(3,X(e.end)-X(e.start));
@@ -86,17 +98,32 @@ export function renderMap(){
       <text x="${pad}" y="14" font-size="10" fill="var(--fg-faint)">${fr?"brin +":"+ strand"}</text>
       <text x="${pad}" y="${H2-20}" font-size="10" fill="var(--fg-faint)">${fr?"brin −":"− strand"}</text>
       ${marks}</svg>`;
+
+    /* The legend lists the states that are actually drawn, with how many ticks
+       carry each one. Measured on HMMR exon 7 before the ranking step: 14 of
+       14 ticks were grey, while the legend advertised four colours - three of
+       them unreachable until a CRISPOR table has been ranked, because
+       finalRank and gateFail are set nowhere else (io/crispor.js). A legend
+       naming colours that are not on screen reads as a broken diagram.
+       <i>, not <span>: `.legend i` is an inline-flex row with gap:5px, which
+       is what separates a swatch from its label. Using <span> here glued the
+       colour bars to the text. */
+    const swatches=[
+      ["var(--accent)",   fr?"retenu":"kept",       n.top],
+      ["var(--pass)",     fr?"classé":"ranked",     n.fin],
+      ["var(--fg-faint)", fr?"candidat":"candidate", n.cand],
+      ["var(--fail)",     fr?"écarté":"rejected",   n.dead]
+    ].filter(r=>r[2]>0)
+     .map(([c,l,k])=>`<i><span class="bar" style="background:${c}"></span>${l} (${k})</i>`)
+     .join("");
+    const pending=!rankOf.size
+      ? `<i>${fr?"« retenu » et « classé » n'apparaissent qu'après le classement final"
+              :"“kept” and “ranked” only appear after the final ranking"}</i>`
+      : "";
+    legend=`<div class="legend">${swatches}
+    <i>${fr?"au-dessus = brin +, en dessous = brin −":"above = + strand, below = − strand"}</i>${pending}</div>`;
   }
 
-  /* <i>, not <span>: `.legend i` is an inline-flex row with gap:5px, which is
-     what separates a swatch from its label in the exon legend. Using <span>
-     here glued the colour bars to the text. */
-  const legend=`<div class="legend">
-    <i><span class="bar" style="background:var(--accent)"></span>${fr?"retenu":"kept"}</i>
-    <i><span class="bar" style="background:var(--pass)"></span>${fr?"classé":"ranked"}</i>
-    <i><span class="bar" style="background:var(--fg-faint)"></span>${fr?"candidat":"candidate"}</i>
-    <i><span class="bar" style="background:var(--fail)"></span>${fr?"écarté":"rejected"}</i>
-    <i>${fr?"au-dessus = brin +, en dessous = brin −":"above = + strand, below = − strand"}</i></div>`;
 
   host.innerHTML=`<div class="well" style="padding:4px 6px 2px">${track1}</div>
     <div class="sorthint"><span data-tipkey="g.map" tabindex="0">${fr?"Modèle du gène — longueur des exons proportionnelle entre eux, introns à largeur fixe. Cliquez un exon pour le cibler."

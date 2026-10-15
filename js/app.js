@@ -148,7 +148,9 @@ $("dlXlsx").onclick=()=>{
     const wide=/spacer|PAM/i;
     ws["!cols"]=aoa[0].map(h=>({wch:wide.test(String(h))?26:Math.max(10,String(h).length+2)}));
     XLSX.utils.book_append_sheet(wb,ws,"guides");
-    XLSX.writeFile(wb,`${S.cfg.gene}_guides_${S.cfg.species}.xlsx`);
+    /* Not <gene>_guides_<genome>.xlsx: that is what the CRISPOR drop zone in
+       step 4 asks for, so our own result came back in as the input. */
+    XLSX.writeFile(wb,`${S.cfg.gene}_crispr-design_${S.cfg.species}.xlsx`);
     const dlb=document.getElementById("dlXlsx"); thanks(dlb.closest(".row")||dlb);
     say("st5","");
   }catch(e){ say("st5",F().dlBlocked,true); }
@@ -206,7 +208,49 @@ $("xEdit").addEventListener("input",async()=>{
 });
 /* ---------- event subscriptions ----------
    ui/render.js and ui/map.js announce intent rather than calling upward. */
-document.addEventListener("exon:choose", e => chooseExon(e.detail.n));
+/* An exon clicked in the step-2 table (or in the gene map) is a deliberate
+   change of target, and what the user wants next is the new guide list - which
+   sits below the fold as soon as the exon table has a dozen rows. The scroll is
+   bound to the CLICK, not to chooseExon(): flow.js calls chooseExon() itself
+   for the automatic first pick after a gene search, and that must leave the
+   page where it is.
+   Awaited, so the panel is open and filled before the page moves; and skipped
+   when it stays closed, which happens when the sequence fetch failed. */
+function scrollToStep(id){
+  const el=$(id);
+  if(!el||el.classList.contains("off")) return;
+  /* Not scrollIntoView({block:"start"}): the masthead is sticky, so that lands
+     the panel top at y=0 and its title sits BEHIND the header - measured in
+     Chrome, header 102 px tall, "Guides candidats" ending up at y=19. The
+     header is measured rather than hard-coded because its height follows the
+     viewport: it wraps on a phone, and a constant would be wrong at exactly
+     the width where the mistake costs most. */
+  const mast=document.querySelector(".mast");
+  const off=(mast?mast.getBoundingClientRect().height:0)+10;
+  const y0=window.pageYOffset||document.documentElement.scrollTop||0;
+  const top=Math.max(0,el.getBoundingClientRect().top+y0-off);
+  if(Math.abs(top-y0)<4) return;
+  const reduce=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const smooth=!reduce&&"scrollBehavior" in document.documentElement.style
+               &&document.visibilityState!=="hidden";
+  try{ window.scrollTo({top,behavior:smooth?"smooth":"auto"}); }
+  catch(_){ window.scrollTo(0,top); }
+  /* A smooth scroll is animated frame by frame, so it does nothing at all
+     while the tab is not being painted - measured in this very page in Chrome:
+     scrollY stayed at 0 for a full second after the call, while the same call
+     with behavior:"auto" landed immediately. The animation is therefore
+     verified rather than trusted: if the page has not moved at all, it is
+     moved outright. Checked on exact equality, so a reader who scrolled away
+     during the animation is left alone. */
+  if(!smooth) return;
+  setTimeout(()=>{
+    if((window.pageYOffset||document.documentElement.scrollTop||0)===y0) window.scrollTo(0,top);
+  },400);
+}
+document.addEventListener("exon:choose", async e => {
+  await chooseExon(e.detail.n);
+  scrollToStep("s3");
+});
 document.addEventListener("crispor:parse", () => parseCrispor());
 document.addEventListener("crispor:file", e => {
   const { file, kind } = e.detail;

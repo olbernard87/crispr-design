@@ -379,7 +379,7 @@
 <!-- ============ METHOD ============ -->
 <section id="viewMethod" hidden class="prose">
   <h2 id="m-h1">Ce que fait ce site, et ce qu'il ne fait pas</h2>
-  <p id="m-p1">Le site calcule tout ce qui se calcule honnêtement dans un navigateur : modèles de transcrits, exons constitutifs, scan des PAM sur les deux brins, filtres de séquence, score out-of-frame. Il ne calcule pas les off-targets : cela demande un alignement sur le génome entier. Cette étape passe par CRISPOR, et le classement final n'apparaît qu'une fois ses résultats revenus.</p>
+  <p id="m-p1">Le site calcule tout ce qui se calcule honnêtement dans un navigateur : modèles de transcrits, exons constitutifs, scan des PAM sur les deux brins, filtres de séquence, score out-of-frame de Bae et prédiction de réparation par FORECasT, le modèle d'Allen 2019 porté ici tel quel. Il ne calcule pas les off-targets : cela demande un alignement sur le génome entier. Cette étape passe par CRISPOR, et le classement final n'apparaît qu'une fois ses résultats revenus.</p>
 
   <h2 id="m-h2">Le choix de l'exon</h2>
   <p id="m-p2">Cibler le premier exon est l'heuristique la plus répandue et l'une des plus coûteuses. Un indel précoce laisse souvent un ATG alternatif en aval : la traduction redémarre et produit une protéine tronquée en N-terminal mais partiellement active. L'exon 1 tombe aussi fréquemment dans un îlot CpG, donc riche en GC — guides médiocres et PCR de validation difficile.</p>
@@ -390,7 +390,7 @@
     <li id="m-r3"><b>Position dans la CDS</b> — terme gradué, maximal entre 15 % et 55 %. Assez en aval pour qu'un ATG alternatif ne relance pas la traduction, assez en amont pour tronquer les domaines fonctionnels. Le tout premier exon codant n'est pas interdit mais fortement pénalisé : c'est là que la réinitiation est la plus probable.</li>
     <li id="m-r4"><b>Hors zone d'échappement au NMD</b> — le dernier exon, et les 50 derniers nucléotides de l'avant-dernier, produisent des transcrits stables qui échappent au nonsense-mediated decay.</li>
   </ul>
-  <div class="formula">EXON = 0,5 × constitutivité + 0,3 × (longueur ≢ 0 mod 3) + 0,2 × position(CDS)</div>
+  <div class="formula" id="m-fexon">EXON = 0,5 × constitutivité + 0,3 × (longueur ≢ 0 mod 3) + 0,2 × position(CDS)</div>
 
   <h3 id="m-h2b">Quel catalogue de transcrits ?</h3>
   <p id="m-p2b">Un catalogue de transcrits est un modèle, pas une mesure. RefSeq Curated ne retient que ce qu'un annotateur du NCBI a validé : conservateur, il sous-estime la diversité. GENCODE ajoute les isoformes reconstruites automatiquement à partir de RNA-seq : inclusif, il la surestime. Pour GSDMD, cela fait 2 transcrits contre 20. Aucun des deux ne vous dit lesquels sont réellement exprimés dans vos cellules — seules vos propres données le peuvent, et des lectures courtes y suffisent mal. Le site calcule les deux et vous signale quand ils ne désignent pas le même exon. Le catalogue change le transcrit de référence, la numérotation et la constitutivité ; il ne change ni les guides ni leurs off-targets.</p>
@@ -400,9 +400,35 @@
   <div class="well"><table id="gateTable"></table></div>
 
   <h2 id="m-h4">Le score</h2>
-  <div class="formula">S = 40 × RS2 + 25 × CFD + 20 × OOF + 10 × EXON + 5 × CONC</div>
-  <p id="m-p5">Chaque terme est normalisé entre 0 et 1. <code>RS2</code> est le score Doench 2016 / Rule Set 2 rendu par CRISPOR, remplacé par DeepHF si vous utilisez une Cas9 haute fidélité. <code>CFD</code> est le CFD specificity score. <code>OOF</code> est le score out-of-frame de Bae. <code>EXON</code> vient de la formule ci-dessus. <code>CONC</code> vaut 1 si le guide figure aussi dans la présélection faite ici avant CRISPOR, et sert uniquement à départager.</p>
+  <div class="formula">S = 47 × RS2 + 29 × CFD + 24 × OOF</div>
+  <p id="m-p5">Chaque terme est normalisé entre 0 et 1, <b>relativement aux guides survivants de cette liste</b> : 100 signifie « le meilleur d'ici », pas « bon dans l'absolu ». <code>RS2</code> est le score Doench 2016 / Rule Set 2 rendu par CRISPOR. <code>CFD</code> est le CFD specificity score. <code>OOF</code> est le score out-of-frame de Bae, calculé ici à la cassure. Les poids viennent de 40/25/20 renormalisés à 100 après le retrait de deux termes : <code>EXON</code> était identique pour tous les guides d'un même exon et ne classait donc rien, et <code>CONC</code> départageait selon une présélection que le classement reproduit déjà.</p>
   <p id="m-p6"><b>Ce que ce score ne vaut pas.</b> Les modèles on-target corrèlent avec le clivage mesuré à un Spearman d'environ 0,4 en contexte réaliste, et ne se transfèrent pas d'un contexte de délivrance à un autre. Les poids ci-dessus sont défendables, pas validés. Traitez le classement comme une présélection et commandez au moins trois guides par gène.</p>
+
+  <h2 id="m-h10">Prédire la réparation</h2>
+  <p id="m-p14">Couper n'est pas éteindre. Une coupure efficace dont la réparation restaure le cadre de lecture donne une protéine
+  amputée mais souvent fonctionnelle, et c'est l'échec le plus fréquent d'un knock-out qui « a marché ». Deux modèles sont affichés,
+  et ils ne se valent pas.</p>
+  <p id="m-p15"><b>Bae 2014</b> est une heuristique de microhomologie : elle regarde les répétitions courtes de part et d'autre de la
+  cassure et en déduit la part des délétions qui décaleraient le cadre. Elle ne connaît ni type cellulaire ni mesure. L'implémentation
+  ici est fidèle au code publié, y compris ses défauts, et reproduit ses deux exemples de référence à l'identique. Attention en
+  comparant avec CRISPOR : il applique le même modèle mais place la cassure au premier nucléotide du PAM, trois bases en aval de la
+  coupure réelle, et son chiffre diffère donc de quelques points.</p>
+  <p id="m-p16"><b>FORECasT</b> (Allen 2019) est un modèle entraîné sur des dizaines de milliers d'éditions mesurées. Sur données
+  retenues il prédit la part des mutations qui conservent le cadre avec un R de Pearson de 0,81, contre 0,89 entre réplicats
+  biologiques : il approche la limite fixée par la reproductibilité de la mesure elle-même. Le portage en JavaScript est vérifié
+  contre l'implémentation de référence — génération des indels identique sur 2 246 cibles, 41 652 probabilités reproduites à
+  5·10⁻¹⁰ près — et reproduit volontairement les défauts du modèle original, parce qu'en les corrigeant on obtiendrait des chiffres
+  en désaccord avec tous les résultats publiés.</p>
+  <p id="m-p17"><b>Ce que FORECasT ne couvre pas.</b> Il n'a vu que des coupures franches de SpCas9 à trois nucléotides d'un PAM NGG :
+  pour Cas12a, SpG, SpRY ou un spacer d'une autre longueur, la ligne affiche un tiret plutôt qu'un chiffre inventé, et seul le score
+  de Bae reste disponible. Il a par ailleurs été entraîné sur des lignées cellulaires, K562 pour l'essentiel, avec une divergence
+  médiane allant de 0,79 dans les cellules CHO à 1,25 dans les cellules ES de souris. L'équilibre entre jonction d'extrémités
+  classique et jonction médiée par microhomologie dépend du type cellulaire et de son état de différenciation, et rien n'a été mesuré
+  sur épithélium primaire différencié. Lisez ce chiffre comme un ordre de grandeur dans vos cellules, pas comme une prédiction
+  calibrée.</p>
+  <p id="m-p18">Le calcul coûte environ un quart de seconde par guide, ce qui est négligeable sur un guide choisi et impraticable sur
+  un scan entier. Il tourne donc dans la vérification de guide, et dans le tableau final sur les seuls guides retenus — après que le
+  classement est établi, de sorte que l'ordre ne bouge pas pendant que la colonne se remplit.</p>
 
   <h2 id="m-h5">Pourquoi le modèle dépend de votre délivrance</h2>
   <p id="m-p7">Rule Set 2 a été entraîné sur des cribles lentiviraux U6 en cellules de mammifère. CRISPRscan a été entraîné sur de la transcription in vitro T7 en embryon de poisson. Les utiliser l'un pour l'autre est une erreur de catégorie, pas une approximation. Si vous travaillez en RNP, aucun des deux n'est parfaitement adapté ; Rule Set 2 reste le moins mauvais.</p>
@@ -426,7 +452,7 @@
 
   <h2 id="m-h8">Sources</h2>
   <p class="cite" id="m-src2" style="margin-bottom:10px">Édition prime : Anzalone et al., <i>Nature</i> 2019, 576:149 — PE1 à PE3b, géométrie PBS/RTT, fenêtre 40–90 nt du nick secondaire. Nelson et al., <i>Nat Biotechnol</i> 2022, 40:402 — epegRNA et motifs 3′ structurés. Chen et al., <i>Cell</i> 2021, 184:5635 — PE4 / PE5 et MLH1 dominant-négatif. Édition de base : Komor et al., <i>Nature</i> 2016, 533:420 — CBE. Gaudelli et al., <i>Nature</i> 2017, 551:464 — ABE. Richter et al., <i>Nat Biotechnol</i> 2020, 38:883 — ABE8e.</p>
-  <p class="cite" id="m-src">Doench et al., <i>Nat Biotechnol</i> 2016, 34:184 — Rule Set 2. Bae et al., <i>Nat Methods</i> 2014, 11:705 — microhomologie et score out-of-frame. Haeussler et al., <i>Genome Biol</i> 2016, 17:148 — CRISPOR et évaluation des prédicteurs. Modèles de transcrits et séquences : UCSC Genome Browser API, piste ncbiRefSeqCurated.</p>
+  <p class="cite" id="m-src">Doench et al., <i>Nat Biotechnol</i> 2016, 34:184 — Rule Set 2. Bae et al., <i>Nat Methods</i> 2014, 11:705 — microhomologie et score out-of-frame. Allen et al., <i>Nat Biotechnol</i> 2019, 37:64 — FORECasT, prédiction des produits de réparation. Haeussler et al., <i>Genome Biol</i> 2016, 17:148 — CRISPOR et évaluation des prédicteurs. Modèles de transcrits et séquences : UCSC Genome Browser API, piste ncbiRefSeqCurated.</p>
 </section>
 
 <!-- ============ DONATE ============ -->
