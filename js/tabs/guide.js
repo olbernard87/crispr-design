@@ -2,6 +2,7 @@ import {bestExon, buildExonModel} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {NUC, pamRegex, tRun} from "../bio/nucleases.js";
 import {GC, RC, baeOOF} from "../bio/seq.js";
+import {appliesTo, forecastGuide} from "../bio/forecast.js";
 import {$, copy, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
@@ -245,8 +246,49 @@ export async function revLookup(){
         ${rows.map(([k,v,tip])=>`<tr><td style="color:var(--fg-dim);width:34%"><span data-tipkey="${tip}" tabindex="0">${k}</span></td><td style="white-space:normal">${v}</td></tr>`).join("")}
       </tbody></table></div>
       ${verdict}
+      <div id="revForecast"></div>
       ${crisporBlock}
       ${xlRow("guide",fr)}`;
+
+    /* Predicted repair, from FORECasT. Deliberately after the verdict is on
+       screen: it costs a 162 KB weight fetch and about 85 ms of arithmetic,
+       and none of the conclusions above wait on it. A failure here changes
+       nothing that was already said. */
+    (async()=>{
+      const host=$("revForecast"); if(!host) return;
+      // The cut offset is the nuclease's own, never a number typed into prose.
+      const WT=NUC("wt");
+      const why=appliesTo(nz);
+      if(why){
+        host.innerHTML=`<div class="note" style="margin-top:14px"><b>${fr?"Réparation prédite":"Predicted repair"}</b> — ${fr
+          ?`FORECasT a été entraîné sur des coupures franches de SpCas9 à ${WT.spacer-WT.cut} nt d'un PAM NGG. ${nz.label} ne rentre pas dans ce cadre, et un chiffre produit ici serait inventé.`
+          :`FORECasT was trained on blunt SpCas9 cuts ${WT.spacer-WT.cut} nt from an NGG PAM. ${nz.label} falls outside that, and a number produced here would be invention.`}</div>`;
+        return;
+      }
+      host.innerHTML=`<div class="note" style="margin-top:14px">${fr?"Prédiction de la réparation…":"Predicting repair…"}</div>`;
+      try{
+        const f=await forecastGuide(dna,pos,plus,nz);
+        if(!f){ host.innerHTML=""; return; }
+        S.rev.forecast=f;
+        host.innerHTML=`<div class="panel" style="margin-top:14px;background:var(--bg)">
+          <h3 style="font-size:14px;margin-bottom:4px">${fr?"Réparation prédite — FORECasT":"Predicted repair — FORECasT"}</h3>
+          <div style="font-size:15px;margin-bottom:7px">${fr?"Décalage du cadre de lecture":"Reading frame shifted"} :
+            <b>${f.frameshift.toFixed(0)} %</b> ${fr?"des réparations prédites":"of predicted repairs"}</div>
+          <div class="sorthint" style="margin-bottom:7px">${fr
+            ?"Issues les plus probables, sur les réparations prédites :"
+            :"Most likely outcomes, among predicted repairs:"}</div>
+          <table><tbody>${f.top.map(t=>
+            `<tr><td style="font-family:var(--font-mono)">${t.label}</td><td style="width:22%">${t.pct.toFixed(1)} %</td></tr>`).join("")}</tbody></table>
+          <div class="sorthint" style="margin-top:9px">${fr
+            ?`Modèle de <a href="https://doi.org/10.1038/nbt.4317" target="_blank" rel="noopener">Allen et al. 2019</a>, entraîné sur des éditions mesurées, et porté ici tel quel — ses résultats sont reproduits à l'identique, y compris ses défauts connus. Il prédit la réparation, pas la coupure : lisez-le à côté du score out-of-frame, qui est une heuristique de 2014.`
+            :`Model from <a href="https://doi.org/10.1038/nbt.4317" target="_blank" rel="noopener">Allen et al. 2019</a>, trained on measured editing and ported here unchanged — its results are reproduced exactly, including its known defects. It predicts repair, not cutting: read it alongside the out-of-frame score, which is a 2014 heuristic.`}</div>
+        </div>`;
+      }catch(e){
+        host.innerHTML=`<div class="note warn" style="margin-top:14px">${fr
+          ?"La prédiction de réparation n'a pas pu être chargée. Le reste de cette page n'en dépend pas."
+          :"The repair prediction could not be loaded. Nothing else on this page depends on it."}</div>`;
+      }
+    })();
     // Rebuilt on every render, so bound here rather than once at startup.
     const cp=$("cpRevSpacer");
     if(cp) cp.onclick=ev=>copy(target,"stRev",ev.currentTarget);

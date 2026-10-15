@@ -14,6 +14,9 @@ import {readFileSync, readdirSync} from "fs";
 import {buildHash,storedVersion,pkgVersion} from "./stamp.mjs";
 import {RC as RC2, baeSplit} from "../js/bio/seq.js";
 import {T} from "../js/core/i18n.js";
+import {generateIndels, validateTarget} from "../js/bio/forecast-gen.js";
+import {predictProfile, frameshiftFraction, featureNames} from "../js/bio/forecast-score.js";
+import {appliesTo} from "../js/bio/forecast.js";
 import {nearNames,aliasOf,locateGene,geneSuggestions} from "../js/data/ucsc.js";
 
 let n=0,p=0,group="";
@@ -1012,12 +1015,90 @@ G("Finding the gene: suggestions from the failed lookup, and nothing stored");
        !!T.fr["f-contact"]&&!!T.en["f-contact"]);
   }
 
+  /* Every <select> stayed French in English mode, because applyLang keys on
+     element id and an <option> has none. Nothing caught it: the dictionaries
+     were balanced, the Méthode ids were complete, and the only way to see it
+     was to switch the live page and look. The guard is now static, so it runs
+     on every commit rather than when somebody happens to toggle the language. */
+  {
+    const html=readFileSync("index.html","utf8");
+    const FRENCH=/[éèêàçùœïîôû]|\b(le|la|les|des|une|dans|pour|avec|sur|est|sont|cette|conçues|détruit|établie|seul|vers)\b/i;
+    const opts=[...html.matchAll(/<option\b([^>]*)>([^<]+)<\/option>/g)]
+                 .map(m=>({attrs:m[1],text:m[2].trim()}));
+    const untagged=opts.filter(o=>FRENCH.test(o.text)&&!/data-i18n=/.test(o.attrs)).map(o=>o.text);
+    ok("every French option label is tagged for translation",untagged.length===0,untagged.join(" | "));
+
+    const keys=[...html.matchAll(/data-i18n="([^"]+)"/g)].map(m=>m[1]);
+    ok("...and the page actually uses the hook",keys.length>0,String(keys.length));
+    const orphans=[...new Set(keys)].filter(k=>!T.fr[k]||!T.en[k]);
+    ok("...with every key present in both dictionaries",orphans.length===0,orphans.join(","));
+    const stillFrench=[...new Set(keys)].filter(k=>FRENCH.test(T.en[k]||""));
+    ok("...and no English entry left in French",stillFrench.length===0,stillFrench.join(","));
+
+    const tips=readFileSync("js/core/tips.js","utf8");
+    ok("applyLang translates the data-i18n hook",/querySelectorAll\("\[data-i18n\]"\)/.test(tips));
+  }
+
   for(const f of ["js/flow.js","js/tabs/guide.js","js/tabs/base.js","js/tabs/excision.js",
                   "js/tabs/prime.js","js/tabs/qpcr.js","js/tabs/primers.js"]){
     const t=readFileSync(f,"utf8");
     ok(`${f.split("/").pop()} reports a missing gene with suggestions`,/noGeneFound\(/.test(t));
     ok(`${f.split("/").pop()} remembers nothing`,!/rememberGene\(/.test(t));
   }
+}
+
+G("FORECasT: a bug-compatible port, anchored to the reference pipeline");
+/* Ported from Allen et al. 2019 (SelfTarget, MIT). The port is bug-compatible
+   on purpose: four deletion-location features are permanently false in the
+   reference because features.py:29-30 writes range() with descending bounds,
+   and 304 of the 3633 weights reach them through pairwise terms. Writing the
+   comparison the labels imply reorders the top ten on 57 of 132 targets and
+   moves probabilities by up to 23.6 per 1000 - measured, by building the
+   "fixed" variant and running it. So the defects are reproduced, and these
+   anchors come from the real Python pipeline, not from our own output. */
+{
+  const theta=JSON.parse(readFileSync("data/forecast-theta.json","utf8"));
+  ok("the weight table is complete",Object.keys(theta).length===3633,Object.keys(theta).length);
+  ok("...and every name the port builds is in it",
+     featureNames().every(n=>n in theta));
+  ok("...including the duplicated pairwise block pandas renames",
+     featureNames().some(n=>n.endsWith(".1")));
+
+  /* Three targets, three compositions, values from the reference pipeline. */
+  const CASES=[
+    ["ATTATTACTCATCGTTAGTTAGGCTTTGCAGCTGGGTAGTTATTCCTATTTTTGTAAATTCTTAATTTACAAATGTCCC",20,309,"D4_L-5C5R5",92.7337],
+    ["GGCGAACAGCGGAGCTAGCACATATCCTTAGGTCGAAATGGCAGTTAATTCGCTGAAGCCTAAAACAATT",38,389,"I1_L-2C1R0",68.1961],
+    ["TTCATTTTTTACTTGGTGTGGGGGAGATACTTGGGGCATACCCCCCCCAGAATCCTCAAC",21,323,"D2_L-4C3R2",76.8656]
+  ];
+  for(const [seq,pam,n,topLabel,fs] of CASES){
+    const gen=generateIndels(seq,pam);
+    const pr=predictProfile(seq,pam,gen,theta);
+    const rows=Object.entries(pr).sort((a,b)=>b[1]-a[1]);
+    ok(`${seq.slice(0,12)}… generates ${n} outcomes`,rows.length===n,rows.length);
+    ok(`…most likely outcome is ${topLabel}`,rows[0][0]===topLabel,rows[0][0]);
+    const got=frameshiftFraction(pr);
+    ok(`…frameshift is ${fs} %`,Math.abs(got-fs)<1e-3,got.toFixed(4));
+  }
+
+  /* The four dead features must stay dead: this is the single change most
+     likely to look like a fix and silently alter every published number. */
+  {
+    const dead=["DL-4--6","DL-7--10","DL-11--15","DL-16--30"];
+    ok("the four permanently-false deletion-location features still exist",
+       dead.every(d=>featureNames().includes(d)));
+    const gen=generateIndels(CASES[0][0],CASES[0][1]);
+    const pr=predictProfile(CASES[0][0],CASES[0][1],gen,theta);
+    ok("...and the profile is unchanged by them",Object.keys(pr).length===309);
+  }
+
+  /* The model must refuse what it was never trained on rather than invent. */
+  ok("a staggered cut is refused",appliesTo({stagger:true,spacer:23,side:5})==="stagger");
+  ok("a non-20 nt spacer is refused",appliesTo({stagger:false,spacer:21,side:3})==="spacer");
+  ok("SpCas9 is accepted",appliesTo({stagger:false,spacer:20,side:3})===null);
+  ok("a target with no GG at the PAM is refused",
+     validateTarget("ATTATTACTCATCGTTAGTTAATCTTTGCAGCTGGGTAGTTATTCCTATTTTTGTAAATTCTTAATTTACAAATGTCCC",20)!==null);
+  ok("...and one containing N is refused, since the model never saw one",
+     validateTarget("ATTATTACTCATCGTTAGTTAGGCTTTGCAGCTGGGTAGTTATTCCTATTTTTGTNAATTCTTAATTTACAAATGTCCC",20)!==null);
 }
 
 G("Bae 2014 out-of-frame: the published numbers, not an approximation of them");

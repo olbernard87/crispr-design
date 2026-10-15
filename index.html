@@ -73,8 +73,8 @@
           </select></label>
         <label class="f"><span id="l-deliv" data-tipkey="c.deliv" tabindex="0">Délivrance</span>
           <select id="deliv">
-            <option value="rnp">RNP (nucléofection, sgRNA synthétique)</option>
-            <option value="u6">Plasmide / lentivirus (promoteur U6)</option>
+            <option value="rnp" data-i18n="opt-rnp">RNP (nucléofection, sgRNA synthétique)</option>
+            <option value="u6" data-i18n="opt-u6">Plasmide / lentivirus (promoteur U6)</option>
           </select></label>
         <label class="f"><span id="l-nuc" data-tipkey="c.nuc" tabindex="0">Nucléase</span>
           <select id="nuc">
@@ -88,13 +88,13 @@
           </select></label>
         <label class="f"><span id="l-cells" data-tipkey="c.cells" tabindex="0">Système cellulaire</span>
           <select id="cells">
-            <option value="primary">Cellules primaires, plusieurs donneurs</option>
-            <option value="line">Lignée cellulaire établie</option>
+            <option value="primary" data-i18n="opt-primary">Cellules primaires, plusieurs donneurs</option>
+            <option value="line" data-i18n="opt-line">Lignée cellulaire établie</option>
           </select></label>
         <label class="f"><span id="l-annot" data-tipkey="c.annot" tabindex="0">Annotation</span>
           <select id="annot">
-            <option value="gencode">GENCODE — inclusif</option>
-            <option value="refseq">RefSeq Curated — conservateur</option>
+            <option value="gencode" data-i18n="opt-gencode">GENCODE — inclusif</option>
+            <option value="refseq" data-i18n="opt-refseq">RefSeq Curated — conservateur</option>
           </select></label>
         <label class="f"><span id="l-n" data-tipkey="c.nkeep" tabindex="0">Guides à retenir</span>
           <select id="nGuides"><option>2</option><option selected>3</option><option>4</option></select></label>
@@ -184,13 +184,13 @@
         </select></label>
       <label class="f"><span id="l-rdeliv" data-tipkey="c.deliv" tabindex="0">Délivrance</span>
         <select id="revDeliv">
-          <option value="rnp">RNP (nucléofection, sgRNA synthétique)</option>
-          <option value="u6">Plasmide / lentivirus (promoteur U6)</option>
+          <option value="rnp" data-i18n="opt-rnp">RNP (nucléofection, sgRNA synthétique)</option>
+          <option value="u6" data-i18n="opt-u6">Plasmide / lentivirus (promoteur U6)</option>
         </select></label>
       <label class="f"><span id="l-rannot" data-tipkey="c.annot" tabindex="0">Annotation</span>
         <select id="revAnnot">
-          <option value="gencode">GENCODE — inclusif</option>
-          <option value="refseq">RefSeq Curated — conservateur</option>
+          <option value="gencode" data-i18n="opt-gencode">GENCODE — inclusif</option>
+          <option value="refseq" data-i18n="opt-refseq">RefSeq Curated — conservateur</option>
         </select></label>
       <label class="f"><span id="l-rev" data-tipkey="c.rev" tabindex="0">Séquence du guide</span>
         <input id="revSeq" placeholder="GAACTTGGTCTAATGCCATT" autocomplete="off" spellcheck="false" style="font-family:var(--font-mono);letter-spacing:.05em"></label>
@@ -257,8 +257,8 @@
         </select></label>
       <label class="f"><span id="l-edeliv" data-tipkey="c.deliv" tabindex="0">Délivrance</span>
         <select id="eDeliv">
-          <option value="rnp">RNP (nucléofection, sgRNA synthétique)</option>
-          <option value="u6">Plasmide / lentivirus (promoteur U6)</option>
+          <option value="rnp" data-i18n="opt-rnp">RNP (nucléofection, sgRNA synthétique)</option>
+          <option value="u6" data-i18n="opt-u6">Plasmide / lentivirus (promoteur U6)</option>
         </select></label>
     </div>
     <div class="row"><button class="btn" id="goExc" type="button">Proposer des paires</button></div>
@@ -283,18 +283,18 @@
         </select></label>
       <label class="f"><span id="l-bstrat" data-tipkey="b.strat" tabindex="0">Stratégie</span>
         <select id="bStrat">
-          <option value="istop">iSTOP — codon stop prématuré (CBE)</option>
-          <option value="splice">Site d'épissage détruit</option>
+          <option value="istop" data-i18n="opt-istop">iSTOP — codon stop prématuré (CBE)</option>
+          <option value="splice" data-i18n="opt-splice">Site d'épissage détruit</option>
         </select></label>
       <label class="f"><span id="l-bed" data-tipkey="b.editor" tabindex="0">Éditeur</span>
         <select id="bEditor">
-          <option value="cbe">CBE — C vers T (BE4max)</option>
-          <option value="abe">ABE — A vers G (ABE8e)</option>
+          <option value="cbe" data-i18n="opt-cbe">CBE — C vers T (BE4max)</option>
+          <option value="abe" data-i18n="opt-abe">ABE — A vers G (ABE8e)</option>
         </select></label>
       <label class="f"><span id="l-bdeliv" data-tipkey="b.deliv" tabindex="0">Délivrance</span>
         <select id="bDeliv">
-          <option value="u6">Plasmide / lentivirus (promoteur U6)</option>
-          <option value="rnp">RNP (nucléofection, sgRNA synthétique)</option>
+          <option value="u6" data-i18n="opt-u6">Plasmide / lentivirus (promoteur U6)</option>
+          <option value="rnp" data-i18n="opt-rnp">RNP (nucléofection, sgRNA synthétique)</option>
         </select></label>
       <label class="f"><span id="l-bpam" data-tipkey="b.pam" tabindex="0">PAM accepté</span>
         <select id="bPam">
@@ -327,8 +327,8 @@
         <input id="xEdit" placeholder="c.400G>A  ·  p.R133H  ·  c.400_401insATG  ·  c.400_405del" autocomplete="off" spellcheck="false" style="font-family:var(--font-mono)"></label>
       <label class="f"><span id="l-xsys" data-tipkey="x.sys" tabindex="0">Système</span>
         <select id="xSys">
-          <option value="pe3">PE3 — nick secondaire</option>
-          <option value="pe2">PE2 — pegRNA seul</option>
+          <option value="pe3" data-i18n="opt-pe3">PE3 — nick secondaire</option>
+          <option value="pe2" data-i18n="opt-pe2">PE2 — pegRNA seul</option>
         </select></label>
       <label class="f"><span id="l-xpam" data-tipkey="b.pam" tabindex="0">PAM accepté</span>
         <select id="xPam">
@@ -361,8 +361,8 @@
         <input id="qSeq" placeholder="GAACTTGGTCTAATGCCATT" autocomplete="off" spellcheck="false" style="font-family:var(--font-mono);letter-spacing:.05em"></label>
       <label class="f"><span id="l-qchem" data-tipkey="q.chem" tabindex="0">Chimie</span>
         <select id="qChem">
-          <option value="sybr">SYBR Green — amorces conçues ici</option>
-          <option value="probe">Sonde d'hydrolyse — assay catalogue</option>
+          <option value="sybr" data-i18n="opt-sybr">SYBR Green — amorces conçues ici</option>
+          <option value="probe" data-i18n="opt-probe">Sonde d'hydrolyse — assay catalogue</option>
         </select></label>
       <label class="f"><span id="l-qvend" data-tipkey="q.vendor" tabindex="0">Fournisseur du catalogue</span>
         <select id="qVendor">

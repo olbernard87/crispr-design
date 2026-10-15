@@ -248,6 +248,16 @@ export function applyLang(){
     const e=$(k); if(!e) return;
     if(/<[a-z\/]/i.test(d[k])) e.innerHTML=d[k]; else e.textContent=d[k];
   });
+  /* Options carry no id, so the id-driven pass above never reached them and
+     every <select> stayed French in English mode - the delivery, cell system,
+     annotation, base-editing strategy, editor, prime system and qPCR chemistry
+     menus, 22 elements in all. They are keyed by a data attribute instead; the
+     dictionary entry is looked up the same way, so one dictionary still holds
+     every string the interface shows. */
+  document.querySelectorAll("[data-i18n]").forEach(e=>{
+    const v=d[e.dataset.i18n];
+    if(typeof v==="string") e.textContent=v;
+  });
   const src=S.lang==="fr"?METHOD_FR:METHOD_EN;
   METHOD_IDS.forEach(id=>{const e=$(id); if(e&&src[id]!==undefined) e.innerHTML=src[id];});
   relabelSteps();
