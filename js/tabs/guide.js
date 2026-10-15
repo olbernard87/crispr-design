@@ -125,6 +125,14 @@ export async function revLookup(){
     const chip=(cls,txt)=>`<span class="chip ${cls}">${txt}</span>`;
     const yn=(ok,good,bad)=>ok?chip("c-pass",good):chip("c-fail",bad);
     const tr=tRun(spacer), u6=deliv==="u6";
+    /* FORECasT, awaited rather than patched in after the verdict.
+       It costs about a quarter of a second plus a one-off weight fetch, on a
+       page that has already spent seconds on UCSC, and awaiting it means the
+       conclusion can be written from the better-grounded number instead of
+       being contradicted by a block underneath it. */
+    let fc=null, fcWhy=appliesTo(nz);
+    if(!fcWhy){ try{ fc=await forecastGuide(dna,pos,plus,nz); }catch(e){ fcWhy="unavailable"; } }
+
     const rows=[
       [fr?"Nucléase":"Nuclease", `${nz.label} · ${fr?"spacer":"spacer"} ${SL} nt · PAM ${nz.pam} ${nz.side===3?(fr?"en 3′":"at the 3′ end"):(fr?"en 5′":"at the 5′ end")}`,"c.nuc"],
       [fr?"Gène et brin":"Gene and strand", `<b>${gene}</b> · ${fr?"brin":"strand"} <b>${plus?"+":"−"}</b> · ${m.ref.strand===(plus?"+":"−")?(fr?"sens du gène":"gene sense"):(fr?"antisens du gène":"gene antisense")}`,"r.gene"],
@@ -144,9 +152,19 @@ export async function revLookup(){
       ...(nz.u6G&&u6
         ? [[fr?"Première base":"First base", spacer[0]==="G"?chip("c-pass","G"):`${spacer[0]} ${chip("c-warn",fr?"ajouter un G en 5′":"prepend a G")}`,"r.first"]]
         : []),
+      /* FORECasT first, Bae under it. The order follows the evidence: Allen
+         2019 reports R=0.81 against measured repair with a replicate ceiling
+         of 0.89, and the 2014 microhomology heuristic has no comparable
+         published figure. Where FORECasT does not apply it says so rather
+         than leaving a blank the reader fills in with the number below. */
+      [fr?"Décalage de cadre — FORECasT":"Frame shift — FORECasT",
+        fc ? `${fc.frameshift.toFixed(0)} % ${fc.frameshift>=70?chip("c-pass",fr?"majoritaire":"majority"):fc.frameshift>=50?chip("c-warn",fr?"partagé":"split"):chip("c-warn",fr?"minoritaire":"minority")}`
+           : `— <span class="sorthint">${fr?"ne s'applique pas à cette nucléase":"does not apply to this nuclease"}</span>`,
+        "r.forecast"],
       // c-warn, not c-fail: a 2014 heuristic should not render like a blocker.
-      [fr?"Score out-of-frame":"Out-of-frame score", oof==null?"—":`${oof.toFixed(0)} / 100 ${oof<40?chip("c-warn",fr?"faible":"low"):oof<60?chip("c-warn",fr?"moyen":"moderate"):chip("c-pass",fr?"bon":"good")}`,"r.oof"]
+      [fr?"Score out-of-frame (Bae 2014)":"Out-of-frame score (Bae 2014)", oof==null?"—":`${oof.toFixed(0)} / 100 ${oof<40?chip("c-warn",fr?"faible":"low"):oof<60?chip("c-warn",fr?"moyen":"moderate"):chip("c-pass",fr?"bon":"good")}`,"r.oof"]
     ];
+
 
     // Verdict: blockers make the guide unusable, issues make it a compromise.
     const bl=[], iss=[], nt=[];
@@ -180,9 +198,17 @@ export async function revLookup(){
        "usable with reservations" was giving a 2014 heuristic the same weight
        as a missing PAM. It is reported, with its provenance and with where to
        settle the question properly. */
-    if(oof!=null&&oof<60) nt.push(fr
-      ?`Score out-of-frame de ${oof.toFixed(0)}/100 : environ ${(100-oof).toFixed(0)} % des délétions prédites conserveraient le cadre de lecture — coupure efficace n'est pas knock-out. C'est le modèle de microhomologie de Bae 2014, une heuristique : <a href="https://indelphi.giffordlab.mit.edu/" target="_blank" rel="noopener">inDelphi</a> et <a href="https://partslab.sanger.ac.uk/FORECasT" target="_blank" rel="noopener">FORECasT</a> prédisent la réparation nettement mieux, à partir d'éditions mesurées. Aucun des deux ne tourne dans un navigateur ; collez-y le spacer avant de conclure. Si vous comparez avec CRISPOR : il applique le même modèle mais place la cassure au premier nucléotide du PAM, en aval de la coupure réelle, et son chiffre diffère donc de quelques points.`
-      :`Out-of-frame score of ${oof.toFixed(0)}/100: roughly ${(100-oof).toFixed(0)}% of predicted deletions would keep the reading frame — efficient cutting is not knockout. This is Bae 2014's microhomology model, a heuristic: <a href="https://indelphi.giffordlab.mit.edu/" target="_blank" rel="noopener">inDelphi</a> and <a href="https://partslab.sanger.ac.uk/FORECasT" target="_blank" rel="noopener">FORECasT</a> predict repair substantially better, from measured editing. Neither runs in a browser; paste the spacer into one before concluding. If you compare with CRISPOR: it uses the same model but places the break at the first base of the PAM, downstream of the actual cut, so its figure runs a few points different.`);
+    /* Which model gets to raise the flag.
+       It used to be Bae's, unconditionally - so a guide could be flagged by
+       the 2014 heuristic while a trained model sat lower down the page saying
+       something else. FORECasT speaks when it applies; Bae speaks when it is
+       the only one that can. */
+    if(fc && fc.frameshift<70) nt.push(fr
+      ?`Décalage du cadre prédit chez ${fc.frameshift.toFixed(0)} % des réparations : coupure efficace n'est pas knock-out, et une part des allèles restera en phase. Le score de Bae 2014 sous cette ligne, ${oof==null?"non calculable":oof.toFixed(0)+"/100"}, est une heuristique de microhomologie et n'a pas la même valeur probante.`
+      :`Frame shift predicted in ${fc.frameshift.toFixed(0)} % of repairs: efficient cutting is not knockout, and a share of alleles will stay in frame. The Bae 2014 score on the line below, ${oof==null?"not computable":oof.toFixed(0)+"/100"}, is a microhomology heuristic and does not carry the same weight.`);
+    else if(!fc && oof!=null && oof<60) nt.push(fr
+      ?`Score out-of-frame de ${oof.toFixed(0)}/100 : environ ${(100-oof).toFixed(0)} % des délétions prédites conserveraient le cadre de lecture — coupure efficace n'est pas knock-out. C'est le modèle de microhomologie de Bae 2014, une heuristique, et le seul signal de réparation disponible pour cette nucléase : <a href="https://indelphi.giffordlab.mit.edu/" target="_blank" rel="noopener">inDelphi</a> et <a href="https://partslab.sanger.ac.uk/FORECasT" target="_blank" rel="noopener">FORECasT</a> prédisent mieux, à partir d'éditions mesurées, mais aucun des deux ne tourne dans un navigateur pour ce cas. Si vous comparez avec CRISPOR : il applique le même modèle mais place la cassure au premier nucléotide du PAM, en aval de la coupure réelle, et son chiffre diffère donc de quelques points.`
+      :`Out-of-frame score of ${oof.toFixed(0)}/100: roughly ${(100-oof).toFixed(0)}% of predicted deletions would keep the reading frame — efficient cutting is not knockout. This is Bae 2014's microhomology model, a heuristic, and the only repair signal available for this nuclease: <a href="https://indelphi.giffordlab.mit.edu/" target="_blank" rel="noopener">inDelphi</a> and <a href="https://partslab.sanger.ac.uk/FORECasT" target="_blank" rel="noopener">FORECasT</a> predict better, from measured editing, but neither runs in a browser for this case. If you compare with CRISPOR: it uses the same model but places the break at the first base of the PAM, downstream of the actual cut, so its figure runs a few points different.`);
     // The U6 5'-G rule applies to an sgRNA, whose spacer is the transcript's
     // 5' end. A Cas12a crRNA starts with its direct repeat, so its spacer is
     // unconstrained (NUC.u6G is false) and the advice would be wrong.
@@ -241,54 +267,40 @@ export async function revLookup(){
         ?`<b>Vérifiez l'assemblage sur la page CRISPOR.</b> Il doit indiquer <b>${species}</b> et un locus proche de <b>${locus}</b>. Un résultat calculé sur un autre assemblage ne concerne pas ce guide : les coordonnées diffèrent de plusieurs centaines de milliers de bases.`
         :`<b>Check the assembly on the CRISPOR page.</b> It must show <b>${species}</b> and a locus close to <b>${locus}</b>. A result computed on another assembly does not describe this guide: coordinates differ by hundreds of thousands of bases.`}</div>
     </div>`;
+    /* Predicted repair, from FORECasT. Rendered from the value awaited above,
+       so the page arrives in one piece instead of growing a block after the
+       reader has already drawn a conclusion. */
+    const WT=NUC("wt");
+    const forecastBlock = fcWhy
+      ? `<div class="note" style="margin-top:14px"><b>${fr?"Réparation prédite":"Predicted repair"}</b> — ${
+          fcWhy==="unavailable"
+            ? (fr?"le modèle n'a pas pu être chargé. Rien d'autre sur cette page n'en dépend."
+                 :"the model could not be loaded. Nothing else on this page depends on it.")
+            : (fr?`FORECasT a été entraîné sur des coupures franches de SpCas9 à ${WT.spacer-WT.cut} nt d'un PAM NGG. ${nz.label} ne rentre pas dans ce cadre, et un chiffre produit ici serait inventé. Le score de Bae ci-dessus reste le seul signal de réparation pour cette nucléase.`
+                 :`FORECasT was trained on blunt SpCas9 cuts ${WT.spacer-WT.cut} nt from an NGG PAM. ${nz.label} falls outside that, and a number produced here would be invention. The Bae score above remains the only repair signal for this nuclease.`)}</div>`
+      : !fc ? "" : `<div class="panel" style="margin-top:14px;background:var(--bg)">
+          <h3 style="font-size:14px;margin-bottom:4px">${fr?"Réparation prédite — FORECasT":"Predicted repair — FORECasT"}</h3>
+          <div class="sorthint" style="margin-bottom:7px">${fr
+            ?"Issues les plus probables, sur les réparations prédites :"
+            :"Most likely outcomes, among predicted repairs:"}</div>
+          <table><tbody>${fc.top.map(t=>
+            `<tr><td style="font-family:var(--font-mono)">${t.label}</td><td style="width:22%">${t.pct.toFixed(1)} %</td></tr>`).join("")}</tbody></table>
+          <div class="sorthint" style="margin-top:9px">${fr
+            ?`Modèle de <a href="https://doi.org/10.1038/nbt.4317" target="_blank" rel="noopener">Allen et al. 2019</a>, porté ici tel quel — ses résultats sont reproduits à l'identique, y compris ses défauts connus. Sur données retenues il prédit la part des mutations qui conservent le cadre avec un R de Pearson de 0,81, contre 0,89 entre réplicats biologiques : il est proche de la limite fixée par la reproductibilité de la mesure elle-même.`
+            :`Model from <a href="https://doi.org/10.1038/nbt.4317" target="_blank" rel="noopener">Allen et al. 2019</a>, ported here unchanged — its results are reproduced exactly, including its known defects. On held-out data it predicts the share of mutations that keep the reading frame with a Pearson R of 0.81, against 0.89 between biological replicates: close to the ceiling set by the repeatability of the measurement itself.`}</div>
+          <div class="note warn" style="margin-top:10px">${fr
+            ?`<b>Entraîné sur des lignées cellulaires.</b> K562 pour l'essentiel, avec une divergence médiane allant de 0,79 dans les cellules CHO à 1,25 dans les cellules ES de souris. L'équilibre entre jonction d'extrémités classique et jonction médiée par microhomologie dépend du type cellulaire et de son état de différenciation : aucune mesure n'existe pour un épithélium primaire différencié en interface air-liquide. Lisez ce chiffre comme un ordre de grandeur dans vos cellules, pas comme une prédiction calibrée.`
+            :`<b>Trained on cell lines.</b> K562 for the most part, with median divergence ranging from 0.79 in CHO cells to 1.25 in mouse ES cells. The balance between classical end joining and microhomology-mediated end joining depends on cell type and differentiation state, and no measurement exists for a primary epithelium differentiated at air-liquid interface. Read this figure as an order of magnitude in your cells, not as a calibrated prediction.`}</div>
+        </div>`;
     $("revOut").innerHTML=`
       <div class="well" style="margin-top:14px"><table><tbody>
         ${rows.map(([k,v,tip])=>`<tr><td style="color:var(--fg-dim);width:34%"><span data-tipkey="${tip}" tabindex="0">${k}</span></td><td style="white-space:normal">${v}</td></tr>`).join("")}
       </tbody></table></div>
       ${verdict}
-      <div id="revForecast"></div>
+      ${forecastBlock}
       ${crisporBlock}
       ${xlRow("guide",fr)}`;
 
-    /* Predicted repair, from FORECasT. Deliberately after the verdict is on
-       screen: it costs a 162 KB weight fetch and about 85 ms of arithmetic,
-       and none of the conclusions above wait on it. A failure here changes
-       nothing that was already said. */
-    (async()=>{
-      const host=$("revForecast"); if(!host) return;
-      // The cut offset is the nuclease's own, never a number typed into prose.
-      const WT=NUC("wt");
-      const why=appliesTo(nz);
-      if(why){
-        host.innerHTML=`<div class="note" style="margin-top:14px"><b>${fr?"Réparation prédite":"Predicted repair"}</b> — ${fr
-          ?`FORECasT a été entraîné sur des coupures franches de SpCas9 à ${WT.spacer-WT.cut} nt d'un PAM NGG. ${nz.label} ne rentre pas dans ce cadre, et un chiffre produit ici serait inventé.`
-          :`FORECasT was trained on blunt SpCas9 cuts ${WT.spacer-WT.cut} nt from an NGG PAM. ${nz.label} falls outside that, and a number produced here would be invention.`}</div>`;
-        return;
-      }
-      host.innerHTML=`<div class="note" style="margin-top:14px">${fr?"Prédiction de la réparation…":"Predicting repair…"}</div>`;
-      try{
-        const f=await forecastGuide(dna,pos,plus,nz);
-        if(!f){ host.innerHTML=""; return; }
-        S.rev.forecast=f;
-        host.innerHTML=`<div class="panel" style="margin-top:14px;background:var(--bg)">
-          <h3 style="font-size:14px;margin-bottom:4px">${fr?"Réparation prédite — FORECasT":"Predicted repair — FORECasT"}</h3>
-          <div style="font-size:15px;margin-bottom:7px">${fr?"Décalage du cadre de lecture":"Reading frame shifted"} :
-            <b>${f.frameshift.toFixed(0)} %</b> ${fr?"des réparations prédites":"of predicted repairs"}</div>
-          <div class="sorthint" style="margin-bottom:7px">${fr
-            ?"Issues les plus probables, sur les réparations prédites :"
-            :"Most likely outcomes, among predicted repairs:"}</div>
-          <table><tbody>${f.top.map(t=>
-            `<tr><td style="font-family:var(--font-mono)">${t.label}</td><td style="width:22%">${t.pct.toFixed(1)} %</td></tr>`).join("")}</tbody></table>
-          <div class="sorthint" style="margin-top:9px">${fr
-            ?`Modèle de <a href="https://doi.org/10.1038/nbt.4317" target="_blank" rel="noopener">Allen et al. 2019</a>, entraîné sur des éditions mesurées, et porté ici tel quel — ses résultats sont reproduits à l'identique, y compris ses défauts connus. Il prédit la réparation, pas la coupure : lisez-le à côté du score out-of-frame, qui est une heuristique de 2014.`
-            :`Model from <a href="https://doi.org/10.1038/nbt.4317" target="_blank" rel="noopener">Allen et al. 2019</a>, trained on measured editing and ported here unchanged — its results are reproduced exactly, including its known defects. It predicts repair, not cutting: read it alongside the out-of-frame score, which is a 2014 heuristic.`}</div>
-        </div>`;
-      }catch(e){
-        host.innerHTML=`<div class="note warn" style="margin-top:14px">${fr
-          ?"La prédiction de réparation n'a pas pu être chargée. Le reste de cette page n'en dépend pas."
-          :"The repair prediction could not be loaded. Nothing else on this page depends on it."}</div>`;
-      }
-    })();
     // Rebuilt on every render, so bound here rather than once at startup.
     const cp=$("cpRevSpacer");
     if(cp) cp.onclick=ev=>copy(target,"stRev",ev.currentTarget);

@@ -56,6 +56,34 @@ export function orient(dna,pos,plus,spacerLen){
    read sixty of them. */
 const PAD=70;
 
+/* Finding the protospacer for a guide that came out of the scanner.
+ *
+ * The scanner's gStart is the leftmost FORWARD coordinate of the whole
+ * protospacer+PAM unit, so on the minus strand it points at the PAM, not the
+ * spacer. Deriving the offset from that is two lines of arithmetic that are
+ * wrong in one of the two cases, and this file has no way to notice. So the
+ * spacer is located by searching a window around the cut and then CHECKED
+ * against the sequence: a wrong answer returns null instead of a number.
+ */
+export function spacerPos(seq,seqStart,g,nz){
+  const SL=nz.spacer, plus=g.strand==="+";
+  const want=plus?g.spacer:RC(g.spacer);
+  const cutLocal=g.cut-seqStart;
+  // The spacer lies within a spacer-length of its own cut, either side.
+  const from=Math.max(0,cutLocal-SL-5), to=Math.min(seq.length,cutLocal+SL+5);
+  const i=seq.slice(from,to).indexOf(want);
+  if(i<0) return null;
+  const pos=from+i;
+  return seq.slice(pos,pos+SL)===want ? pos : null;
+}
+
+/** Predict for a guide from the scanner, or null if it cannot be placed. */
+export async function forecastScanned(seq,seqStart,g,nz){
+  const pos=spacerPos(seq,seqStart,g,nz);
+  if(pos==null) return null;
+  return forecastGuide(seq,pos,g.strand==="+",nz);
+}
+
 /**
  * Predict the repair outcome of one guide.
  * Returns null when the model does not apply, otherwise

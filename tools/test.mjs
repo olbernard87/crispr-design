@@ -1047,6 +1047,30 @@ G("Finding the gene: suggestions from the failed lookup, and nothing stored");
   }
 }
 
+G("Final table: the columns stay in step with each other");
+/* Adding the Frame % column meant touching five places that are indexed by
+   column number - the header labels in each language, the tooltip keys, the
+   width classes, the sort accessors and the cells themselves. Miss one and
+   the table silently sorts by the wrong column, or a header sits above the
+   wrong data, with nothing to show for it on screen. */
+{
+  const r=readFileSync("js/ui/render.js","utf8"), so=readFileSync("js/ui/sort.js","utf8");
+  const seg=r.slice(r.indexOf("function renderFinal"));
+  const n=(re,sep)=>{ const m=seg.match(re); return m?(m[0].split(sep).length):0; };
+  const headFr=n(/\["Rang","S",[^\]]*\]/,'","');
+  const headEn=n(/\["Rank","S",[^\]]*\]/,'","');
+  const hk=n(/const hk=\[[^\]]*\]/,'","');
+  const hcls=(seg.match(/const hcls=\[[^\]]*\]/)||[""])[0].split(",").length;
+  const row=seg.slice(seg.indexOf("return `<tr class="),seg.indexOf('}).join("")'));
+  const tds=(row.match(/<td/g)||[]).length;
+  const fin=so.slice(so.indexOf("final:["),so.indexOf("]\n};",so.indexOf("final:[")));
+  const sorters=(fin.match(/g=>/g)||[]).length;
+  const all=[headFr,headEn,hk,hcls,tds,sorters];
+  ok("every column array has the same length",new Set(all).size===1,
+     `fr ${headFr} / en ${headEn} / keys ${hk} / cls ${hcls} / cells ${tds} / sorters ${sorters}`);
+  ok("...and the frame-shift column is among them",/Cadre %/.test(seg)&&/Frame %/.test(seg)&&/"f\.fs"/.test(seg));
+}
+
 G("FORECasT: a bug-compatible port, anchored to the reference pipeline");
 /* Ported from Allen et al. 2019 (SelfTarget, MIT). The port is bug-compatible
    on purpose: four deletion-location features are permanently false in the
@@ -1143,8 +1167,18 @@ G("Repair prediction: the score is attributed, and not dressed as a verdict");
 {
   const g=readFileSync("js/tabs/guide.js","utf8");
   const code=g.replace(/\/\*[\s\S]*?\*\//g,"").replace(/(?<!:)\/\/[^\n]*/g,"");
-  ok("a low out-of-frame score is reported, not held against the guide",
-     /oof!=null&&oof<60\)\s*nt\.push/.test(code)&&!/oof[^\n]*iss\.push/.test(code));
+  /* Which model raises the flag changed: FORECasT speaks when it applies and
+     Bae only when it is the only one that can. What must NOT change is that
+     neither ever becomes a reservation or a blocker - a repair prediction
+     informs the choice, it does not condemn the guide. */
+  ok("the flag follows the better-grounded model",
+     /fc\s*&&\s*fc\.frameshift<70\)\s*nt\.push/.test(code),
+     (code.match(/fc[^\n]*frameshift<\d+\)\s*\w+\.push/)||["(absent)"])[0]);
+  ok("...and Bae still speaks when FORECasT cannot",
+     /!fc\s*&&\s*oof!=null\s*&&\s*oof<60\)\s*nt\.push/.test(code));
+  ok("...and neither is ever a reservation or a blocker",
+     !/oof[^\n]*iss\.push/.test(code)&&!/oof[^\n]*bl\.push/.test(code)
+     &&!/frameshift[^\n]*iss\.push/.test(code)&&!/frameshift[^\n]*bl\.push/.test(code));
   ok("...and never renders as a blocking chip",!/oof<40\?chip\("c-fail"/.test(code));
   ok("...and names the model it comes from",/Bae 2014/.test(g));
   for(const [tool,url] of [["inDelphi","indelphi.giffordlab.mit.edu"],["FORECasT","partslab.sanger.ac.uk"]]){

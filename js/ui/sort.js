@@ -8,6 +8,9 @@ const ACC={
   final:[g=>(g.finalRank||1e6),g=>((g.gateFail||g.notScored)?-1:g.S),g=>g.spacer,g=>g.pam,g=>g.strand,
          g=>(g.rs2==null?-1:g.rs2),g=>(g.cfd==null?-1:g.cfd),g=>(g.mit==null?-1:g.mit),
          g=>(g.oofFinal==null?-1:g.oofFinal),
+         // Frame % sits between OOF and the mismatch counts; a column added to
+         // the table without a sorter here shifts every accessor after it.
+         g=>(g.fs==null?-1:g.fs),
          g=>(g.mm?((g.mm[0]||0)*1e6+(g.mm[1]||0)*1e4+(g.mm[2]||0)*1e2+(g.mm[3]||0)):(g.offTotal!=null?g.offTotal:-1)),
          g=>(g.notScored?2:(g.gateFail?1:0)),g=>0]
 };

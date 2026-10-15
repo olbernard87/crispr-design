@@ -12,6 +12,7 @@ const emit=(name,detail)=>document.dispatchEvent(new CustomEvent(name,{detail}))
 
 import {bestExon} from "../bio/model.js";
 import {NUC} from "../bio/nucleases.js";
+import {appliesTo, forecastScanned} from "../bio/forecast.js";
 import {$, copy} from "../core/dom.js";
 import {F, L} from "../core/i18n.js";
 import {S} from "../core/state.js";
@@ -357,8 +358,8 @@ export function renderFinal(){
   const altEx=short
     ? S.exons.filter(e=>e.score>0&&e.n!==S.exon.n).sort((a,b)=>b.score-a.score||b.cl-a.cl).slice(0,3)
     : [];
-  const head=fr?["Rang","S","Spacer 20 nt","PAM","Brin","RS2","CFD","MIT","OOF","0/1/2/3 MM","Verdict","Valider"]
-               :["Rank","S","Spacer 20 nt","PAM","Strand","RS2","CFD","MIT","OOF","0/1/2/3 MM","Verdict","Validate"];
+  const head=fr?["Rang","S","Spacer 20 nt","PAM","Brin","RS2","CFD","MIT","OOF","Cadre %","0/1/2/3 MM","Verdict","Valider"]
+               :["Rank","S","Spacer 20 nt","PAM","Strand","RS2","CFD","MIT","OOF","Frame %","0/1/2/3 MM","Verdict","Validate"];
   const body=sortRows("final",S.final).map(g=>{
     const top=g.finalRank&&g.finalRank<=S.cfg.n;
     const out=g.notScored||g.gateFail;
@@ -389,6 +390,7 @@ export function renderFinal(){
       <td class="seq pam">${g.pam}</td><td class="seq">${g.strand}</td>
       <td class="num-c">${fmt(g.rs2)}</td><td class="num-c">${fmt(g.cfd)}</td><td class="num-c">${fmt(g.mit)}</td>
       <td class="num-c">${fmt(g.oofFinal)}</td>
+      <td class="num-c">${g.fs==null?(g.fsPending?"…":"—"):g.fs.toFixed(0)}</td>
       <td class="num-c">${g.mm?g.mm.join("/"):(g.offTotal!=null?"Σ "+g.offTotal:"—")}</td>
       <td class="wrapv">${v}${ctxc?" "+ctxc:""}</td>
       <td class="num-c">${out?"":`<button class="mini-btn" data-handoff="sanger" data-seq="${g.spacer}" type="button"
@@ -396,9 +398,9 @@ export function renderFinal(){
         <button class="mini-btn" data-handoff="qpcr" data-seq="${g.spacer}" type="button"
           title="${fr?"Dessiner les amorces RT-qPCR pour ce guide":"Design the RT-qPCR primers for this guide"}">qPCR</button>`}</td></tr>`;
   }).join("");
-  const hk=["f.rank","f.S","g.spacer","g.pam","g.strand","f.rs2","f.cfd","f.mit","g.oof","f.mm","f.verdict","f.handoff"];
+  const hk=["f.rank","f.S","g.spacer","g.pam","g.strand","f.rs2","f.cfd","f.mit","g.oof","f.fs","f.mm","f.verdict","f.handoff"];
   // Verdict is the one column whose width is driven by data (paralogue names).
-  const hcls=["","","","","","","","","","","wrapv",""];
+  const hcls=["","","","","","","","","","","","wrapv",""];
   $("finalWell").innerHTML=`<div class="well"><table><thead><tr>${head.map((h,i)=>th("final",i,h,hcls[i],hk[i])).join("")}</tr></thead><tbody>${body}</tbody></table></div>${sortHint()}
    ${S.flat&&nOk>1?`<div class="note warn">${fr
      ?`<b>Ce classement ne sépare rien.</b> Tous les guides retenus tiennent dans moins de 4 points sur 100, soit en dessous de la résolution des prédicteurs d'efficacité. Prenez-les comme équivalents et départagez-les sur autre chose : position dans l'exon, variant commun ou répétition sous le protospacer, facilité de la PCR de validation.`
@@ -414,6 +416,34 @@ export function renderFinal(){
    ${nNot?`<div class="note warn">${fr?`<b>${nNot} guides non évalués.</b> Ils ne figurent pas dans le tableau collé, donc leur spécificité est inconnue — ce n'est pas un rejet. Collez le tableau CRISPOR complet pour les départager.`:`<b>${nNot} guides not assessed.</b> They are absent from the pasted table, so their specificity is unknown — this is not a rejection. Paste the full CRISPOR table to rank them.`}</div>`:""}`;
   $("exportRow").hidden=false;
   renderMap();
+  forecastShortlist();
+}
+
+/* FORECasT for the guides that will actually be ordered.
+ *
+ * Not for the whole scan: a gene scan produces hundreds of guides and each one
+ * costs about a quarter of a second, which would freeze the tab for a minute.
+ * The shortlist is the handful the user is choosing between, so the better
+ * grounded number lands exactly where the decision is made, for about a second
+ * of work. Runs once per guide and leaves the ranking alone - the order was
+ * computed before this column existed and does not move under the reader. */
+let fcRun=0;
+async function forecastShortlist(){
+  const run=++fcRun;
+  const nz=NUC((S.cfg&&S.cfg.nuc)||"wt");
+  if(appliesTo(nz)||!S.seq) return;
+  const todo=S.final.filter(g=>g.finalRank&&g.finalRank<=S.cfg.n&&g.fs===undefined);
+  if(!todo.length) return;
+  todo.forEach(g=>{g.fsPending=true;});
+  for(const g of todo){
+    if(run!==fcRun) return;            // a newer render superseded this one
+    try{
+      const f=await forecastScanned(S.seq,S.seqStart,g,nz);
+      g.fs=f?f.frameshift:null;
+    }catch(e){ g.fs=null; }
+    g.fsPending=false;
+  }
+  if(run===fcRun&&S.final.length) renderFinal();
 }
 
 const fmt=v=>v==null?"—":(typeof v==="number"?v.toFixed(0):v);
