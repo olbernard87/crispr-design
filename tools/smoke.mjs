@@ -172,6 +172,50 @@ add("renderPrime survives every flag combination, both languages",
  * possible margin. This is the check that makes the three-engine run worth
  * running.
  * ------------------------------------------------------------------ */
+/* ---------- the tooltip that says what to ORDER says the right length -----
+ * "The 20 nucleotides to order" and "the three extra bases" of PAM shipped
+ * flat, true for SpCas9 only: SaCas9 takes a 21 nt spacer with a 6 nt PAM
+ * (NNGRRT) and Cas12a a 23 nt spacer with a 4 nt PAM (TTTV). Of every tooltip
+ * in the app this is the one where a wrong number costs money, since it is the
+ * oligo the user orders. Checked in the browser because js/core/tips.js is not
+ * importable under node, and here it runs on all three engines. */
+const tipNuc=await pg.evaluate(async()=>{
+  const {S}=await import("/js/core/state.js");
+  const T=await import("/js/core/tips.js");
+  const {NUC}=await import("/js/bio/nucleases.js");
+  const el=document.querySelector('[data-tipkey="g.spacer"]')
+        ||Object.assign(document.createElement("span"),{});
+  el.setAttribute("data-tipkey","g.spacer");
+  if(!el.isConnected) document.body.appendChild(el);
+  const out={};
+  for(const nuc of ["wt","sa","cas12a"]){
+    S.cfg={nuc,gene:"X",species:"hg38",deliv:"rnp",n:3};
+    const got={};
+    for(const lang of ["fr","en"]){
+      S.lang=lang;
+      for(const key of ["g.spacer","c.rev"]){
+        el.setAttribute("data-tipkey",key);
+        T.showTip(el);
+        got[key+"/"+lang]=(document.getElementById("tip")||{textContent:""}).textContent
+                          ||(T.tipEl&&T.tipEl.textContent)||"";
+      }
+    }
+    out[nuc]={want:{sp:NUC(nuc).spacer,pam:NUC(nuc).pam.length},got};
+  }
+  T.hideTip&&T.hideTip();
+  S.lang="fr";
+  return out;
+});
+for(const nuc of ["wt","sa","cas12a"]){
+  const r=tipNuc[nuc], sp=String(r.want.sp), pam=String(r.want.pam);
+  add(`the order tooltip states ${nuc}'s own ${sp} nt spacer, both languages`,
+      ["g.spacer/fr","g.spacer/en"].every(k=>r.got[k].includes(sp)),
+      JSON.stringify({want:sp,fr:r.got["g.spacer/fr"].slice(0,70)}));
+  add(`the paste tooltip states ${nuc}'s own ${pam} PAM bases, both languages`,
+      ["c.rev/fr","c.rev/en"].every(k=>r.got[k].includes(pam)),
+      JSON.stringify({want:pam,fr:r.got["c.rev/fr"].slice(0,70)}));
+}
+
 const layout=await pg.evaluate(async()=>{
   /* Every tab was clicked above, so the Design view is hidden and everything
      in it measures 0x0. A hidden element satisfies "fits" and "inside"

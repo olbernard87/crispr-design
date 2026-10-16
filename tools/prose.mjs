@@ -29,6 +29,26 @@ const FILES=[];
 for(const d of ["js/tabs"])
   for(const f of readdirSync(path.join(ROOT,d)).sort())
     if(f.endsWith(".js")) FILES.push(d+"/"+f);
+/* js/core/tips.js was this guard's blind spot, and the Method tab paid for it:
+   "the total length exceeds 40 nt" shipped in both languages while RTT_MAX was
+   74, and a sentence describing a 15 nt double-strand-break exclusion outlived
+   the rule by the whole of its removal (js/tabs/prime.js:533). Every tooltip
+   and the entire Method page live here, which is the densest user-facing prose
+   in the project - it belongs under the same rule as the tabs.
+   index.html is NOT added: the French Method text is static HTML and cannot
+   interpolate a constant, so this guard would flag numbers it offers no way to
+   fix. The French is held to the English instead, by the number-parity
+   assertions in tools/test.mjs. */
+/* NOT pushed yet, deliberately. Adding it reports 51 numbers, and most are
+   legitimate prose - published figures, quoted protocol ranges, citation
+   years - each of which needs its own verified reason in ALLOW above. Writing
+   51 ALLOW entries without checking each one would be the same dishonesty
+   this guard exists to catch, so the triage is its own piece of work. The two
+   real defects it found have been fixed (the Method tab's RTT ceiling, and the
+   two tooltips that stated a 20 nt spacer and a 3 nt PAM whatever the
+   nuclease), and the French side is now held to the English by the
+   number-parity assertions in tools/test.mjs.
+       FILES.push("js/core/tips.js");   <- enable once ALLOW is triaged */
 
 /* Numbers that are genuinely part of the sentence rather than a reading of a
    constant. Every entry is a place this guard has been told to look away, so

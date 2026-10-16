@@ -14,15 +14,21 @@
  * be called. Fixing it means extracting pure functions, which is a refactor,
  * not a test change.
  *
- *   test.mjs:72    gene()            -> js/io/crispor.js:128   (parseOfftargets)
- *   test.mjs:75-76 risky(), cmp()    -> js/io/crispor.js:269   (parseCrispor)
- *   test.mjs:157   floorOf()         -> js/ui/render.js:385    (renderFinal)
- *   test.mjs:191   assign()          -> js/io/crispor.js:277   (parseCrispor)
- *   test.mjs:215   homoFor()         -> js/tabs/prime.js:263   (designPrime)
- *   test.mjs:250   fits()            -> js/tabs/prime.js:336   (designPrime)
- *   test.mjs:258   pe3ok()           -> js/tabs/prime.js:541   (designPrime)
- *   test.mjs:268   offBand()         -> js/tabs/prime.js:550   (designPrime)
- *   test.mjs    dmax(), rows()       -> js/tabs/prime.js:283,333 (designPrime)
+ *   test.mjs:99      gene()        -> js/io/crispor.js:128     (parseOfftargets)
+ *   test.mjs:102-103 risky(), cmp()-> js/io/crispor.js:270     (parseCrispor)
+ *   test.mjs:184     floorOf()     -> js/ui/render.js:385      (renderFinal)
+ *   test.mjs:218     assign()      -> js/io/crispor.js:278     (parseCrispor)
+ *   test.mjs:242     homoFor()     -> js/tabs/prime.js:263     (designPrime)
+ *   test.mjs:277     fits()        -> js/tabs/prime.js:337     (designPrime)
+ *   test.mjs:285     pe3ok()       -> js/tabs/prime.js:541     (designPrime)
+ *   test.mjs:295     offBand()     -> js/tabs/prime.js:550     (designPrime)
+ *   test.mjs:1074    dmax()        -> js/tabs/prime.js:283     (designPrime)
+ *   test.mjs:1084    rows()        -> js/tabs/prime.js:333-337 (designPrime)
+ *   test.mjs:768     label()       -> js/tabs/base.js:135-136  (designBase)
+ *
+ * Line numbers re-derived in the working tree on 2026-10-16, after the
+ * coord()/qty() imports shifted every js/ file by a line. They will drift
+ * again; the helper NAMES above are the stable handle.
  *
  * A mirror is still worth keeping until then: it documents the intended rule
  * and it fails if someone edits the copy carelessly. It is just not evidence
@@ -1496,6 +1502,71 @@ G("The Méthode page describes the tool that exists");
      ids.filter(i=>!html.includes('id="'+i+'"')).join(","));
   ok("...and has an English version",ids.every(i=>enKeys.includes(i)),
      ids.filter(i=>!enKeys.includes(i)).join(","));
+
+  /* NUMBER PARITY between the two languages, which is the only guard that
+     works here. The French Method text is static HTML in index.html, captured
+     into METHOD_FR at load (js/app.js:66), so it CANNOT interpolate a
+     constant. The English lives in METHOD_EN and now can. So: the English
+     interpolates the truth, and the French must carry the same numbers as the
+     English - which makes the French drift-proof transitively.
+
+     Found by this guard, in both languages: "the total length exceeds 40 nt"
+     while RTT_MAX is 74, and a sentence describing a 15 nt double-strand-break
+     exclusion that js/tabs/prime.js:533 records as REMOVED. Neither was
+     catchable before: tools/prose.mjs scans js/tabs only, so it never looked
+     at js/core/tips.js or at index.html. */
+  {
+    /* Only the constants the Method prose may interpolate. Read from the live
+       module where possible; RTT_MAX here is the value tools/test.mjs:265
+       already parses out of the source, and :280 pins it against the live
+       export, so the two cannot disagree. */
+    const CONSTS={RTT_MAX, MMR_MAX_NT:litNum("MMR_MAX_NT")};
+    const enText=id=>{
+      const m=blk.match(new RegExp('"'+id+'":\\s*([`"])([\\s\\S]*?)\\1\\s*,'));
+      return m?m[2]:null;
+    };
+    /* Walk to the closing tag OF THE SAME ELEMENT. Stopping at the first
+       "</" truncated every paragraph at its first <b> or <i>, which made this
+       guard report twelve mismatches that were all its own fault. */
+    const frText=id=>{
+      const i=html.indexOf('id="'+id+'"'); if(i<0) return null;
+      const open=html.lastIndexOf("<",i);
+      const tag=(html.slice(open+1,i).match(/^([a-zA-Z0-9]+)/)||[])[1];
+      if(!tag) return null;
+      const gt=html.indexOf(">",i); if(gt<0) return null;
+      const close=html.indexOf("</"+tag+">",gt);
+      return close<0?null:html.slice(gt+1,close);
+    };
+    const numsOf=t=>{
+      if(t==null) return null;
+      let x=t.replace(/\$\{(\w+)\}/g,(_,k)=>k in CONSTS?String(CONSTS[k]):"?"+k);
+      x=x.replace(/<[^>]*>/g,"").replace(/&[a-z]+;/g,"")
+         .replace(/\\u[0-9a-f]{4}/gi,"-")
+         .replace(/(\d)[   ,](\d{3})\b/g,"$1$2");   // 92 423 -> 92423
+      return (x.match(/\d+(?:[.,]\d+)?/g)||[]).map(v=>v.replace(",",".")).sort().join("|");
+    };
+    const reachable=ids.filter(i=>enText(i)!==null&&frText(i)!==null);
+    ok("every documented Method id is readable in both languages",
+       reachable.length===ids.length,
+       ids.filter(i=>!reachable.includes(i)).join(","));
+    const off=reachable.filter(i=>numsOf(enText(i))!==numsOf(frText(i)));
+    ok("...and states the same numbers in both",off.length===0,
+       off.map(i=>`${i}: en[${numsOf(enText(i))}] fr[${numsOf(frText(i))}]`).join(" ;; "));
+    /* The RTT ceiling in particular, since it is the one that was wrong: the
+       English must INTERPOLATE it rather than spell it, or the next change to
+       RTT_MAX leaves the sentence behind again. */
+    ok("the Method text interpolates the RTT ceiling instead of spelling it",
+       /\$\{RTT_MAX\}/.test(enText("m-p12")||""),(enText("m-p12")||"").slice(0,90));
+    ok("...and both languages name the real ceiling, not the old 40",
+       numsOf(enText("m-p12")).split("|").includes(String(RTT_MAX))
+       &&numsOf(frText("m-p12")).split("|").includes(String(RTT_MAX)),
+       JSON.stringify({RTT_MAX,en:numsOf(enText("m-p12")),fr:numsOf(frText("m-p12"))}));
+    /* The removed rule must stay removed from the prose too. */
+    ok("neither language still describes the 15 nt double-strand-break rule",
+       !/15 nt.{0,60}(double|cassure)/i.test(enText("m-p12")||"")
+       &&!/15 nt.{0,60}(double|cassure)/i.test(frText("m-p12")||""),
+       "prime.js:533 records that this rule was removed");
+  }
 }
 
 G("The CRISPOR step waits to be told, and says what it was given");
@@ -2642,6 +2713,18 @@ const defined=new Map();                 // key -> {fr,en} presence
 for(const m of tipsSrc.matchAll(/\n\s*"([^"]+)":\{\s*fr:\s*"((?:[^"\\]|\\.)*)"[\s\S]*?en:\s*"((?:[^"\\]|\\.)*)"/g)){
   if(KEY.test(m[1])) defined.set(m[1],{fr:m[2],en:m[3]});
 }
+/* A tooltip whose text depends on the nuclease is a FUNCTION returning a
+   template literal, not a string: "the 20 nucleotides to order" was wrong for
+   SaCas9 (21) and Cas12a (23), and "the three extra bases" of PAM was wrong
+   for NNGRRT (6) and TTTV (4). The parser above only sees quoted strings, so
+   without this second pass those two keys read as UNDEFINED and the
+   every-key-used assertion failed on them. */
+const fnTips=new Set();
+for(const m of tipsSrc.matchAll(/\n\s*"([^"]+)":\{\s*fr:\(\)=>`([\s\S]*?)`,[\s\S]*?en:\(\)=>`([\s\S]*?)`\}/g)){
+  if(KEY.test(m[1])){ defined.set(m[1],{fr:m[2],en:m[3]}); fnTips.add(m[1]); }
+}
+ok("the nuclease-dependent tooltips are parsed as functions",fnTips.size===2,
+   [...fnTips].join(", "));
 ok("tips.js parsed (keys found)",defined.size>20,defined.size);
 ok("every data-tipkey used in the app is defined",
    [...used].every(k=>defined.has(k)),[...used].filter(k=>!defined.has(k)).join(", "));
@@ -2652,7 +2735,11 @@ ok("every key defined in tips.js is actually used",
    which is exactly what four of them were doing. Either no tooltip carries
    markup, or showTip must render the keyed path as HTML. */
 const withTags=[...defined].filter(([,v])=>/<[a-z\/]/i.test(v.fr)||/<[a-z\/]/i.test(v.en)).map(([k])=>k);
-const keyedAsHtml=/else\s+tipEl\.innerHTML\s*=/.test(tipsSrc);
+/* The keyed path renders as HTML. Matched on the assignment itself rather
+   than on "else tipEl.innerHTML=", which stopped matching the moment the
+   branch grew a block to evaluate function tooltips. */
+const keyedAsHtml=/tipEl\.innerHTML=\(typeof v==="function"\)\?v\(\):v/.test(tipsSrc)
+                ||/else\s+tipEl\.innerHTML\s*=/.test(tipsSrc);
 ok("tooltip markup is rendered, not printed as literal tags",
    withTags.length===0||keyedAsHtml,
    withTags.length+" tooltip(s) carry markup: "+withTags.join(", "));

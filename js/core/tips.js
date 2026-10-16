@@ -1,13 +1,18 @@
 import {$} from "./dom.js";
 import {L} from "./i18n.js";
+import {NUC} from "../bio/nucleases.js";
 import {S} from "./state.js";
 import {renderBase} from "../tabs/base.js";
 import {renderExcision} from "../tabs/excision.js";
-import {renderPrime} from "../tabs/prime.js";
+import {RTT_MAX, renderPrime} from "../tabs/prime.js";
 import {renderPrimers} from "../tabs/primers.js";
 import {renderQpcr, renderVerify} from "../tabs/qpcr.js";
 import {renderCrispor, renderExons, renderFinal, renderGateTable, renderGuides} from "../ui/render.js";
 import {relabelSteps} from "../ui/steps.js";
+
+/* The active nuclease, or SpCas9 before one is chosen: a tooltip can be opened
+   from the first screen, where S.cfg does not exist yet. */
+const nucNow=()=>NUC((S.cfg&&S.cfg.nuc)||"wt");
 
 const TIP={
  "c.gene":{fr:"Symbole officiel du gène : HGNC pour l'humain, MGI pour la souris, RGD pour le rat. Exemples : GSDMD, IFT88, CASP4.",
@@ -95,8 +100,8 @@ const TIP={
              en:"Catalogue the search link points to. Only vendors whose search URL was tested appear here: Bio-Rad and IDT are absent for lack of a verified one. The site queries no catalogue live, it pre-fills the search."},
  "p.pol":{fr:"Détermine la température d'hybridation conseillée : Q5 travaille à Tm la plus basse + 3 °C, Phusion à + 1 °C. Les deux sont haute fidélité, obligatoires ici — une polymérase Taq introduirait ses propres erreurs dans la trace Sanger et fausserait le calcul d'indels.",
           en:"Sets the recommended annealing temperature: Q5 runs at the lower Tm + 3 °C, Phusion at + 1 °C. Both are high-fidelity, which is required here — a Taq polymerase would add its own errors to the Sanger trace and distort the indel calculation."},
- "c.rev":{fr:"Spacer de 20 nucléotides, avec ou sans son PAM : les trois bases en trop sont ignorées, et comparées à ce que porte réellement le génome. La recherche se fait sur les deux brins, dans le locus du gène saisi à l'étape 1 étendu de 2 kb. Elle ne couvre pas le reste du génome : BLAT refuse les requêtes cross-origin, donc l'unicité d'un guide ne peut être établie que par CRISPOR.",
-          en:"A 20-nucleotide spacer, with or without its PAM: the three extra bases are ignored, and compared against what the genome actually carries. The search runs on both strands, within the locus of the gene entered in step 1 extended by 2 kb. It does not cover the rest of the genome: BLAT refuses cross-origin requests, so a guide's uniqueness can only be established by CRISPOR."},
+ "c.rev":{fr:()=>`Spacer de ${nucNow().spacer} nucléotides, avec ou sans son PAM : les ${nucNow().pam.length} bases en trop sont ignorées, et comparées à ce que porte réellement le génome. La recherche se fait sur les deux brins, dans le locus du gène saisi à l'étape 1 étendu de 2 kb. Elle ne couvre pas le reste du génome : BLAT refuse les requêtes cross-origin, donc l'unicité d'un guide ne peut être établie que par CRISPOR.`,
+          en:()=>`A ${nucNow().spacer}-nucleotide spacer, with or without its PAM: the ${nucNow().pam.length} extra bases are ignored, and compared against what the genome actually carries. The search runs on both strands, within the locus of the gene entered in step 1 extended by 2 kb. It does not cover the rest of the genome: BLAT refuses cross-origin requests, so a guide's uniqueness can only be established by CRISPOR.`},
  "c.annot":{fr:"Catalogue de transcrits servant de référence. GENCODE est inclusif : il ajoute les isoformes reconstruites automatiquement à partir de RNA-seq, et surestime plutôt la diversité réelle. RefSeq Curated ne garde que ce qu'un annotateur a validé, et la sous-estime. Le choix change le transcrit de référence, la numérotation des exons et la constitutivité — donc l'exon ciblé. Il ne change ni les guides ni leurs off-targets.",
             en:"Transcript catalogue used as reference. GENCODE is inclusive: it adds isoforms reconstructed automatically from RNA-seq and tends to overstate real diversity. RefSeq Curated keeps only what an annotator validated, and understates it. The choice changes the reference transcript, exon numbering and constitutivity — hence the targeted exon. It changes neither the guides nor their off-targets."},
  "c.nkeep":{fr:"Nombre de guides retenus dans le fichier Excel. Trois au minimum : les prédicteurs d'efficacité ne corrèlent qu'autour de 0,4 avec le clivage réel, donc un seul guide est un pari.",
@@ -129,8 +134,8 @@ const TIP={
         en:"Pre-selection rank, before any off-target analysis. Based only on the out-of-frame score and GC — it will change after CRISPOR."},
  "g.strand":{fr:"Brin du génome portant le protospacer. + pour le brin sens, − pour l'antisens. Les deux sont scannés : ignorer l'antisens ferait perdre la moitié des guides.",
              en:"Genome strand carrying the protospacer. + for the sense strand, − for the antisense. Both are scanned: ignoring the antisense would lose half the guides."},
- "g.spacer":{fr:"Les 20 nucléotides à commander. C'est cette séquence, et elle seule, qui entre dans votre crRNA. Un g minuscule en tête signale le G à ajouter pour l'expression sous U6.",
-             en:"The 20 nucleotides to order. This sequence, and only this one, goes into your crRNA. A leading lowercase g marks the G to prepend for U6 expression."},
+ "g.spacer":{fr:()=>`Les ${nucNow().spacer} nucléotides à commander, longueur de ${nucNow().label}. C'est cette séquence, et elle seule, qui entre dans votre crRNA. Un g minuscule en tête signale le G à ajouter pour l'expression sous U6.`,
+             en:()=>`The ${nucNow().spacer} nucleotides to order, the length ${nucNow().label} takes. This sequence, and only this one, goes into your crRNA. A leading lowercase g marks the G to prepend for U6 expression.`},
  "g.pam":{fr:"Motif adjacent au protospacer. La nucléase le reconnaît sur le génome, mais il ne fait pas partie du guide : ne le commandez jamais. C'est la première cause de commande d'un 23-mer par erreur. Attention au côté : chez les Cas9 le PAM suit le spacer en 3′, chez Cas12a il le précède en 5′.",
           en:"Motif adjacent to the protospacer. The nuclease recognises it on the genome, but it is not part of the guide: never order it. It is the leading cause of accidentally ordering a 23-mer. Mind the side: for the Cas9 enzymes the PAM follows the spacer at the 3′ end, for Cas12a it precedes it at the 5′ end."},
  "g.gc":{fr:"<b>Ce n'est pas un score : ni haut ni bas n'est meilleur, c'est une fourchette.</b> Proportion de G et de C dans le spacer. En dehors de 35–75 %, le guide est écarté : trop bas il s'hybride mal, trop haut il s'hybride partout.",
@@ -179,7 +184,13 @@ export function showTip(el){
      Rendering those with textContent printed the tags literally on screen -
      which is what the four tooltips carrying markup were doing. */
   if(lit) tipEl.textContent=lit;
-  else tipEl.innerHTML=d[S.lang]||d.fr;
+  /* A keyed entry may be a FUNCTION, evaluated at display time. Two tooltips
+     need it: the one that says what length of oligo to ORDER, and the one that
+     says how many PAM bases are ignored on a pasted spacer. Both depend on the
+     nuclease the user picked, and both were written as a flat "20 nucleotides"
+     and "the three extra bases" - true for SpCas9 only, wrong for SaCas9 (21
+     nt, NNGRRT) and Cas12a (23 nt, TTTV). A string stays a string. */
+  else { const v=d[S.lang]||d.fr; tipEl.innerHTML=(typeof v==="function")?v():v; }
   tipEl.hidden=false; tipEl.style.left="0px"; tipEl.style.top="0px";
   const r=el.getBoundingClientRect(), t=tipEl.getBoundingClientRect();
   let x=r.left+r.width/2-t.width/2;
@@ -230,7 +241,7 @@ const METHOD_EN={
  "m-h9":"How the Prime editing tab computes the pegRNA",
  "m-p10":"The geometry is deterministic; it rests on no predictive model. On the protospacer strand, positions 1 to 20 are the spacer and 21 to 23 the PAM; the Cas9 nickase (H840A) nicks between 17 and 18, leaving a free 3\u2032 end at 17. The <b>PBS</b> is the reverse complement of positions (18\u2212L \u2026 17), read on the <i>unedited</i> genome: those are the bases the free end re-anneals to. The reverse transcriptase then writes forward from position 18, and the <b>RTT</b> is the reverse complement of the <i>desired</i> sequence from 18 onwards. The pegRNA 3\u2032 extension, read 5\u2032\u21923\u2032, is therefore RTT followed by PBS.",
  "m-p11":"The RTT length is not derived from arithmetic on the CDS position: the site diffs the edited and reference sequences on the protospacer strand and takes the first and last changed base from that. It matters, because the CDS runs in the gene\u2019s direction, which may be opposite to the protospacer strand: a multi-base edit \u2014 a whole codon, a deletion \u2014 can then straddle the nick even though its first base looks downstream. When it does, the PBS would anneal to bases the edit removes, and the candidate is discarded.",
- "m-p12":"A candidate is also discarded if the edit crosses an exon-exon junction, if the RTT starts with a C, or if the total length exceeds 40 nt. The secondary nick is searched under two distinct regimes: PE3 between 40 and 90 nt from the pegRNA nick, PE3b wherever its spacer covers the edited base \u2014 and there, the spacer shown is read from the <i>edited</i> sequence and checked to be absent from the reference allele, failing which it also cuts the unedited allele and is no longer a PE3b guide. Two nicks on opposite strands less than 15 nt apart form a double-strand break, and are excluded.",
+ "m-p12":`A candidate is also discarded if the edit crosses an exon-exon junction, if the RTT starts with a C, or if it exceeds ${RTT_MAX} nt - the RTT being the run up to and through the edit, plus its homology arm. The secondary nick is searched under two distinct regimes: PE3 between 40 and 90 nt from the pegRNA nick, PE3b wherever its spacer covers the edited base \u2014 and there, the spacer shown is read from the <i>edited</i> sequence and checked to be absent from the reference allele, failing which it also cuts the unedited allele and is no longer a PE3b guide. PE3b carries no distance window at all: a PE3b guide can only anneal once the edit is installed, so the two nicks are not contemporaneous, which is the whole mechanism by which PE3b lowers indels.`,
  "m-p13":"<b>What the site does not produce.</b> The epegRNA: the stabilising 3\u2032 motif must be joined to the PBS by a computed linker, which PegLIT determines. Nor does the site predict prime-editing efficiency, because no published model transfers between cell types with useful reliability.",
  "m-src2":"Prime editing: Anzalone et al., <i>Nature</i> 2019, 576:149 \u2014 PE1 to PE3b, PBS/RTT geometry, the 40\u201390 nt secondary-nick window. Nelson et al., <i>Nat Biotechnol</i> 2022, 40:402 \u2014 epegRNAs and structured 3\u2032 motifs. Chen et al., <i>Cell</i> 2021, 184:5635 \u2014 PE4 / PE5 and dominant-negative MLH1. Base editing: Komor et al., <i>Nature</i> 2016, 533:420 \u2014 CBE. Gaudelli et al., <i>Nature</i> 2017, 551:464 \u2014 ABE. Richter et al., <i>Nat Biotechnol</i> 2020, 38:883 \u2014 ABE8e.",
  "d-h1":"Keeping the site alive",
