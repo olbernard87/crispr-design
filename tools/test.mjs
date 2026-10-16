@@ -2531,5 +2531,78 @@ ok("no tooltip has an empty English string",
   ok("no harness in tools/ draws unseeded randomness",dirty.length===0,dirty.join(", "));
 }
 
+
+/* ---------------- numbers: coordinate, quantity, spreadsheet cell -------
+ * Three kinds that must NOT format the same way, and eighteen call sites had
+ * been written as a bare toLocaleString("en-US") with nothing to tell them
+ * apart - which is how a French interface printed "ARNm 3,149 nt" one line
+ * below a message that already said "3 149". These assertions pin the rule,
+ * not the spelling: they call the helpers and read what comes back. */
+{
+  const {coord,qty,cell,toTsv}=await import("../js/core/i18n.js");
+  const {S:SN}=await import("../js/core/state.js");
+
+  SN.lang="fr";
+  ok("a genomic coordinate keeps the English comma in French",
+     coord(6123456)==="6,123,456",coord(6123456));
+  ok("a quantity follows the language in French",
+     /^3\D149$/.test(qty(3149))&&qty(3149)!=="3,149",qty(3149));
+  SN.lang="en";
+  ok("a genomic coordinate keeps the English comma in English",
+     coord(6123456)==="6,123,456",coord(6123456));
+  ok("a quantity follows the language in English",
+     qty(3149)==="3,149",qty(3149));
+
+  /* The clipboard. Excel parses pasted text with ITS OWN decimal separator,
+     so 59.8 landed in a French sheet as text. Grouping must never appear
+     here either - "3 149" in a cell is text too, which would break the very
+     paste this fixes. */
+  SN.lang="fr";
+  ok("a decimal pasted from the clipboard uses the French comma",
+     cell(59.8)==="59,8",cell(59.8));
+  ok("the clipboard never groups thousands, even in French",
+     cell(3149)==="3149",cell(3149));
+  SN.lang="en";
+  ok("a decimal pasted from the clipboard uses the dot in English",
+     cell(59.8)==="59.8",cell(59.8));
+  ok("the clipboard never groups thousands in English either",
+     cell(3149)==="3149",cell(3149));
+  ok("a string cell passes through the clipboard untouched",
+     cell("60 C")==="60 C",cell("60 C"));
+  ok("an empty cell stays empty rather than printing null",
+     cell(null)===""&&cell(undefined)==="",JSON.stringify([cell(null),cell(undefined)]));
+  ok("toTsv joins with tabs and newlines",
+     toTsv([[1,"a"],[2,"b"]])==="1\ta\n2\tb",JSON.stringify(toTsv([[1,"a"],[2,"b"]])));
+
+  /* The .xlsx path must NOT be localised: it writes real numbers and lets
+     Excel render them in the reader's own locale. If a Tm ever arrives there
+     as a pre-formatted string, that stops working silently. */
+  const {projectSheets}=await import("../js/io/project.js");
+  const sheets=projectSheets?projectSheets():null;
+  if(sheets){
+    const nums=[];
+    for(const sh of sheets) for(const row of (sh.aoa||[]))
+      for(const v of row) if(typeof v==="number") nums.push(v);
+    ok("the workbook still carries real numbers, for Excel to localise itself",
+       nums.length>0,"numeric cells: "+nums.length);
+    const strDec=[];
+    for(const sh of sheets) for(const row of (sh.aoa||[]))
+      for(const v of row) if(typeof v==="string"&&/^-?\d+[.,]\d+$/.test(v)) strDec.push(v);
+    ok("no decimal reaches the workbook pre-formatted as a string",
+       strDec.length===0,strDec.slice(0,6).join(" "));
+  }
+
+  /* The rule that stops the drift coming back. A bare en-US call site is now
+     always a mistake: coord() says "deliberately English", qty() says
+     "follows the language". core/i18n.js is where both are defined. */
+  const walk=d=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
+    e.isDirectory()?walk(d+"/"+e.name):(/\.js$/.test(e.name)?[d+"/"+e.name]:[]));
+  const bare=walk("js").filter(f=>f!=="js/core/i18n.js")
+    .filter(f=>readFileSync(f,"utf8").includes('toLocaleString("en-US")'));
+  ok("no file outside core/i18n.js formats a number with a bare en-US locale",
+     bare.length===0,bare.join(", "));
+  SN.lang="fr";
+}
+
 console.log(`\n${p}/${n} passed`);
 process.exit(p===n?0:1);

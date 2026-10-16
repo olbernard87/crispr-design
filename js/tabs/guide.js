@@ -4,7 +4,7 @@ import {NUC, pamRegex, tRun} from "../bio/nucleases.js";
 import {GC, RC, baeOOF} from "../bio/seq.js";
 import {appliesTo, forecastGuide} from "../bio/forecast.js";
 import {$, copy, say} from "../core/dom.js";
-import {F} from "../core/i18n.js";
+import {F, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
@@ -136,11 +136,11 @@ export async function revLookup(){
     const rows=[
       [fr?"Nucléase":"Nuclease", `${nz.label} · ${fr?"spacer":"spacer"} ${SL} nt · PAM ${nz.pam} ${nz.side===3?(fr?"en 3′":"at the 3′ end"):(fr?"en 5′":"at the 5′ end")}`,"c.nuc"],
       [fr?"Gène et brin":"Gene and strand", `<b>${gene}</b> · ${fr?"brin":"strand"} <b>${plus?"+":"−"}</b> · ${m.ref.strand===(plus?"+":"−")?(fr?"sens du gène":"gene sense"):(fr?"antisens du gène":"gene antisense")}`,"r.gene"],
-      [fr?"Position":"Position", `<span class="seq">${loc.chrom}:${(gStart+1).toLocaleString("en-US")}–${(gEnd+1).toLocaleString("en-US")}</span>${nHits>1?` ${chip("c-warn",fr?`${nHits} occurrences dans ce locus`:`${nHits} occurrences in this locus`)}`:""}`,"r.pos"],
+      [fr?"Position":"Position", `<span class="seq">${loc.chrom}:${coord(gStart+1)}–${coord(gEnd+1)}</span>${nHits>1?` ${chip("c-warn",fr?`${nHits} occurrences dans ce locus`:`${nHits} occurrences in this locus`)}`:""}`,"r.pos"],
       ["PAM", validPam
         ? `<span class="seq pam">${pam}</span> ${chip("c-pass",nz.pam+" ok")}${givenPam&&givenPam!==pam?` ${chip("c-warn",fr?`vous aviez écrit ${givenPam}`:`you wrote ${givenPam}`)}`:""}`
         : `<span class="seq">${pam||"—"}</span> ${chip("c-fail",fr?`pas de ${nz.pam} — inutilisable avec ${nz.label}`:`not ${nz.pam} — unusable with ${nz.label}`)}`,"r.pam"],
-      [fr?"Site de coupure":"Cut site", `<span class="seq">${loc.chrom}:${(cut+1).toLocaleString("en-US")}</span>`,"r.cut"],
+      [fr?"Site de coupure":"Cut site", `<span class="seq">${loc.chrom}:${coord(cut+1)}</span>`,"r.cut"],
       [fr?"Exon touché":"Exon hit", exon
         ? `${fr?"exon":"exon"} <b>${exon.n}</b>${best&&best.n===exon.n?' <span class="star">★</span>':""} · ${exon.cl>0?`${exon.nTx}/${exon.nTot} ${fr?"transcrits":"transcripts"} · ${Math.round(100*exon.pos)}% ${fr?"de la CDS":"of CDS"}`:(fr?"région non traduite":"untranslated region")} · ${exon.cl>0?(exon.mod3?chip("c-pass",fr?"≢ 3 ok":"≢ 3 ok"):chip("c-warn",fr?"longueur multiple de 3":"length multiple of 3")):""} ${exon.nmdRisk?chip("c-fail",fr?"zone NMD":"NMD zone"):""}`
         : chip("c-warn",fr?"intronique ou hors exon — pas de knock-out par frameshift":"intronic or outside an exon — no frameshift knockout"),"r.exon"],
@@ -248,7 +248,7 @@ export async function revLookup(){
        the same errand, and the assembly warning matters as much here: an
        hg19 result for an hg38 design is not a check, it is a different gene. */
     const target=spacer+pam;
-    const locus=`${loc.chrom}:${(gStart+1).toLocaleString("en-US")}–${(gEnd+1).toLocaleString("en-US")}`;
+    const locus=`${loc.chrom}:${coord(gStart+1)}–${coord(gEnd+1)}`;
     const crisporBlock=`<div class="panel" style="margin-top:14px;background:var(--bg)">
       <h3 style="font-size:14px;margin-bottom:4px">${fr?"Vérifier la spécificité sur CRISPOR":"Check specificity with CRISPOR"}</h3>
       <div class="sorthint" style="margin-bottom:9px">${fr

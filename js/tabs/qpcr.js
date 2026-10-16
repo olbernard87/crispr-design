@@ -10,7 +10,7 @@ export {ARM_5P_MIN, ARM_BLOCK, ARM_PRIMES, TA_QPCR, TM_MARGIN,
         badGdna, gVerdict, gWords, gdnaCall};
 import {RC} from "../bio/seq.js";
 import {$, copy, say} from "../core/dom.js";
-import {F, L, T, bp} from "../core/i18n.js";
+import {F, L, T, bp, coord, qty} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 import {askScope} from "../io/scope.js";
@@ -503,7 +503,7 @@ export function renderQpcr(){
   $("qOut").innerHTML=`
     <div class="kv" style="margin-top:4px">
       <div>${fr?"Transcrit":"Transcript"} <b>${Q.ref}</b></div>
-      <div>${Q.nExons} ${fr?"exons":"exons"} · ${fr?"ARNm":"mRNA"} <b>${Q.mlen.toLocaleString("en-US")} nt</b></div>
+      <div>${Q.nExons} ${fr?"exons":"exons"} · ${fr?"ARNm":"mRNA"} <b>${qty(Q.mlen)} nt</b></div>
       <div>${fr?"Coupure sur l'ARNm en":"Cut on mRNA at"} <b>${Q.cutM>=0?Q.cutM+" nt":(fr?"position intronique":"intronic position")}</b></div>
     </div>
     ${blocks}
@@ -604,7 +604,7 @@ function renderQpcrCatalogue(Q,fr){
       <td class="seq">${J.left}–${J.right}</td>
       <td class="num-c">${J.dCut==null?"—":"+"+J.dCut}</td>
       <td class="num-c">${J.mPos}</td>
-      <td class="seq">${Q.chrom}:${(J.gPos).toLocaleString("en-US")}</td>
+      <td class="seq">${Q.chrom}:${coord(J.gPos)}</td>
       <td class="num-c">${J.intron>=1000?(J.intron/1000).toFixed(1)+" kb":J.intron+" "+bp()}</td></tr>`).join("");
   $("qOut").innerHTML=`
     <div class="kv" style="margin-top:4px">
@@ -743,7 +743,7 @@ export function renderVerify(){
   $("vOut").innerHTML=`
     <div class="kv" style="margin-top:4px">
       <div>${fr?"Transcrit":"Transcript"} <b>${Vs.ref}</b></div>
-      <div>${Vs.nExons} ${fr?"exons":"exons"} · ${fr?"ARNm":"mRNA"} <b>${Vs.mlen.toLocaleString("en-US")} nt</b></div>
+      <div>${Vs.nExons} ${fr?"exons":"exons"} · ${fr?"ARNm":"mRNA"} <b>${qty(Vs.mlen)} nt</b></div>
       <div>${fr?"Amplicon ADNc":"cDNA amplicon"} <b>${p.amp} ${bp()}</b></div>
     </div>
     <div class="well" style="margin-top:10px"><table>

@@ -14,7 +14,7 @@ import {bestExon} from "../bio/model.js";
 import {NUC} from "../bio/nucleases.js";
 import {appliesTo, forecastScanned} from "../bio/forecast.js";
 import {$, copy} from "../core/dom.js";
-import {F, L} from "../core/i18n.js";
+import {F, L, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {chips as ctxChips} from "../data/variants.js";
 import {renderMap} from "./map.js";
@@ -47,7 +47,7 @@ export function renderExons(){
     : S.refHow==="canon" ? `<span class="chip c-pass">${fr?"canonique":"canonical"}</span>`
     : `<span class="chip c-warn" data-tipkey="ex.how" tabindex="0">${fr?"plus long CDS":"longest CDS"}</span>`}`,
     `${fr?"Brin":"Strand"} <b>${t.strand}</b>`,
-    `<b>${t.chrom}:${(t.txStart+1).toLocaleString("en-US")}–${t.txEnd.toLocaleString("en-US")}</b>`,
+    `<b>${t.chrom}:${coord(t.txStart+1)}–${coord(t.txEnd)}</b>`,
     `<span data-tipkey="ex.src" tabindex="0">${fr?"Transcrits codants":"Coding transcripts"}</span> <b>${S.tx.length}</b> · ${S.src||"—"}`
   ].map(x=>`<div>${x}</div>`).join("");
 
@@ -117,7 +117,7 @@ export function renderExons(){
   if(S.alt&&S.alt.best){
     const mine=bestExon(S.exons);
     const same=mine&&S.alt.best.start===mine.start&&S.alt.best.end===mine.end;
-    const pos=e=>`${S.ref.chrom}:${(e.start+1).toLocaleString("en-US")}–${e.end.toLocaleString("en-US")}`;
+    const pos=e=>`${S.ref.chrom}:${coord(e.start+1)}–${coord(e.end)}`;
     alt=same
       ? `<div class="note">${fr
           ?`Les deux catalogues désignent le même exon génomique. <b>${S.alt.source}</b> (${S.alt.n} transcrits, référence ${S.alt.ref}) le numérote autrement, mais c'est la même séquence : votre choix d'annotation ne change rien ici.`
@@ -171,7 +171,7 @@ export function renderGuides(){
       <td class="seq pam">${g.pam}</td>
       <td class="num-c">${g.gc.toFixed(0)}</td>
       <td class="num-c">${g.oof==null?"—":g.oof.toFixed(0)}</td>
-      <td class="num-c">${(g.cut+1).toLocaleString("en-US")}</td>
+      <td class="num-c">${coord(g.cut+1)}</td>
       <td>${chips}</td>
       <td>${ctxChips(g,fr)||'<span style="color:var(--fg-faint)">—</span>'}</td></tr>`;
   }).join("");
@@ -246,7 +246,7 @@ export function renderCrispor(){
   const fr=S.lang==="fr";
   const nucTxt=NUC(S.cfg.nuc).crispor;
   const fasta=`>${S.cfg.gene}_exon${S.exon.n}_${S.cfg.species}\n${S.seq}`;
-  const locus=`${S.ref.chrom}:${(S.seqStart+1).toLocaleString("en-US")}–${(S.seqStart+S.seq.length).toLocaleString("en-US")}`;
+  const locus=`${S.ref.chrom}:${coord(S.seqStart+1)}–${coord(S.seqStart+S.seq.length)}`;
   $("crisporBox").innerHTML=`
     <ol style="padding-left:19px;margin:0 0 12px;color:var(--fg-dim);font-size:13.5px">
       <li>${fr?"Copiez la séquence ci-dessous.":"Copy the sequence below."}</li>

@@ -1,6 +1,6 @@
 import {RC} from "../bio/seq.js";
 import {$, say, setStep} from "../core/dom.js";
-import {F} from "../core/i18n.js";
+import {F, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {scoreSet} from "../bio/score.js";
 import {renderFinal} from "../ui/render.js";
@@ -90,8 +90,8 @@ function metaProblem(meta){
     // Overlap, not equality: UCSC is 0-based and CRISPOR prints 1-based, so
     // an exact comparison would reject a perfectly valid file by one base.
     if(!((c===S.ref.chrom)&&(Math.min(b,myB)-Math.max(a,myA)>0)))
-      return F().wrongLocus(`${c}:${a.toLocaleString("en-US")}–${b.toLocaleString("en-US")}`,
-        `${S.ref.chrom}:${(myA+1).toLocaleString("en-US")}–${myB.toLocaleString("en-US")}`);
+      return F().wrongLocus(`${c}:${coord(a)}–${coord(b)}`,
+        `${S.ref.chrom}:${coord(myA+1)}–${coord(myB)}`);
   }
   return null;
 }

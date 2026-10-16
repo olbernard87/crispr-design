@@ -87,3 +87,35 @@ export const L=()=>T[S.lang], F=()=>T[S.lang].f;
  * reintroduce it. Dictionary strings keep their own "pb"/"bp": they already
  * exist once per language. */
 export const bp=()=>S.lang==="fr"?"pb":"bp";
+
+/* Numbers. Three kinds, and they do NOT format the same way. Eighteen call
+ * sites were written as a bare toLocaleString("en-US"), which left no way to
+ * tell a deliberate coordinate from a forgotten quantity - and that is how a
+ * French interface came to print "ARNm 3,149 nt" one line below a message
+ * that already said "3 149".
+ *
+ * coord() - a genomic coordinate. Keeps the English comma in BOTH languages,
+ * on purpose: UCSC, Ensembl and IGV print and accept chr12:6,123,456, and a
+ * French narrow no-break space does not paste back into their search boxes.
+ * Interoperability beats typography here, and that was Olivier's call.
+ *
+ * qty() - a length or a count: nt, bp, guides, pairs examined. Nobody pastes
+ * those anywhere, so they follow the interface language. */
+export const coord=n=>Number(n).toLocaleString("en-US");
+export const qty=n=>Number(n).toLocaleString(S.lang==="fr"?"fr-FR":"en-US");
+
+/* cell() - a number on its way into a spreadsheet cell THROUGH THE CLIPBOARD.
+ *
+ * The .xlsx path does not come through here and must not: it writes real
+ * JavaScript numbers, and Excel renders them in the user's own locale. The
+ * clipboard has no such luxury. It is text, and Excel parses that text with
+ * the decimal separator of its own locale, so a French Excel read every Tm
+ * and GC pasted from "Copier le tableau" as text rather than as a number.
+ *
+ * Thousands grouping is NEVER applied here, in either language: a cell
+ * holding "3 149" or "3,149" is text too, which would break the paste this
+ * is meant to fix. Only the decimal mark changes. */
+export const cell=v=>(typeof v!=="number"||!isFinite(v))
+  ? (v==null?"":String(v))
+  : (S.lang==="fr"?String(v).replace(".",","):String(v));
+export const toTsv=aoa=>aoa.map(r=>r.map(cell).join("\t")).join("\n");

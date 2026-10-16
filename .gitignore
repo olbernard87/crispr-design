@@ -7,3 +7,6 @@ node_modules/
 # Playwright's own browser downloads and run artefacts, if ever run locally.
 test-results/
 playwright-report/
+
+# the message file for git commit -F, written per commit and never tracked
+commit-msg.txt

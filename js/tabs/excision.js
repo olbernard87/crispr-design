@@ -4,7 +4,7 @@ import {NUC, gates, scanPAM} from "../bio/nucleases.js";
 import {dimer3, primerStats} from "../bio/primers.js";
 import {RC} from "../bio/seq.js";
 import {$, say} from "../core/dom.js";
-import {F, L, bp} from "../core/i18n.js";
+import {F, L, bp, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
@@ -252,7 +252,7 @@ export function renderExcision(){
       <td class="seq">${x.needG?'<span style="color:var(--warn)">g</span>':''}${x.spacer}</td>
       <td class="seq pam">${x.pam}</td><td class="seq">${x.strand}</td>
       <td class="num-c">${x.gc.toFixed(0)}</td>
-      <td class="seq">${E.chrom}:${(x.cut+1).toLocaleString("en-US")}</td></tr>`;
+      <td class="seq">${E.chrom}:${coord(x.cut+1)}</td></tr>`;
     return `<div class="panel" style="margin-top:14px;background:var(--bg)">
       <h3 style="font-size:14px;margin-bottom:9px">${fr?`Paire n° ${i+1}`:`Pair #${i+1}`} ${i===0?'<span class="chip c-pass">'+(fr?"recommandée":"recommended")+'</span>':''}</h3>
       <div class="well" style="margin-top:0"><table>

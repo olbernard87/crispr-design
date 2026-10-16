@@ -2,7 +2,7 @@ import {buildCds, buildExonModel} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {GC, RC} from "../bio/seq.js";
 import {$, say} from "../core/dom.js";
-import {F} from "../core/i18n.js";
+import {F, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
@@ -646,7 +646,7 @@ export function renderPrime(){
     <div class="kv" style="margin-top:4px">
       <div>${fr?"Édition":"Edit"} <b>${what}</b>${ed.note?` · ${ed.note}`:""}</div>
       <div>${fr?"Transcrit":"Transcript"} <b>${P.ref}</b>${P.refHow&&P.refHow!=="longest"?"":` <span class="chip c-warn" data-tipkey="ex.how" tabindex="0">${fr?"plus long CDS":"longest CDS"}</span>`} · ${fr?"exon":"exon"} ${P.exon||"—"}</div>
-      <div>${fr?"Position génomique":"Genomic position"} <b>${P.chrom}:${(P.gEdit+1).toLocaleString("en-US")}</b></div>
+      <div>${fr?"Position génomique":"Genomic position"} <b>${P.chrom}:${coord(P.gEdit+1)}</b></div>
       <div>${fr?"Système":"System"} <b>${P.sys.toUpperCase()}</b> · PAM ${P.pamKind}</div>
     </div>
     ${(ed.alts&&ed.alts.length>1)?`<div class="note" style="margin-top:12px">${fr

@@ -2,7 +2,7 @@ import {dimer3, primerStats} from "../bio/primers.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {RC} from "../bio/seq.js";
 import {$, say} from "../core/dom.js";
-import {F, L, bp} from "../core/i18n.js";
+import {F, L, bp, coord, qty} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {jget, locateGene} from "../data/ucsc.js";
@@ -123,7 +123,7 @@ export async function designPrimers(){
       const pct=tot?Math.round(100*killed[worst]/tot):0;
       $("pOut").innerHTML=`<div class="note warn">${fr
         ?`<b>Aucune paire ne satisfait toutes les contraintes à la fois.</b> La contrainte qui a éliminé le plus de combinaisons est <b>${LBL[worst][0]}</b> : ${pct} % des ${tot.toLocaleString("fr-FR")} paires examinées sont tombées là. ${worst==="dTm"?"C'est le cas typique d'un flanc au GC déséquilibré — un îlot CpG d'un côté, une région riche en A/T de l'autre — où aucun couple n'a des Tm compatibles. Essayez un autre site de coupure dans le même exon.":"Essayez un autre site de coupure dans le même exon, où la géométrie sera différente."}`
-        :`<b>No pair satisfies every constraint at once.</b> The constraint that discarded the most combinations is <b>${LBL[worst][1]}</b>: ${pct}% of the ${tot.toLocaleString("en-US")} pairs examined failed there. ${worst==="dTm"?"That is the signature of a flank with skewed GC — a CpG island on one side, an A/T-rich region on the other — where no couple has compatible Tm. Try another cut site in the same exon.":"Try another cut site in the same exon, where the geometry will differ."}`}</div>`;
+        :`<b>No pair satisfies every constraint at once.</b> The constraint that discarded the most combinations is <b>${LBL[worst][1]}</b>: ${pct}% of the ${qty(tot)} pairs examined failed there. ${worst==="dTm"?"That is the signature of a flank with skewed GC — a CpG island on one side, an A/T-rich region on the other — where no couple has compatible Tm. Try another cut site in the same exon.":"Try another cut site in the same exon, where the geometry will differ."}`}</div>`;
       return;
     }
     pairs.sort((a,b)=>a.pen-b.pen);
@@ -213,7 +213,7 @@ export function renderPrimers(){
   const ucsc=`https://genome.ucsc.edu/cgi-bin/hgPcr?db=${P.species}&wp_target=genome&wp_f=${p1.F.seq}&wp_r=${p1.R.seq}&wp_size=4000&wp_perfect=15&wp_good=15`;
   $("pOut").innerHTML=`
     <div class="kv" style="margin-top:4px">
-      <div>${fr?"Coupure":"Cut"} <b>${P.chrom}:${(P.winA+P.cut+1).toLocaleString("en-US")}</b></div>
+      <div>${fr?"Coupure":"Cut"} <b>${P.chrom}:${coord(P.winA+P.cut+1)}</b></div>
       <div>${fr?"sgRNA sur le brin":"sgRNA on strand"} <b>${P.plus?"+":"−"}</b></div>
       <div>${P.picked.length} ${fr?"paires proposées":"pairs proposed"}</div>
     </div>

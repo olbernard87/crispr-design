@@ -4,6 +4,7 @@ const emit=(name,detail)=>document.dispatchEvent(new CustomEvent(name,{detail}))
 
 import {$} from "../core/dom.js";
 import {S} from "../core/state.js";
+import {coord} from "../core/i18n.js";
 
 export function renderMap(){
   const host=$("geneMap"); if(!host) return;
@@ -81,12 +82,12 @@ export function renderMap(){
                  :isTop?" · "+(fr?"retenu n° ":"kept #")+fRank
                  :isFinal?" · "+(fr?"classé n° ":"ranked #")+fRank
                  :"";
-      return `<g><title>${g.spacer} ${g.pam} · ${fr?"brin":"strand"} ${g.strand} · ${fr?"coupure":"cut"} ${(g.cut+1).toLocaleString("en-US")}${state}</title>
+      return `<g><title>${g.spacer} ${g.pam} · ${fr?"brin":"strand"} ${g.strand} · ${fr?"coupure":"cut"} ${coord(g.cut+1)}${state}</title>
         <line x1="${gx.toFixed(1)}" y1="${y0}" x2="${gx.toFixed(1)}" y2="${y2}" stroke="${col}" stroke-width="${w}" stroke-linecap="round"/>${head}</g>`;
     }).join("");
     const exX=X(e.start), exW=Math.max(3,X(e.end)-X(e.start));
     const csX=X(Math.max(e.start,S.ref.cdsStart)), ceX=X(Math.min(e.end,S.ref.cdsEnd));
-    const kb=n=>n.toLocaleString("en-US");
+    const kb=n=>coord(n);
     track2=`<svg viewBox="0 0 ${W} ${H2}" width="100%" height="${H2}" role="img"
         aria-label="${fr?"Exon ciblé à l'échelle, avec les guides":"Target exon to scale, with guides"}">
       <line x1="${pad}" y1="${exY+exH/2}" x2="${W-pad}" y2="${exY+exH/2}" stroke="var(--line)" stroke-width="1.2"/>

@@ -6,7 +6,7 @@
    Layering, enforced by tools/audit.js: app > flow > io > ui > bio|data > core.
 */
 import {$, copy, say, setStep} from "./core/dom.js";
-import {F} from "./core/i18n.js";
+import {F, toTsv} from "./core/i18n.js";
 import {S} from "./core/state.js";
 import {VERSION} from "./version.js";
 import {wireGeneMemory} from "./ui/genes.js";
@@ -157,7 +157,13 @@ function writeDesignSheet(){
     say("st5","");
   }catch(e){ say("st5",F().dlBlocked,true); }
 }
-$("cpTsv").onclick=e=>copy(tableRows().map(r=>r.join("\t")).join("\n"),"st5",e.currentTarget);
+/* toTsv, not join("\t"), on BOTH copy buttons.
+   The clipboard is text, and Excel parses text with the decimal separator of
+   its own locale: a French Excel read every Tm and GC pasted from here as
+   text rather than as a number, so the sheet arrived unusable. The .xlsx
+   path deliberately does NOT go through toTsv - it writes real numbers and
+   lets Excel localise them itself. See cell() in core/i18n.js. */
+$("cpTsv").onclick=e=>copy(toTsv(tableRows()),"st5",e.currentTarget);
 
 /* How the export question runs a design it offered to run. The same path the
    "Sanger" and "qPCR" buttons of the final table take, so what lands in the
@@ -182,7 +188,7 @@ document.addEventListener("click",e=>{
   const sh=sheetFor(b.dataset.xl);
   if(!sh){ return; }
   if(b.dataset.xlmode==="copy"){
-    copy(sh.aoa.map(r=>r.join("\t")).join("\n"),sh.status,b);
+    copy(toTsv(sh.aoa),sh.status,b);
     return;
   }
   askScope(b,()=>writeOneSheet(b,sh));
