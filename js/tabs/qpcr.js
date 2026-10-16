@@ -23,10 +23,115 @@ function splice(ref,dna,winA){
     if(n<idx.length-1){
       const nx=idx[n+1];
       const intron=minus?(es[k]-ee[nx]):(es[nx]-ee[k]);
-      junc.push({at:acc,leftExon:n+1,rightExon:n+2,intron});
+      /* The genomic bases a primer would face if it carried on PAST the
+       * junction, in TRANSCRIPT orientation so one arithmetic serves both
+       * strands: contL[i] is what transcript position (at-1-i) meets on
+       * genomic DNA, contR[i] what position (at+i) meets.
+       *
+       * This is what turns the junction check into a measurement. A forward
+       * primer's 3' arm sits on the right exon and reads back into contL; a
+       * reverse primer's sits on the left exon and reads forward into contR.
+       * Where those bases happen to match the mRNA, the primer's perfect 3'
+       * run is LONGER than its arm - on HMMR qPCR pair 2 the arm is 16 nt but
+       * the last base of intron 11 coincides with the last base of exon 11,
+       * so the genome offers a 17 nt perfect run. Guessing from the arm alone
+       * would have put that pair one base below the priming threshold.
+       *
+       * Out of range reads as N via RC(), which matches nothing. */
+      const CONT=14;
+      let contL="", contR="";
+      for(let i=0;i<CONT;i++){
+        contL+=minus?RC(dna.charAt(ee[nx]-winA+i)):(dna.charAt(es[nx]-winA-1-i)||"N");
+        contR+=minus?RC(dna.charAt(es[k]-winA-1-i)):(dna.charAt(ee[k]-winA+i)||"N");
+      }
+      junc.push({at:acc,leftExon:n+1,rightExon:n+2,intron,contL,contR});
     }
   });
   return {mrna,junc,blocks,minus};
+}
+
+/* How a residual genomic-DNA template behaves with a candidate pair.
+ *
+ * A junction UNDER a primer only blocks genomic amplification when the arm on
+ * that primer's 3' side is too short to prime on its own. Measured on HMMR,
+ * qPCR pair 2: the forward primer GCTGAAAGGGAAGGAGGCTGAACTG differs from
+ * chr5:163,478,675-163,478,750 (UCSC sequence API) at 5' positions 1, 2, 4, 5,
+ * 6, 7 and 8 only - 17 perfectly matched bases remain at the 3' end. UCSC
+ * In-Silico PCR duly returns a 76 bp genomic product there, the SAME length as
+ * the cDNA amplicon, so neither the size nor the melt curve would reveal it.
+ * The old rule took any arm of 6 nt or more on either side as proof that
+ * genomic DNA could not amplify, and then reported amp + intron (3087 bp) as
+ * the genomic product - the size of a product that never forms that way.
+ *
+ * 10 nt is the longest 3' arm that cannot prime at a 60 C anneal; 15 nt is
+ * where UCSC's own perfect-3'-match threshold sits and where an n-mer's Tm
+ * reaches the annealing temperature. Between the two the pair is offered but
+ * labelled, because a no-RT control settles it and rejecting it outright would
+ * empty the pool on genes with short introns.
+ *
+ * The forward primer reads 5'->3' along the mRNA, so its 3' arm is the part
+ * AFTER the junction; the reverse primer is the reverse complement of the
+ * mRNA, so its 3' arm is the part BEFORE it. Getting that backwards would
+ * clear exactly the primers it should flag.
+ *
+ * Pure, and exported, so the rule is tested against the measured HMMR numbers
+ * instead of against a copy of itself. */
+export const ARM_BLOCK=10, ARM_PRIMES=15;
+
+/* The perfect 3' run a straddling primer actually has on genomic DNA: its arm
+ * on the far exon, plus every base beyond the junction that happens to match
+ * the intron. `mr` and the junction's contL/contR are what make this a
+ * measurement; without them the arm is returned unchanged, which is what the
+ * threshold tests below exercise. */
+function run3Fwd(J,mr,fs,fEnd){
+  let n=fEnd-J.at+1;
+  if(!mr||!J.contL) return n;
+  const room=Math.min(J.at-fs,J.contL.length);
+  for(let i=0;i<room;i++){ if(mr.charAt(J.at-1-i)!==J.contL.charAt(i)) break; n++; }
+  return n;
+}
+function run3Rev(J,mr,rs,re){
+  let n=J.at-rs;
+  if(!mr||!J.contR) return n;
+  const room=Math.min(re-J.at+1,J.contR.length);
+  for(let i=0;i<room;i++){ if(mr.charAt(J.at+i)!==J.contR.charAt(i)) break; n++; }
+  return n;
+}
+
+export function gdnaCall(junc,fs,fEnd,rs,re,amp,mr){
+  /* A primer short enough to cover two junctions is disrupted twice, and the
+     stretch it could still prime on is bounded by the junction CLOSEST to its
+     3' end - so keep the SMALLEST arm, not the first junction found. */
+  let sf=null, sr=null;
+  for(const J of junc){ const a=fEnd-J.at+1;
+    if(J.at-fs>=6&&a>=6&&(!sf||a<sf.arm3)) sf={J,arm3:a,run3:run3Fwd(J,mr,fs,fEnd)}; }
+  for(const J of junc){ const a=J.at-rs;
+    if(re-J.at+1>=6&&a>=6&&(!sr||a<sr.arm3)) sr={J,arm3:a,run3:run3Rev(J,mr,rs,re)}; }
+  /* A junction between the two primer footprints. The bounds are inclusive of
+     a junction sitting exactly against a primer's edge: the amplicon crosses
+     it just the same, and the old `>fs+fl` / `<rs` pair excluded both ends. */
+  const jin=junc.find(J=>J.at>fEnd&&J.at<=rs);
+  const J=(sf&&sf.J)||(sr&&sr.J)||jin;
+  if(!J) return null;
+  /* Either primer being unable to prime kills the product, so the pair is
+     judged on the SHORTER of the two 3' arms. */
+  const span=[sf,sr].filter(Boolean);
+  const arms=span.map(x=>x.arm3);
+  const arm3=arms.length?Math.min.apply(null,arms):null;
+  /* Thresholds apply to the MEASURED run, not to the arm: the run is what a
+     polymerase sees. Judged on the shorter of the two primers' runs, since
+     either one failing to prime kills the product. */
+  const runs=span.map(x=>x.run3);
+  const run3=runs.length?Math.min.apply(null,runs):null;
+  const gBlock=run3!==null&&run3<=ARM_BLOCK;
+  const gPartial=run3!==null&&run3>ARM_BLOCK&&run3<ARM_PRIMES;
+  /* Only introns BETWEEN the primer footprints lengthen a genomic product. A
+     junction under a primer that still primes does not: its 5' flap is copied
+     in the second cycle, so the product keeps its cDNA-like length. */
+  const inside=junc.filter(x=>x.at>fEnd&&x.at<=rs)
+    .reduce((s,x)=>s+(x.intron>0?x.intron:0),0);
+  return {J,arm3,run3,spanning:!!(sf||sr),gBlock,gPartial,
+          gSize:gBlock?amp+(J.intron>0?J.intron:0):amp+inside};
 }
 
 /* Choose up to three pairs, preferring genuine fallbacks.
@@ -121,7 +226,6 @@ export async function designQpcr(){
       }
       return v;
     };
-    const spansJ=(st,en)=>T.junc.find(J=>st<=J.at-6&&en>=J.at+5);
     const out=[];
     const lo=cutM>=0?Math.max(0,cutM):0;
     for(let fs=lo;fs<mr.length-90;fs++){
@@ -143,10 +247,9 @@ export async function designQpcr(){
                therefore the coolest one in the 58-63 window - a systematic bias
                against the term this ranking weights most heavily. */
             if(best&&Math.abs(F2.tm-R2.tm)>=Math.abs(F2.tm-best.R.tm)) continue;
-            const jf=spansJ(fs,fs+fl-1), jr=spansJ(rs,re), jin=T.junc.find(J=>J.at>fs+fl&&J.at<rs);
-            const J=jf||jr||jin;
-            if(!J) continue;
-            const gSize=amp+(J.intron>0?J.intron:0);
+            const G=gdnaCall(T.junc,fs,fs+fl-1,rs,re,amp,mr);
+            if(!G) continue;
+            const J=G.J, gSize=G.gSize;
             const dCut=cutM>=0?(fs-cutM):null;
             /* 3'-end quality, which this tab computed and then ignored while
                the Sanger tab next door scored all three. A missing GC clamp, a
@@ -159,10 +262,17 @@ export async function designQpcr(){
                       +(F2.run>=4?1.5:0)+(R2.run>=4?1.5:0)
                       +(F2.last5>3?1:0)+(R2.last5>3?1:0);
             const pen=Math.abs(F2.tm-R2.tm)*3+Math.abs((F2.tm+R2.tm)/2-60)*2
-              +Math.abs(amp-120)/15+((jf||jr)?0:2)+(J.intron<1000?2:0)
+              +Math.abs(amp-120)/15
+              /* Ranked on the genomic discrimination that was measured, not on
+                 the spanning category it used to reward: an amplicon-spanning
+                 pair behind a 4 kb intron is safer than a primer-spanning pair
+                 whose 3' arm is long enough to prime. The old terms gave the
+                 second one a bonus and the first a penalty. */
+              +(G.gBlock?0:G.gPartial?3:gSize>=2000?1:8)
               +ends
               +(dCut!=null&&dCut>=0?Math.min(dCut,2000)/800:4);
-            best={F:F2,R:R2,amp,fs,re,J,spanning:!!(jf||jr),gSize,dCut,pen};
+            best={F:F2,R:R2,amp,fs,re,J,spanning:G.spanning,arm3:G.arm3,run3:G.run3,
+                  gBlock:G.gBlock,gPartial:G.gPartial,gSize,dCut,pen};
           }
           if(best) out.push(best);
         }
@@ -194,6 +304,30 @@ export async function designQpcr(){
   finally{ $("goQpcr").disabled=false; }
 }
 
+/* The verdict a residual genomic template deserves. Size alone used to decide
+ * it, on a size that assumed the junction always blocked priming - so a pair
+ * whose genomic product is the SAME length as its cDNA product was reported as
+ * "genomic DNA not amplified". Measured counter-example: HMMR qPCR pair 2,
+ * cDNA 76 bp, genomic 76 bp at chr5:163,478,675+163,478,750. */
+function gChip(p,fr){
+  if(p.gBlock) return `<span class="chip c-pass">${fr
+    ?`ADN génomique non amplifié — ${p.run3} nt appariés en 3′, trop peu pour amorcer`
+    :`genomic DNA not amplified — ${p.run3} nt matched at the 3′ end, too few to prime`}</span>`;
+  if(p.gPartial) return `<span class="chip c-warn">${fr
+    ?`discrimination partielle — ${p.run3} nt appariés en 3′, contrôle sans RT indispensable`
+    :`partial discrimination — ${p.run3} nt matched at the 3′ end, a no-RT control is indispensable`}</span>`;
+  if(p.gSize>=2000) return `<span class="chip c-pass">${fr
+    ?"trop long pour être amplifié en qPCR"
+    :"too long to amplify under qPCR cycling"}</span>`;
+  if(p.gSize<=p.amp+20) return `<span class="chip c-fail">${fr
+    ?"même taille que l’ADNc — indiscernable : DNase et contrôle sans RT obligatoires"
+    :"same length as the cDNA — indistinguishable: DNase and a no-RT control are mandatory"}</span>`;
+  if(p.gSize>=700) return `<span class="chip c-warn">${fr
+    ?"amplification possible":"amplification possible"}</span>`;
+  return `<span class="chip c-fail">${fr
+    ?"amplifiable — DNase obligatoire":"amplifiable — DNase required"}</span>`;
+}
+
 export function renderQpcr(){
   const Q=S.qpcr; if(!Q) return;
   const fr=S.lang==="fr";
@@ -215,11 +349,13 @@ export function renderQpcr(){
         <tbody>${row("FORWARD",p.F)}${row("REVERSE",p.R)}</tbody></table></div>
       <div class="kv" style="margin-top:10px">
         <div>${fr?"Amplicon ADNc":"cDNA amplicon"} <b>${p.amp} pb</b></div>
-        <div>${fr?"Jonction":"Junction"} <b>${fr?"exons":"exons"} ${p.J.leftExon}–${p.J.rightExon}</b> ${p.spanning?'<span class="chip c-pass">'+(fr?"amorce à cheval":"primer spans")+'</span>':'<span class="chip c-warn">'+(fr?"amplicon à cheval":"amplicon spans")+'</span>'}</div>
-        <div><span data-tipkey="q.gdna" tabindex="0">${fr?"Produit sur ADN génomique":"Product on gDNA"}</span> <b>${p.gSize>5000?"> 5 kb":p.gSize+" pb"}</b> ${
-          p.gSize>=2000?`<span class="chip c-pass">${fr?"ADN génomique non amplifié":"genomic DNA not amplified"}</span>`
-          :p.gSize>=700?`<span class="chip c-warn">${fr?"amplification possible":"amplification possible"}</span>`
-          :`<span class="chip c-fail">${fr?"amplifiable — DNase obligatoire":"amplifiable — DNase required"}</span>`}</div>
+        <div>${fr?"Jonction":"Junction"} <b>${fr?"exons":"exons"} ${p.J.leftExon}–${p.J.rightExon}</b> ${p.spanning
+          ?`<span class="chip ${p.gBlock?"c-pass":p.gPartial?"c-warn":"c-fail"}" data-tipkey="q.arm3" tabindex="0">${fr
+              ?`amorce à cheval — appariement 3′ de ${p.run3} nt`
+              :`primer spans — ${p.run3} nt 3′ match`}</span>`
+          :`<span class="chip c-warn">${fr?"amplicon à cheval":"amplicon spans"}</span>`}</div>
+        <div><span data-tipkey="q.gdna" tabindex="0">${fr?"Produit sur ADN génomique":"Product on gDNA"}</span> <b>${
+            p.gBlock?(fr?"aucun":"none"):(p.gSize>5000?"> 5 kb":p.gSize+" pb")}</b> ${gChip(p,fr)}</div>
         <div>${fr?"En aval de la coupure de":"Downstream of cut by"} <b>${p.dCut==null?"—":p.dCut+" nt"}</b></div>
         <div>ΔTm <b>${Math.abs(p.F.tm-p.R.tm).toFixed(1)} °C</b></div>
       </div>
@@ -238,7 +374,7 @@ export function renderQpcr(){
     ${Q.nIndependent<Q.picked.length?`<div class="note warn">${fr
       ?`<b>Ces paires ne sont pas des replis indépendants.</b> ${Q.nCand} paires satisfont tous les critères, mais leurs amorces sens démarrent toutes à moins de ${FS_SEP} nt les unes des autres : ${Q.gene} n'offre qu'une fenêtre étroite en aval de la coupure, le plus souvent parce qu'une seule jonction exon-exon s'y trouve. Les paires au-delà de la n° ${Q.nIndependent} sont donc des <b>variantes du même amplicon</b> : si la première échoue pour une raison liée à la région — SNP, structure secondaire, bloc GC — les autres échoueront aussi. Pour un vrai repli, ciblez une autre jonction dans la liste ci-dessous.`
       :`<b>These pairs are not independent fallbacks.</b> ${Q.nCand} pairs meet every criterion, but their forward primers all start within ${FS_SEP} nt of one another: ${Q.gene} offers only a narrow window downstream of the cut, usually because just one exon-exon junction lies there. Pairs beyond number ${Q.nIndependent} are therefore <b>variants of the same amplicon</b>: if the first fails for a reason tied to the region — a SNP, secondary structure, a GC block — the others will fail too. For a genuine fallback, target another junction from the list below.`}</div>`:""}
-    ${Q.picked.some(p=>p.gSize<700)?`<div class="note warn"><b>${fr?"Introns trop courts pour vous protéger.":"Introns too short to protect you."}</b> ${fr
+    ${Q.picked.some(p=>!p.gBlock&&p.gSize<700)?`<div class="note warn"><b>${fr?"Introns trop courts pour vous protéger.":"Introns too short to protect you."}</b> ${fr
       ?`Les introns de ${Q.gene} sont si petits que l'ADN génomique donnerait un produit de taille voisine de l'amplicon ADNc. Franchir une jonction exon-exon ne suffit alors pas : traitement DNase sur l'ARN et contrôle sans transcriptase inverse sont indispensables, et la courbe de fusion doit être examinée.`
       :`${Q.gene}'s introns are so small that genomic DNA would give a product close in size to the cDNA amplicon. Spanning an exon-exon junction is then not enough: DNase treatment of the RNA and a no-reverse-transcriptase control are indispensable, and the melt curve must be inspected.`}</div>`:""}
     <div class="row" style="margin-top:4px">
@@ -271,24 +407,33 @@ export function renderQpcr(){
     askScope(btn,()=>writePairs(idx));
   };
   function writePairs(idx){
-    const verdict=g=>g>=2000?(fr?"ADN génomique non amplifié":"genomic DNA not amplified")
-                  :g>=700 ?(fr?"amplification possible":"amplification possible")
-                           :(fr?"amplifiable — DNase obligatoire":"amplifiable — DNase required");
+    /* Same decision as gChip(), in words, so the sheet and the screen cannot
+       disagree about whether a pair discriminates genomic DNA. */
+    const verdict=p=>p.gBlock?(fr?`ADN génomique non amplifié — ${p.run3} nt appariés en 3′, trop peu pour amorcer`:`genomic DNA not amplified — ${p.run3} nt matched at the 3′ end, too few to prime`)
+      :p.gPartial?(fr?`discrimination partielle — ${p.run3} nt appariés en 3′, contrôle sans RT indispensable`:`partial discrimination — ${p.run3} nt matched at the 3′ end, a no-RT control is indispensable`)
+      :p.gSize>=2000?(fr?"trop long pour être amplifié en qPCR":"too long to amplify under qPCR cycling")
+      :p.gSize<=p.amp+20?(fr?"même taille que l’ADNc — indiscernable : DNase et contrôle sans RT obligatoires":"same length as the cDNA — indistinguishable: DNase and a no-RT control are mandatory")
+      :p.gSize>=700?(fr?"amplification possible":"amplification possible")
+      :(fr?"amplifiable — DNase obligatoire":"amplifiable — DNase required");
     const head=fr
       ?["Paire","Amorce","Nom à commander","Séquence 5′→3′","Longueur nt","Tm °C","GC %","ΔTm °C",
-        "Amplicon ADNc pb","Jonction exons","Type de chevauchement","Produit ADN génomique pb",
-        "Verdict ADN génomique","En aval de la coupure nt","Échelle","Purification"]
+        "Amplicon ADNc pb","Jonction exons","Type de chevauchement","Bras 3′ au-delà de la jonction nt",
+        "Appariement 3′ mesuré sur le génome nt","Produit ADN génomique pb","Verdict ADN génomique",
+        "En aval de la coupure nt","Échelle","Purification"]
       :["Pair","Primer","Name to order","Sequence 5′→3′","Length nt","Tm °C","GC %","ΔTm °C",
-        "cDNA amplicon bp","Exon junction","Spanning type","gDNA product bp",
-        "gDNA verdict","Downstream of cut nt","Scale","Purification"];
+        "cDNA amplicon bp","Exon junction","Spanning type","3′ arm past the junction nt",
+        "measured 3′ match on the genome nt","gDNA product bp","gDNA verdict",
+        "Downstream of cut nt","Scale","Purification"];
     const rows=[head];
     idx.forEach(i=>{
       const p=Q.picked[i], dTm=Math.abs(p.F.tm-p.R.tm).toFixed(1);
       const span=p.spanning?(fr?"amorce à cheval":"primer spans"):(fr?"amplicon à cheval":"amplicon spans");
+      const gp=p.gBlock?(fr?"aucun":"none"):p.gSize;
       [["FORWARD",p.F,"F"],["REVERSE",p.R,"R"]].forEach(([lab,pr,sfx])=>{
         rows.push([i+1,lab,`${Q.gene}_qPCR${i+1}_${sfx}`,pr.seq,pr.seq.length,
           +pr.tm.toFixed(1),+pr.gc.toFixed(0),+dTm,p.amp,
-          `${p.J.leftExon}-${p.J.rightExon}`,span,p.gSize,verdict(p.gSize),
+          `${p.J.leftExon}-${p.J.rightExon}`,span,p.arm3==null?"":p.arm3,
+          p.run3==null?"":p.run3,gp,verdict(p),
           p.dCut==null?"":p.dCut,"25 nmol",fr?"Dessalé standard":"Standard desalting"]);
       });
     });

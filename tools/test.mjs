@@ -302,15 +302,110 @@ G("RT-qPCR: junction geometry and 3' end quality");
    right. The guard reads st<=at-6 && en>=at+5, which LOOKS asymmetric and is
    not: both reduce to at least 6 nt on each side. Pinned because the next
    person to read it will suspect an off-by-one, as I did. */
+const {gdnaCall,ARM_BLOCK,ARM_PRIMES}=await import("../js/tabs/qpcr.js");
 const AT=100;
-const spansJ=(st,en)=>st<=AT-6&&en>=AT+5;
+const J1=[{at:AT,leftExon:1,rightExon:2,intron:3000}];
+const call=(fs,fe,rs,re,amp)=>gdnaCall(J1,fs,fe,rs,re,amp);
 const leftNt=st=>AT-st, rightNt=en=>en-AT+1;
 ok("a primer with 6 nt on each side spans the junction",
-   spansJ(94,105)&&leftNt(94)===6&&rightNt(105)===6);
-ok("5 nt on either side does not",!spansJ(95,104)&&!spansJ(94,104)&&!spansJ(95,105));
+   !!(call(94,105,400,480,81)||{}).spanning&&leftNt(94)===6&&rightNt(105)===6);
+ok("5 nt on either side does not",
+   [[95,104],[94,104],[95,105]].every(([a,b])=>{
+     const g=call(a,b,400,480,81); return !g||!g.spanning;}));
 ok("the guard is symmetric despite the 6/5 arithmetic",
-   [...Array(12)].every((_,i)=>{const n=i+1;
-     return spansJ(AT-n,AT+n-1)===(n>=6);}));
+   [...Array(12)].every((_,i)=>{const n=i+1;const g=call(AT-n,AT+n-1,400,480,81);
+     return !!(g&&g.spanning)===(n>=6);}));
+
+/* The genomic claim, measured instead of assumed. Reported to Olivier on
+   2026-10-16 from UCSC In-Silico PCR (hg38) against the three HMMR pairs the
+   tool designs for guide TGAAGCTGCAGGTCACCCAA, exon 7:
+
+     pair 1  reverse primer straddles junction 11-12, 3' arm 9 nt
+             -> UCSC genome: NO MATCH                     (blocked)
+     pair 2  forward primer straddles junction 11-12, 3' arm 16 nt
+             -> UCSC genome: chr5:163478675+163478750, 76 bp
+                i.e. EXACTLY the cDNA amplicon length     (no discrimination)
+     pair 3  amplicon straddles junction 12-13, intron 3841
+             -> UCSC genome: 4009 bp                      (safe by size)
+
+   The old rule called all three "primer spans / genomic DNA not amplified" and
+   reported amp+intron for the genomic size, so pair 2 was advertised as 3087 bp
+   and protected when it is 76 bp and indistinguishable. These are the real
+   coordinates, so the numbers below are a measurement, not a fixture. */
+const HJ=[{at:1329,leftExon:11,rightExon:12,intron:3011},
+          {at:1446,leftExon:12,rightExon:13,intron:3841}];
+const H1=gdnaCall(HJ,1236,1260,1320,1344,109);
+const H2=gdnaCall(HJ,1320,1344,1372,1395,76);
+const H3=gdnaCall(HJ,1361,1383,1507,1528,168);
+ok("HMMR pair 1: the reverse primer's 3' arm is 9 nt, so gDNA cannot prime",
+   H1.spanning&&H1.arm3===9&&H1.gBlock===true,{arm3:H1.arm3,gBlock:H1.gBlock});
+ok("HMMR pair 2: a 16 nt 3' arm primes, and the gDNA product is the cDNA length",
+   H2.spanning&&H2.arm3===16&&H2.gBlock===false&&H2.gPartial===false&&H2.gSize===76,
+   {arm3:H2.arm3,gSize:H2.gSize,ucsc:76});
+ok("HMMR pair 3: amplicon-spanning, gDNA product 4009 bp as UCSC measured",
+   H3.spanning===false&&H3.arm3===null&&H3.gSize===4009,{gSize:H3.gSize,ucsc:4009});
+ok("HMMR pair 2 is no longer preferred over pair 3",
+   (H2.gBlock?0:H2.gPartial?3:H2.gSize>=2000?1:8)>(H3.gBlock?0:H3.gPartial?3:H3.gSize>=2000?1:8));
+
+/* The two thresholds, pinned so a later edit cannot quietly widen them. */
+ok("a 3' arm at the blocking threshold blocks, one base longer does not",
+   call(AT-9,AT+ARM_BLOCK-1,400,480,81).gBlock===true
+   &&call(AT-9,AT+ARM_BLOCK,400,480,81).gBlock===false,
+   {ARM_BLOCK});
+ok("arms between the two thresholds are flagged partial, not silently cleared",
+   [...Array(ARM_PRIMES-ARM_BLOCK-1)].every((_,i)=>
+     call(AT-9,AT+ARM_BLOCK+i,400,480,81).gPartial===true),{ARM_BLOCK,ARM_PRIMES});
+ok("an arm at the priming threshold is neither blocked nor partial",
+   call(AT-9,AT+ARM_PRIMES-1,400,480,81).gPartial===false
+   &&call(AT-9,AT+ARM_PRIMES-1,400,480,81).gBlock===false,{ARM_PRIMES});
+ok("a junction under a priming primer does not lengthen the genomic product",
+   call(AT-9,AT+ARM_PRIMES,400,480,81).gSize===81,
+   call(AT-9,AT+ARM_PRIMES,400,480,81).gSize);
+ok("a junction inside the amplicon does lengthen it by that intron",
+   gdnaCall(J1,60,80,120,140,81).gSize===81+3000,gdnaCall(J1,60,80,120,140,81).gSize);
+/* The verification itself: the perfect 3' run is READ off the genomic sequence,
+   not inferred from the junction position. Built so the two orientations
+   cannot be silently swapped - a forward primer's 3' arm lies AFTER the
+   junction and reads back into contL, a reverse primer's lies BEFORE it and
+   reads forward into contR. Swapping them clears exactly the primers that
+   should be flagged, which is why each case below pins one orientation. */
+{
+  // mRNA: 60 bases of A, then the junction, then 60 of C.
+  const MR="A".repeat(60)+"C".repeat(60);
+  const AT2=60;
+  const jc=(contL,contR)=>[{at:AT2,leftExon:1,rightExon:2,intron:3000,contL,contR}];
+  // Forward primer: 48..71 -> 12 nt left arm, 12 nt 3' arm on the right exon.
+  const fwd=(contL)=>gdnaCall(jc(contL,"G".repeat(14)),48,71,400,480,81,MR);
+  ok("a forward primer's run stops where the intron stops matching the left exon",
+     fwd("GGGGGGGGGGGGGG").run3===12,fwd("GGGGGGGGGGGGGG").run3);
+  ok("...and grows by each intron base that does match, past the threshold",
+     fwd("AAAGGGGGGGGGGG").run3===15&&fwd("AAAGGGGGGGGGGG").gPartial===false
+     &&fwd("AAAGGGGGGGGGGG").gBlock===false,
+     {run3:fwd("AAAGGGGGGGGGGG").run3,arm3:fwd("AAAGGGGGGGGGGG").arm3});
+  ok("...so the arm can read safe while the measured run does not",
+     fwd("AAAGGGGGGGGGGG").arm3===12&&fwd("AAAGGGGGGGGGGG").run3===15);
+  ok("a forward primer ignores contR, which belongs to the reverse orientation",
+     gdnaCall(jc("GGGGGGGGGGGGGG","AAAAAAAAAAAAAA"),48,71,400,480,81,MR).run3===12);
+  // Reverse primer: rs..re = 48..71 as well, so its 3' arm is the LEFT exon part.
+  const rev=(contR)=>gdnaCall(jc("G".repeat(14),contR),400,423,48,71,81,MR);
+  ok("a reverse primer's 3' arm is the part BEFORE the junction",
+     rev("GGGGGGGGGGGGGG").arm3===12&&rev("GGGGGGGGGGGGGG").run3===12,
+     {arm3:rev("GGGGGGGGGGGGGG").arm3,run3:rev("GGGGGGGGGGGGGG").run3});
+  ok("...and it grows into contR, not contL",
+     rev("CCCGGGGGGGGGGG").run3===15&&rev("CCCGGGGGGGGGGG").gBlock===false,
+     rev("CCCGGGGGGGGGGG").run3);
+  ok("an unmatched intron leaves a short run blocked",
+     gdnaCall(jc("GGGGGGGGGGGGGG","G".repeat(14)),51,68,400,480,81,MR).gBlock===true);
+  ok("the measured run never exceeds the primer",
+     fwd("A".repeat(14)).run3<=71-48+1,fwd("A".repeat(14)).run3);
+  ok("with no genomic context the run falls back to the arm, unchanged",
+     gdnaCall([{at:AT2,leftExon:1,rightExon:2,intron:3000}],48,71,400,480,81).run3===12);
+}
+
+ok("a primer covering two junctions is judged on the arm closest to its 3' end",
+   gdnaCall([{at:100,leftExon:1,rightExon:2,intron:900},
+             {at:112,leftExon:2,rightExon:3,intron:900}],
+            94,117,400,480,81).arm3===6);
 
 /* Pair selection must not silently return fewer designs. On SAXO2, 143 valid
    pairs all start within 8 nt of each other because only one exon-exon

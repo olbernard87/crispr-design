@@ -85,10 +85,13 @@ export function projectSheets(){
     }))));
 
   if(S.qpcr&&S.qpcr.picked&&S.qpcr.chem!=="probe") add(fr?"Amorces qPCR":"qPCR primers",
-    forGuide(S.qpcr.spacer).concat([[fr?"Paire":"Pair",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Amplicon ADNc":"cDNA amplicon",fr?"Jonction":"Junction",fr?"Produit ADNg":"gDNA product"]]
+    forGuide(S.qpcr.spacer).concat([[fr?"Paire":"Pair",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Amplicon ADNc":"cDNA amplicon",fr?"Jonction":"Junction",fr?"Appariement 3′ nt":"3′ match nt",fr?"Produit ADNg":"gDNA product",fr?"Discrimination ADNg":"gDNA discrimination"]]
     .concat(S.qpcr.picked.flatMap((p,i)=>[
-      [i+1,"FORWARD",p.F.seq,+p.F.tm.toFixed(1),Math.round(p.F.gc),p.amp,`${p.J.leftExon}-${p.J.rightExon}`,p.gSize],
-      [i+1,"REVERSE",p.R.seq,+p.R.tm.toFixed(1),Math.round(p.R.gc),"","",""]]))));
+      [i+1,"FORWARD",p.F.seq,+p.F.tm.toFixed(1),Math.round(p.F.gc),p.amp,`${p.J.leftExon}-${p.J.rightExon}`,
+       p.run3==null?"":p.run3,p.gBlock?(fr?"aucun":"none"):p.gSize,
+       p.gBlock?(fr?"bloquée":"blocked"):p.gPartial?(fr?"partielle":"partial")
+         :p.gSize>=2000?(fr?"par la taille":"by size"):(fr?"aucune":"none")],
+      [i+1,"REVERSE",p.R.seq,+p.R.tm.toFixed(1),Math.round(p.R.gc),"","","","",""]]))));
 
   if(S.qpcr&&S.qpcr.chem==="probe"&&S.qpcr.okJunc) add(fr?"Jonctions qPCR":"qPCR junctions",
     [[fr?"Exons":"Exons",fr?"nt après coupure":"nt after cut",fr?"Position ARNm":"mRNA position",fr?"Coordonnée":"Coordinate",fr?"Intron":"Intron"]]

@@ -121,7 +121,7 @@ async function qpcrCase(minus){
     if(!S) return {msg:(document.getElementById("qOut").textContent||"").slice(0,140)};
     return {cutM:S.cutM,mlen:S.mlen,
       picked:S.picked.map(x=>({F:x.F.seq,R:x.R.seq,amp:x.amp,fs:x.fs,re:x.re,
-        gSize:x.gSize,spanning:x.spanning,dCut:x.dCut,
+        gSize:x.gSize,spanning:x.spanning,arm3:x.arm3,run3:x.run3,gBlock:x.gBlock,gPartial:x.gPartial,dCut:x.dCut,
         tmF:x.F.tm,tmR:x.R.tm,intron:x.J&&x.J.intron,jat:x.J&&x.J.at}))};
   },{sp:site.spacer});
   if(!Q.picked){ add(`${who}, RT-qPCR: produced pairs`,false,Q.msg); return; }
@@ -140,9 +140,29 @@ async function qpcrCase(minus){
     // The point of the design: a junction the amplicon actually crosses.
     const J=junc.find(j=>j.at>x.fs&&j.at<=x.re);
     if(!J){ bad.push(`no exon-exon junction between mRNA ${x.fs} and ${x.re}`); continue; }
-    // ...and genomic DNA would give a product larger by that whole intron.
-    if(x.gSize!==x.amp+J.intron) bad.push(`genomic product ${x.gSize}, expected ${x.amp+J.intron}`);
-    if(x.gSize<=x.amp) bad.push("genomic product is not larger than the cDNA product");
+    /* ...and the genomic product it reports has to match the geometry that was
+       measured, not the assumption that a junction always blocks priming.
+       Only a primer whose 3' arm is too short to prime removes the intron from
+       the genomic template; a primer that still primes leaves a product of
+       cDNA-like length, which is what UCSC In-Silico PCR returns for HMMR
+       qPCR pair 2 (76 bp genomic against a 76 bp cDNA amplicon). */
+    const fEnd=x.fs+x.F.length-1, rs=x.re-x.R.length+1;
+    const inside=junc.filter(j=>j.at>fEnd&&j.at<=rs)
+      .reduce((s,j)=>s+(j.intron>0?j.intron:0),0);
+    const wantG=x.gBlock?x.amp+J.intron:x.amp+inside;
+    if(x.gSize!==wantG) bad.push(`genomic product ${x.gSize}, expected ${wantG}`);
+    if(x.gBlock&&x.gSize<=x.amp)
+      bad.push("a blocked pair reports a genomic product no larger than the cDNA one");
+    if(x.spanning&&x.arm3==null) bad.push("a primer-spanning pair reports no 3' arm");
+    /* gBlock follows the MEASURED 3' run, not the arm - the two differ
+       whenever the intron's first bases coincide with the neighbouring exon,
+       so testing it against arm3 would pass here by luck on random sequence
+       and mislead on a real gene. */
+    if(x.run3!=null&&x.gBlock!==(x.run3<=10))
+      bad.push(`3' run ${x.run3} but gBlock=${x.gBlock}`);
+    if(x.run3!=null&&x.run3<x.arm3)
+      bad.push(`measured 3' run ${x.run3} is shorter than the arm ${x.arm3}`);
+    if(!x.spanning&&x.gBlock) bad.push("an amplicon-spanning pair claims a blocked primer");
     // Downstream of the cut, which is what makes it a knockout assay.
     if(x.fs<Q.cutM) bad.push(`forward primer at ${x.fs} is upstream of the cut at ${Q.cutM}`);
     if(bad.length>4) break;
