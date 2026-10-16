@@ -372,6 +372,31 @@
     <div class="status" id="stQ"></div>
     <div id="qOut"></div>
   </div>
+
+  <!-- Checking a pair you already hold. The design form above needs an sgRNA
+       because it places the amplicon downstream of the cut; this one does not,
+       because the genomic-DNA question does not depend on where you cut. -->
+  <div class="panel">
+    <h2 id="tvh">Vérifier vos propres amorces</h2>
+    <p id="tvp">Vous avez déjà une paire — d'un collègue, d'un article, ou retouchée à la main ? Collez-la : le site la localise sur l'ARNm épissé, mesure ce qu'un reliquat d'ADN génomique en ferait, et rend le même verdict que pour ses propres paires. Aucun sgRNA n'est nécessaire ici.</p>
+    <div class="grid">
+      <label class="f"><span id="l-vgene" data-tipkey="c.gene" tabindex="0">Gène</span>
+        <input id="vGene" placeholder="HPRT1" autocomplete="off" spellcheck="false"></label>
+      <label class="f"><span id="l-vsp" data-tipkey="c.species" tabindex="0">Espèce</span>
+        <select id="vSpecies">
+          <option value="hg38">Homo sapiens — hg38</option>
+          <option value="mm39">Mus musculus — mm39</option>
+          <option value="rn7">Rattus norvegicus — rn7</option>
+        </select></label>
+      <label class="f"><span id="l-vf" data-tipkey="q.verify" tabindex="0">Amorce sens 5′→3′</span>
+        <input id="vF" placeholder="GGAGGAACAAGCTGAAAGGCTGGTC" autocomplete="off" spellcheck="false" style="font-family:var(--font-mono);letter-spacing:.05em"></label>
+      <label class="f"><span id="l-vr" data-tipkey="q.verify" tabindex="0">Amorce inverse 5′→3′</span>
+        <input id="vR" placeholder="CAGTTCAGCCTCCTTCCCTTTCAGC" autocomplete="off" spellcheck="false" style="font-family:var(--font-mono);letter-spacing:.05em"></label>
+    </div>
+    <div class="row"><button class="btn" id="goVerify" type="button">Vérifier ces amorces</button></div>
+    <div class="status" id="stV"></div>
+    <div id="vOut"></div>
+  </div>
 </section>
 
 <!-- ============ METHOD ============ -->

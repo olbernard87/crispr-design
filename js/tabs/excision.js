@@ -4,7 +4,7 @@ import {NUC, gates, scanPAM} from "../bio/nucleases.js";
 import {dimer3, primerStats} from "../bio/primers.js";
 import {RC} from "../bio/seq.js";
 import {$, say} from "../core/dom.js";
-import {F, L} from "../core/i18n.js";
+import {F, L, bp} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
@@ -255,16 +255,16 @@ export function renderExcision(){
         <thead><tr><th></th><th>Spacer ${E.spacerLen} nt</th><th>PAM</th><th>${fr?"brin":"strand"}</th><th class="num-c">GC %</th><th>${fr?"coupure":"cut"}</th></tr></thead>
         <tbody>${g(fr?"AMONT":"UPSTREAM",p.g1)}${g(fr?"AVAL":"DOWNSTREAM",p.g2)}</tbody></table></div>
       <div class="kv" style="margin-top:10px">
-        <div>${fr?"Délétion":"Deletion"} <b>${p.del} pb</b></div>
-        <div>${fr?"Intron résiduel":"Residual intron"} <b>${p.hybrid} pb</b></div>
-        ${p.pcr?`<div>${fr?"PCR de criblage":"Screening PCR"} <b>${p.pcr.wt} pb</b> ${fr?"sauvage":"WT"} / <b>${p.pcr.mut} pb</b> ${fr?"délété":"deleted"}</div>`:`<div><span class="chip c-warn">${fr?"aucune PCR de criblage trouvée":"no screening PCR found"}</span></div>`}
+        <div>${fr?"Délétion":"Deletion"} <b>${p.del} ${bp()}</b></div>
+        <div>${fr?"Intron résiduel":"Residual intron"} <b>${p.hybrid} ${bp()}</b></div>
+        ${p.pcr?`<div>${fr?"PCR de criblage":"Screening PCR"} <b>${p.pcr.wt} ${bp()}</b> ${fr?"sauvage":"WT"} / <b>${p.pcr.mut} ${bp()}</b> ${fr?"délété":"deleted"}</div>`:`<div><span class="chip c-warn">${fr?"aucune PCR de criblage trouvée":"no screening PCR found"}</span></div>`}
       </div>
       ${(p.pcr&&!shared)?pcrTable(p.pcr):""}
     </div>`;
   }).join("");
   $("eOut").innerHTML=`
     <div class="kv" style="margin-top:4px">
-      <div>${fr?"Exon ciblé":"Target exon"} <b>${t.n}</b> · ${t.len} pb · ${t.cl} pb ${fr?"codantes":"coding"}</div>
+      <div>${fr?"Exon ciblé":"Target exon"} <b>${t.n}</b> · ${t.len} ${bp()} · ${t.cl} ${bp()} ${fr?"codantes":"coding"}</div>
       <div>${t.nTx}/${t.nTot} ${fr?"transcrits":"transcripts"} · ${E.src}</div>
       <div>${Math.round(100*t.pos)} % ${fr?"de la CDS":"of CDS"}</div>
       <div>${E.nucLabel} · ${fr?"fenêtre de délétion":"deletion window"} ${E.delMin}–${E.delMax} ${fr?"pb":"bp"}</div>

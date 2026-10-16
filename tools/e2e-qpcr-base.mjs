@@ -119,7 +119,14 @@ async function qpcrCase(minus){
     await new Promise(r=>setTimeout(r,60));
     const S=window.__crisprDesign.S.qpcr;
     if(!S) return {msg:(document.getElementById("qOut").textContent||"").slice(0,140)};
+    const det=document.querySelector("#qOut details");
     return {cutM:S.cutM,mlen:S.mlen,
+      dropped:(S.dropped||[]).map(x=>({fs:x.fs,amp:x.amp,gSize:x.gSize,
+        gBlock:x.gBlock,gTm:x.gTm,F:x.F.seq})),
+      pickedSeqs:S.picked.map(x=>x.F.seq),
+      foldPresent:!!det, foldOpen:det?det.open:null,
+      foldText:det?(det.textContent||"").slice(0,1400):"",
+      sheetHasDropped:null,
       picked:S.picked.map(x=>({F:x.F.seq,R:x.R.seq,amp:x.amp,fs:x.fs,re:x.re,
         gSize:x.gSize,spanning:x.spanning,arm3:x.arm3,run3:x.run3,gBlock:x.gBlock,gPartial:x.gPartial,dCut:x.dCut,
         tmF:x.F.tm,tmR:x.R.tm,intron:x.J&&x.J.intron,jat:x.J&&x.J.at}))};
@@ -169,6 +176,27 @@ async function qpcrCase(minus){
   }
   add(`${who}, RT-qPCR: every pair sits on the spliced mRNA, crosses a junction and clears the cut`,
       bad.length===0,bad.slice(0,4));
+
+  /* The pairs set aside for genomic DNA are shown rather than hidden, and the
+     fold must stay shut by default and stay out of the export. */
+  const dropBad=[];
+  for(const x of Q.dropped||[]){
+    if(!(x.gTm||(!x.gBlock&&x.gSize<2000)))
+      dropBad.push(`pair at ${x.fs} is listed but has no genomic risk (gSize ${x.gSize})`);
+    if(Q.pickedSeqs.indexOf(x.F)>=0)
+      dropBad.push(`pair at ${x.fs} is listed and also offered`);
+  }
+  if((Q.dropped||[]).length>5) dropBad.push(`${Q.dropped.length} listed, cap is 5`);
+  add(`${who}, RT-qPCR: the set-aside list holds only pairs with a real genomic risk`,
+      dropBad.length===0,dropBad.slice(0,3));
+  if((Q.dropped||[]).length){
+    add(`${who}, RT-qPCR: the set-aside list is folded shut and says why`,
+        Q.foldPresent&&Q.foldOpen===false&&/DNase/.test(Q.foldText),
+        {present:Q.foldPresent,open:Q.foldOpen});
+  } else {
+    add(`${who}, RT-qPCR: no set-aside pairs means no empty fold`,
+        Q.foldPresent===false,Q.foldPresent);
+  }
 }
 
 /* ---------------- base editing (iSTOP) ---------------- */

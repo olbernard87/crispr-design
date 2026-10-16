@@ -1,4 +1,5 @@
 import {NUC} from "../bio/nucleases.js";
+import {bp} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {VERSION} from "../version.js";
 
@@ -107,7 +108,7 @@ function sanger(fr){
     [fr?"Coupure (1-based)":"Cut (1-based)",P.cut+1],
     [fr?"Spacer encadré":"Bracketed spacer",P.spacer],
     [fr?"Polymérase":"Polymerase",P.pol==="q5"?"Q5 / haute-fidélité":"Taq"],
-    [fr?"Écart entre sites d'hybridation":"Annealing-site separation",P.sep==null?"":P.sep+" pb"],
+    [fr?"Écart entre sites d'hybridation":"Annealing-site separation",P.sep==null?"":P.sep+" "+bp()],
     [fr?"Paires indépendantes":"Independent pairs",
      P.sep==null?"":(P.independent?(fr?"oui":"yes"):(fr?"non — variantes du même amplicon":"no — variants of one amplicon"))],
     [fr?"Lecture":"Read out","ICE / TIDE (Synthego / Desktop Genetics)"],

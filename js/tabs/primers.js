@@ -2,7 +2,7 @@ import {dimer3, primerStats} from "../bio/primers.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {RC} from "../bio/seq.js";
 import {$, say} from "../core/dom.js";
-import {F, L} from "../core/i18n.js";
+import {F, L, bp} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {jget, locateGene} from "../data/ucsc.js";
@@ -194,9 +194,9 @@ export function renderPrimers(){
           ${row("REVERSE",p.R,fr?"brin opposé":"opposite strand")}
         </tbody></table></div>
       <div class="kv" style="margin-top:10px">
-        <div>${fr?"Amplicon":"Amplicon"} <b>${p.amp} pb</b></div>
-        <div>${fr?"Coupure à":"Cut at"} <b>${p.toCut} pb</b> ${fr?"du forward":"from the forward"}</div>
-        <div>${fr?"Trace après coupure":"Trace after cut"} <b>${p.after} pb</b></div>
+        <div>${fr?"Amplicon":"Amplicon"} <b>${p.amp} ${bp()}</b></div>
+        <div>${fr?"Coupure à":"Cut at"} <b>${p.toCut} ${bp()}</b> ${fr?"du forward":"from the forward"}</div>
+        <div>${fr?"Trace après coupure":"Trace after cut"} <b>${p.after} ${bp()}</b></div>
         <div>ΔTm <b>${p.dTm.toFixed(1)} °C</b></div>
         <div>${fr?"Hybridation":"Annealing"} <b>${ta} °C</b></div>
       </div>

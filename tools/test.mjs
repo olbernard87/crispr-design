@@ -302,7 +302,7 @@ G("RT-qPCR: junction geometry and 3' end quality");
    right. The guard reads st<=at-6 && en>=at+5, which LOOKS asymmetric and is
    not: both reduce to at least 6 nt on each side. Pinned because the next
    person to read it will suspect an off-by-one, as I did. */
-const {gdnaCall,ARM_BLOCK,ARM_PRIMES}=await import("../js/tabs/qpcr.js");
+const {gdnaCall,ARM_BLOCK,ARM_PRIMES,TA_QPCR,TM_MARGIN,gWords}=await import("../js/tabs/qpcr.js");
 const AT=100;
 const J1=[{at:AT,leftExon:1,rightExon:2,intron:3000}];
 const call=(fs,fe,rs,re,amp)=>gdnaCall(J1,fs,fe,rs,re,amp);
@@ -346,6 +346,65 @@ ok("HMMR pair 3: amplicon-spanning, gDNA product 4009 bp as UCSC measured",
    H3.spanning===false&&H3.arm3===null&&H3.gSize===4009,{gSize:H3.gSize,ucsc:4009});
 ok("HMMR pair 2 is no longer preferred over pair 3",
    (H2.gBlock?0:H2.gPartial?3:H2.gSize>=2000?1:8)>(H3.gBlock?0:H3.gPartial?3:H3.gSize>=2000?1:8));
+
+/* Stability overrides length, never the reverse. Length is a proxy: across
+   9-19 nt x 30-70 % GC the same run length spans 22 C of Tm, and a GC-rich
+   short run can be as stable as a long one. Swept over those 99 combinations
+   this escape changes exactly ONE verdict - a 14 nt run at 70 % GC, Tm 49.1 C -
+   and that single cell is what these cases pin. */
+{
+  const mkArm=(L,g)=>{const n=Math.round(L*g/100);
+    const G=[];for(let i=0;i<n;i++)G.push(i%2?"G":"C");
+    const A=[];for(let i=0;i<L-n;i++)A.push(i%2?"A":"T");
+    const o=[];let a=0,b=0;
+    for(let k=0;k<L;k++){ if(k%2===0&&a<G.length)o.push(G[a++]);
+      else if(b<A.length)o.push(A[b++]); else o.push(G[a++]); }
+    return o.join("");};
+  // Junction at 40; the forward primer carries 12 nt of left exon then the arm.
+  const armCase=(L,g)=>{
+    const arm=mkArm(L,g);
+    const MR="T".repeat(40)+arm+"A".repeat(60);
+    const J=[{at:40,leftExon:1,rightExon:2,intron:3000,
+              contL:"G".repeat(14),contR:"G".repeat(14)}];
+    return gdnaCall(J,40-12,40+L-1,400,480,81,MR);
+  };
+  const hot=armCase(14,70), cold=armCase(14,30);
+  ok("a 14 nt run that is GC-rich is too stable to protect, despite the band",
+     hot.run3===14&&hot.gTm===true&&hot.gPartial===false&&hot.gBlock===false,
+     {run3:hot.run3,tm:hot.tmRun&&+hot.tmRun.toFixed(1)});
+  ok("...while the same length at low GC stays merely partial",
+     cold.run3===14&&cold.gTm===false&&cold.gPartial===true,
+     {run3:cold.run3,tm:cold.tmRun&&+cold.tmRun.toFixed(1)});
+  ok("the escape can only make a verdict stricter, never clear a long run",
+     [9,10,11,12,13,14,15,16,17,18,19].every(L=>
+       [30,40,50,60,70].every(g=>{const r=armCase(L,g);
+         return !(r.gTm&&r.run3>=ARM_PRIMES&&r.gBlock);})));
+  ok("a blocked short run stays blocked when its Tm is far below the anneal",
+     armCase(10,30).gBlock===true&&armCase(10,30).gTm===false,
+     {tm:armCase(10,30).tmRun&&+armCase(10,30).tmRun.toFixed(1)});
+  /* A long match that is also stable must NOT be described as short. Measured
+     on HMMR's dangerous pair in Chrome: a 17 nt match at Tm 48 C was being
+     announced as "primes despite a short match", which is false and softer
+     than the truth - its genomic product is the cDNA length. */
+  const long17=armCase(17,60);
+  ok("the verdict's own inputs travel with it, so gWords cannot read undefined",
+     typeof armCase(14,70).amp==="number",armCase(14,70).amp);
+  ok("a long stable match gets the size verdict, not the short-match wording",
+     long17.run3>=15&&/même taille|same length/.test(gWords(long17,true)+gWords(long17,false)),
+     {run3:long17.run3,tm:long17.tmRun&&+long17.tmRun.toFixed(1),fr:gWords(long17,true)});
+  ok("...while a genuinely short stable match still says so",
+     /appariement court|short match/.test(gWords(armCase(14,70),true)),
+     gWords(armCase(14,70),true));
+  ok("the measured Tm is reported so the Excel column cannot go blank",
+     typeof armCase(12,50).tmRun==="number");
+  /* Ta is fixed, not a form field: over the same sweep 56 C moves 2 verdicts
+     of 99 and anything above 60 C moves none. Pinned so the constant cannot
+     drift without someone re-reading that measurement. */
+  ok("the annealing temperature and margin are the measured ones",
+     TA_QPCR===60&&TM_MARGIN===15,{TA_QPCR,TM_MARGIN});
+  ok("HMMR pair 1's real 10 nt run is far below the stability cutoff",
+     (()=>{const t=armCase(10,60); return t.tmRun<TA_QPCR-TM_MARGIN;})());
+}
 
 /* The two thresholds, pinned so a later edit cannot quietly widen them. */
 ok("a 3' arm at the blocking threshold blocks, one base longer does not",
@@ -415,7 +474,7 @@ ok("a primer covering two junctions is judged on the arm closest to its 3' end",
 /* Import the REAL picker. The first version of this block reimplemented it
    here, so reverting the fix in js/tabs/qpcr.js left every assertion passing -
    the test was checking its own copy. */
-const {pickPairs}=await import("../js/tabs/qpcr.js");
+const {pickPairs,pickDropped,badGdna,locatePair,verifyPair}=await import("../js/tabs/qpcr.js");
 const pick=cands=>{const r=pickPairs(cands);return {picked:r.picked,nInd:r.nIndependent};};
 const mkP=(fs,i)=>({fs,F:{seq:"F"+i},R:{seq:"R"+i}});
 const clustered=[427,428,429,430,431,432,433,434].map(mkP);
@@ -1768,6 +1827,169 @@ G("Repair prediction: the score is attributed, and not dressed as a verdict");
   const tips=readFileSync("js/core/tips.js","utf8");
   ok("the tooltip calls it a heuristic rather than a measurement",
      /heuristique|heuristic/.test(tips)&&/r\.oof/.test(tips));
+}
+
+G("RT-qPCR: the pairs set aside for genomic DNA are shown, not hidden");
+
+/* The honest form of "let the user decide": the pairs the ranking dropped for
+   poor gDNA discrimination are listed, collapsed, with their verdict in words -
+   rather than offering a checkbox that would let whoever forgets the DNase
+   switch the warning off. These pin the selection, not the markup. */
+{
+  const mk=(fs,o)=>Object.assign({fs,amp:100,gSize:5000,gBlock:false,gPartial:false,gTm:false,
+    F:{seq:"F"+fs},R:{seq:"R"+fs},J:{leftExon:1,rightExon:2}},o||{});
+  ok("a pair whose genomic product is too long to amplify is not set aside",
+     badGdna(mk(0,{gSize:5000}))===false);
+  ok("a blocked pair is not set aside either, whatever its nominal size",
+     badGdna(mk(0,{gBlock:true,gSize:300}))===false);
+  ok("a short unblocked genomic product is set aside",
+     badGdna(mk(0,{gSize:120}))===true);
+  ok("a pair that primes on stability alone is set aside despite a short match",
+     badGdna(mk(0,{gTm:true,run3:12,gSize:9000}))===true);
+  ok("a partial pair with a long genomic product is not set aside",
+     badGdna(mk(0,{gPartial:true,gSize:4000}))===false);
+
+  const cands=[mk(0,{gSize:5000}),            // good, and picked
+               mk(10,{gSize:120}),            // bad, but within 30 nt of the next
+               mk(100,{gSize:120}),           // bad, kept
+               mk(110,{gSize:130}),           // bad, too close to 100
+               mk(200,{gSize:140}),           // bad, kept
+               mk(300,{gBlock:true,gSize:200})];// good
+  const chosen=[cands[0]];
+  const dr=pickDropped(cands,chosen);
+  ok("only pairs with a real genomic risk are listed",
+     dr.every(badGdna)&&dr.indexOf(cands[0])<0&&dr.indexOf(cands[5])<0);
+  ok("...kept apart by the same separation rule as the chosen pairs",
+     dr.every((a,i)=>dr.every((b,j)=>i===j||Math.abs(a.fs-b.fs)>=30)),dr.map(x=>x.fs));
+  ok("...and kept clear of the pairs already offered, so no oligo appears twice",
+     dr.every(x=>chosen.every(q=>Math.abs(q.fs-x.fs)>=30)),
+     {dropped:dr.map(x=>x.fs),offered:chosen.map(x=>x.fs)});
+  ok("...best first, since the candidate list is already ranked",
+     dr[0].fs===100,dr.map(x=>x.fs));
+  ok("a pair already offered is never repeated in the list",
+     pickDropped([mk(0,{gSize:120})],[],1).length===1
+     &&pickDropped([cands[1]],[cands[1]]).length===0);
+  ok("the list is capped, or HMMR would unfold hundreds of rows",
+     pickDropped([...Array(400)].map((_,i)=>mk(i*30,{gSize:120})),[]).length===5);
+  ok("no candidates means no list at all, not an empty table",
+     pickDropped([],[]).length===0&&pickDropped(undefined,[]).length===0);
+}
+
+G("RT-qPCR: checking a pair the user already holds");
+
+/* There was no way to ask the site about a primer pair you already own - nine
+   tabs, and every sequence field took an sgRNA spacer. That is exactly where
+   the HMMR trap lives: nudge a primer three bases and the geometry changes
+   with nothing to tell you. Each branch below is a mistake a real person
+   makes, and each must be distinguishable, because "not found" would send
+   someone hunting through the wrong thing. */
+{
+  const rc=x=>x.split("").reverse().map(c=>({A:"T",T:"A",G:"C",C:"G"}[c])).join("");
+  // A transcript with two exons and no repeats, so every match is unique.
+  const EX1="ACGTTGCAAGGTCCATTGACGGTACCATGCAAGTTCCGGATTACGCATGCA";
+  const EX2="TTCGGAACCTTGCAGATCCGTAAGCTTGACCATGGTTCAAGGCCTTAACGG";
+  const MR=EX1+EX2;
+  const T={mrna:MR,junc:[{at:EX1.length,leftExon:1,rightExon:2,intron:4000,
+                          contL:"GGGGGGGGGGGGGG",contR:"GGGGGGGGGGGGGG"}],
+           blocks:[{},{}]};
+  const F=MR.slice(10,32), R=rc(MR.slice(70,92));
+
+  const good=locatePair(MR,F,R);
+  ok("a correct pair is located, with the amplicon the two ends imply",
+     good.fs===10&&good.re===91&&good.amp===82,good);
+  ok("a forward primer under 12 nt is refused with its length",
+     locatePair(MR,MR.slice(10,19),R).error==="fwdShort");
+  ok("...and so is a short reverse primer, named as the reverse one",
+     locatePair(MR,F,rc(MR.slice(70,78))).error==="revShort");
+  ok("both fields swapped is reported as swapped, not as two separate faults",
+     locatePair(MR,R,F).error==="swapped",locatePair(MR,R,F));
+  ok("a forward field holding a reverse-strand sequence is named as such",
+     locatePair(MR,rc(MR.slice(10,32)),R).error==="fwdIsReverse");
+  ok("a reverse field holding an mRNA excerpt is named as such",
+     locatePair(MR,F,MR.slice(70,92)).error==="revIsForward");
+  ok("a primer absent from the transcript is reported missing",
+     locatePair(MR,"TTTTTTTTTTTTTTTTTTTT",R).error==="fwdMissing");
+  /* A repeated primer, with the OTHER one findable - the code reports a
+     missing primer before a repeated one, which is the right priority, so a
+     fixture where both are wrong tests the wrong branch. */
+  ok("a primer matching several times is refused, with the count",
+     (()=>{const rep="AAAACCCCGGGGTTTT".repeat(6);
+       const tail="GACTGACTTGCAAGGTCCATTGACGG";
+       const r=locatePair(rep+tail,"AAAACCCCGGGGTTTT",rc(tail.slice(0,22)));
+       return r.error==="fwdMultiple"&&r.n===6;})());
+  ok("primers facing away from each other cannot make an amplicon",
+     locatePair(MR,MR.slice(70,92),rc(MR.slice(10,32))).error==="order",
+     locatePair(MR,MR.slice(70,92),rc(MR.slice(10,32))));
+  ok("overlapping primers are refused, with the overlap",
+     (()=>{const r=locatePair(MR,MR.slice(10,32),rc(MR.slice(25,47)));
+       return r.error==="overlap"&&r.by>0;})());
+
+  /* The measurement itself, and the case the design path never produces:
+     both primers inside one exon, where genomic DNA gives the SAME length. */
+  const spanning=verifyPair(T,F,R);
+  ok("a located pair carries the same measurements as a designed one",
+     spanning.amp===82&&spanning.J!==null&&typeof spanning.gSize==="number"
+     &&typeof spanning.F.tm==="number",{amp:spanning.amp,gSize:spanning.gSize});
+  const inOneExon=verifyPair(T,EX1.slice(5,27),rc(EX1.slice(28,50)));
+  ok("a pair inside a single exon is flagged, and its gDNA product equals the cDNA one",
+     inOneExon.noJunction===true&&inOneExon.gSize===inOneExon.amp,
+     {noJunction:inOneExon.noJunction,gSize:inOneExon.gSize,amp:inOneExon.amp});
+  ok("...which is the worst case, so the verdict says indistinguishable",
+     /indiscernable|indistinguishable/.test(gWords(inOneExon,true)+gWords(inOneExon,false)),
+     gWords(inOneExon,true));
+  /* An intronic primer is a different problem from a wrong gene, and only the
+     genomic sequence can tell them apart. */
+  const intronic="CCCCAAAATTTTGGGGCCCCAA";
+  ok("a primer found in the gene's DNA but not the mRNA is called intronic",
+     verifyPair(T,intronic,R,"ZZZ"+intronic+"ZZZ").error==="fwdIntronic");
+  ok("...while one found nowhere stays a plain missing primer",
+     verifyPair(T,intronic,R,"ZZZZZZ").error==="fwdMissing");
+}
+
+G("Units follow the language, like the labels beside them");
+
+/* Thirteen readouts wrote the base-pair unit as a literal "pb" - right in
+   French, wrong in English, and invisible because the label next to it WAS
+   translated while the unit was not: "cDNA amplicon 76 pb". One helper now
+   owns the unit. Dictionary strings keep their own "pb" and "bp", since those
+   already exist once per language; what this guards against is a unit baked
+   into a template that serves both.
+
+   The check is on the source, because that is where the defect lives: a unit
+   literal sitting inside a `${...}` template that no fr?: ternary guards. */
+{
+  const {bp}=await import("../js/core/i18n.js");
+  const {S:ST}=await import("../js/core/state.js");
+  const was=ST.lang;
+  ST.lang="fr"; const f=bp();
+  ST.lang="en"; const e=bp();
+  ST.lang=was;
+  ok("the unit is pb in French and bp in English",f==="pb"&&e==="bp",{fr:f,en:e});
+
+  /* Two shapes are language-blind by construction, and a blunt search for the
+     literal is not: a French branch of a multi-line ternary legitimately
+     contains "pb", with its English twin on the next line. What cannot be
+     legitimate is a unit CONCATENATED onto a number, or a line that
+     translates one word with fr?: while baking the unit beside it - which is
+     how excision.js read "${t.len} pb · ${t.cl} pb ${fr?"codantes":"coding"}",
+     the word translated and both units not, two lines above a readout that
+     did it correctly. */
+  const scan=["js/tabs/qpcr.js","js/tabs/primers.js","js/tabs/excision.js",
+              "js/io/export.js","js/ui/render.js","js/ui/map.js","js/io/project.js"];
+  const bad=[];
+  for(const f2 of scan){
+    readFileSync(f2,"utf8").split("\n").forEach((line,i)=>{
+      const concat=/\+\s*" pb"/.test(line);
+      /* A COMPLETE inline ternary, both branches quoted on this line - not an
+         `fr?` that merely opens a multi-line one, whose French branch may
+         legitimately carry "pb" with its English twin below. */
+      const mixed=/fr\s*\?\s*"[^"]*"\s*:\s*"[^"]*"/.test(line)
+                 &&/\$\{[^}]*\}\s*pb\b/.test(line);
+      if(concat||mixed) bad.push(`${f2}:${i+1}`);
+    });
+  }
+  ok("no readout concatenates the unit, or translates a word while baking it",
+     bad.length===0,bad);
 }
 
 G("Build stamp: a result can be attributed to the code that produced it");

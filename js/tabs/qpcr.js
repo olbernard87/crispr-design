@@ -1,9 +1,9 @@
 import {buildExonModel} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
-import {dimer3, primerStats} from "../bio/primers.js";
+import {dimer3, primerStats, primerTm} from "../bio/primers.js";
 import {RC} from "../bio/seq.js";
 import {$, copy, say} from "../core/dom.js";
-import {F, L, T} from "../core/i18n.js";
+import {F, L, T, bp} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 import {askScope} from "../io/scope.js";
@@ -78,6 +78,27 @@ function splice(ref,dna,winA){
  * instead of against a copy of itself. */
 export const ARM_BLOCK=10, ARM_PRIMES=15;
 
+/* Length is only a proxy for the quantity that decides whether the 3' run can
+ * initiate: its duplex stability at the annealing temperature. Measured with
+ * this file's own Tm model, the same arm length spans 22 C across a realistic
+ * 30-70 % GC range - a 10 nt run reaches 9.4 C at 30 % GC and 31.8 C at 70 %,
+ * and a 10 nt run at 100 % GC reaches 47.5 C, as stable as the 17 nt run that
+ * amplified HMMR's genomic DNA. So a short run is not automatically safe.
+ *
+ * Swept over 9-19 nt x 30-70 % GC (99 combinations), this escape overrides the
+ * length bands in exactly ONE: a 14 nt run at 70 % GC, Tm 49.1 C, which the
+ * bands called partial and which in fact primes.
+ *
+ * TA_QPCR is fixed rather than asked for. Over the same sweep, moving it from
+ * 60 C to 56 C changes 2 of 99 verdicts and moving it above 60 C changes none,
+ * so a form field would buy almost nothing and cost a parameter the user often
+ * does not know. Two-step cycling at 60 C is also what the mastermix protocols
+ * specify, and this tab designs primers to a 58-63 C Tm window to match it.
+ * TM_MARGIN is the gap below Ta at which a duplex stops initiating usefully;
+ * nearest-neighbour Tm is calibrated for 15-mers and longer, so on a 9-12 nt
+ * run these values carry real uncertainty and the margin is deliberately wide. */
+export const TA_QPCR=60, TM_MARGIN=15;
+
 /* The perfect 3' run a straddling primer actually has on genomic DNA: its arm
  * on the far exon, plus every base beyond the junction that happens to match
  * the intron. `mr` and the junction's contL/contR are what make this a
@@ -123,14 +144,32 @@ export function gdnaCall(junc,fs,fEnd,rs,re,amp,mr){
      either one failing to prime kills the product. */
   const runs=span.map(x=>x.run3);
   const run3=runs.length?Math.min.apply(null,runs):null;
-  const gBlock=run3!==null&&run3<=ARM_BLOCK;
-  const gPartial=run3!==null&&run3>ARM_BLOCK&&run3<ARM_PRIMES;
+  /* The sequence of the governing run, so its stability can be measured rather
+     than inferred. A forward primer's run ends at its 3' base; a reverse
+     primer's 3' base is the LOWEST mRNA coordinate, so its run is read forward
+     from rs and complemented. */
+  const gov=span.length?span.reduce((a,b)=>b.run3<a.run3?b:a):null;
+  let runSeq="", tmRun=null;
+  if(gov&&mr){
+    runSeq=(gov===sf)?mr.slice(fEnd-gov.run3+1,fEnd+1):RC(mr.slice(rs,rs+gov.run3));
+    if(runSeq.length===gov.run3&&!/N/.test(runSeq)) tmRun=primerTm(runSeq);
+  }
+  /* A GC-rich short run can be as stable as a long one, so stability overrides
+     the length bands - never the reverse. */
+  const gTm=tmRun!==null&&tmRun>TA_QPCR-TM_MARGIN;
+  const gBlock=run3!==null&&run3<=ARM_BLOCK&&!gTm;
+  const gPartial=run3!==null&&!gBlock&&run3>ARM_BLOCK&&run3<ARM_PRIMES&&!gTm;
   /* Only introns BETWEEN the primer footprints lengthen a genomic product. A
      junction under a primer that still primes does not: its 5' flap is copied
      in the second cycle, so the product keeps its cDNA-like length. */
   const inside=junc.filter(x=>x.at>fEnd&&x.at<=rs)
     .reduce((s,x)=>s+(x.intron>0?x.intron:0),0);
-  return {J,arm3,run3,spanning:!!(sf||sr),gBlock,gPartial,
+  /* amp travels with the verdict: gWords() compares gSize against it to decide
+     whether a genomic product is indistinguishable from the cDNA one, and a
+     caller handing a bare gdnaCall result to gWords used to get `undefined`
+     there, so the comparison silently became NaN and fell through to a milder
+     verdict. */
+  return {J,arm3,run3,tmRun,gTm,amp,spanning:!!(sf||sr),gBlock,gPartial,
           gSize:gBlock?amp+(J.intron>0?J.intron:0):amp+inside};
 }
 
@@ -149,6 +188,101 @@ export function gdnaCall(junc,fs,fEnd,rs,re,amp,mr){
  * Exported so the behaviour is tested here rather than in a copy of it. */
 /* Named so the sentence that explains the shortfall cannot drift from it. */
 export const FS_SEP=30;         // nt two independent pairs' forward primers must differ by
+
+/* Locating a pair the user already holds on the spliced mRNA.
+ *
+ * Every branch here is a mistake a real person makes: pasting the reverse
+ * primer into the forward field, pasting a primer's reverse complement,
+ * designing on genomic DNA instead of the transcript, naming the wrong gene or
+ * the wrong species, or holding a pair whose two primers simply do not face
+ * each other on this transcript. Returning a bare "not found" for all of them
+ * would send the user hunting through the wrong one, so each case gets its own
+ * code and the renderer turns it into an instruction.
+ *
+ * Pure, so the cases are tested rather than clicked through. */
+export function locatePair(mrna,F,R){
+  const mr=String(mrna||"");
+  const all=(hay,needle)=>{
+    const at=[]; if(!needle) return at;
+    for(let i=hay.indexOf(needle);i>=0;i=hay.indexOf(needle,i+1)) at.push(i);
+    return at;
+  };
+  if(!F||F.length<12) return {error:"fwdShort",n:F?F.length:0};
+  if(!R||R.length<12) return {error:"revShort",n:R?R.length:0};
+
+  const f=all(mr,F), fRC=all(mr,RC(F));
+  const r=all(mr,RC(R)), rAsIs=all(mr,R);
+
+  /* Swapped fields first: it is the most common mistake and the most
+     confusing to diagnose from a "not found". */
+  if(!f.length&&fRC.length&&!r.length&&rAsIs.length) return {error:"swapped"};
+  if(!f.length&&fRC.length) return {error:"fwdIsReverse"};
+  if(!r.length&&rAsIs.length) return {error:"revIsForward"};
+  if(!f.length) return {error:"fwdMissing"};
+  if(!r.length) return {error:"revMissing"};
+  if(f.length>1) return {error:"fwdMultiple",n:f.length};
+  if(r.length>1) return {error:"revMultiple",n:r.length};
+
+  const fs=f[0], fEnd=fs+F.length-1, rs=r[0], re=rs+R.length-1;
+  if(re<=fEnd) return {error:"order"};
+  if(rs<=fEnd) return {error:"overlap",by:fEnd-rs+1};
+  return {fs,fEnd,rs,re,amp:re-fs+1};
+}
+
+/* The same measurement the design path makes, on a pair that was handed to us.
+ * `dna` is optional and only sharpens the diagnosis: a primer absent from the
+ * mRNA but present in the gene's genomic window is intronic, which is a very
+ * different problem from a wrong gene. */
+export function verifyPair(T,F,R,dna){
+  const loc=locatePair(T.mrna,F,R);
+  if(loc.error){
+    if((loc.error==="fwdMissing"||loc.error==="revMissing")&&dna){
+      const seq=loc.error==="fwdMissing"?F:R;
+      if(dna.indexOf(seq)>=0||dna.indexOf(RC(seq))>=0)
+        return {error:loc.error==="fwdMissing"?"fwdIntronic":"revIntronic"};
+    }
+    return loc;
+  }
+  const {fs,fEnd,rs,re,amp}=loc;
+  const G=gdnaCall(T.junc,fs,fEnd,rs,re,amp,T.mrna);
+  /* No junction anywhere between or under the primers: the pair sits inside a
+     single exon, so genomic DNA gives a product of the SAME length. gWords
+     reaches that conclusion from gSize === amp on its own. */
+  return {F:primerStats(F),R:primerStats(R),amp,fs,re,
+          noJunction:!G,
+          J:G?G.J:null, spanning:G?G.spanning:false,
+          arm3:G?G.arm3:null, run3:G?G.run3:null, tmRun:G?G.tmRun:null,
+          gTm:G?G.gTm:false, gBlock:G?G.gBlock:false, gPartial:G?G.gPartial:false,
+          gSize:G?G.gSize:amp,
+          dimer:dimer3(F,R)};
+}
+
+/* A pair is set aside for genomic-DNA reasons when a residual gDNA template
+ * would give an amplifiable product: either the 3' match is too stable to be
+ * blocked, or nothing blocks it and the product is short enough to amplify.
+ * Exported so the rule is tested here rather than in a copy of it. */
+export const badGdna=p=>!!(p.gTm||(!p.gBlock&&p.gSize<2000));
+
+/* The best of those, as genuinely different designs. Same separation rule as
+ * pickPairs, already-chosen pairs excluded, capped at five - without the cap a
+ * gene like HMMR would unfold hundreds of them. `cands` must be sorted best
+ * first, which is how designQpcr holds it. */
+export function pickDropped(cands,picked,cap){
+  const out=[], max=cap===undefined?5:cap, taken=picked||[];
+  for(const p of cands||[]){
+    if(out.length===max) break;
+    if(taken.indexOf(p)>=0||!badGdna(p)) continue;
+    /* Separated from the OFFERED pairs as well, not just from each other.
+       Measured on the synthetic plus-strand gene: without this, a set-aside
+       pair sharing a forward primer with an offered one was listed, so the
+       same oligo appeared twice on screen - once to order, once as a warning.
+       The list is for other options, not for variants of what is already
+       above it. */
+    if(taken.some(q=>Math.abs(q.fs-p.fs)<FS_SEP)) continue;
+    if(out.every(q=>Math.abs(q.fs-p.fs)>=FS_SEP)) out.push(p);
+  }
+  return out;
+}
 
 export function pickPairs(cands){
   const picked=[];
@@ -272,6 +406,7 @@ export async function designQpcr(){
               +ends
               +(dCut!=null&&dCut>=0?Math.min(dCut,2000)/800:4);
             best={F:F2,R:R2,amp,fs,re,J,spanning:G.spanning,arm3:G.arm3,run3:G.run3,
+                  tmRun:G.tmRun,gTm:G.gTm,
                   gBlock:G.gBlock,gPartial:G.gPartial,gSize,dCut,pen};
           }
           if(best) out.push(best);
@@ -287,9 +422,20 @@ export async function designQpcr(){
     }
     out.sort((x,y)=>x.pen-y.pen);
     const {picked,nIndependent}=pickPairs(out);
-    // Junctions downstream of the cut: the set a catalogue assay must fall in
-    // to read NMD decay. Genomic coordinates are given because vendors number
-    // exons against their own RefSeq, which rarely matches ours.
+    /* Pairs the ranking pushed aside because genomic DNA would amplify. Shown
+     * collapsed rather than hidden, the same way the Design tab folds rejected
+     * guides: the user can still choose one knowingly, which is the only honest
+     * form of "let the user decide" here. A checkbox that relaxed the verdict
+     * would instead let whoever forgets the DNase switch off the warning, and
+     * it is the forgetful user the warning exists for.
+     *
+     * Same separation rule as pickPairs, so the list offers genuinely different
+     * designs instead of fifty variants of one amplicon. Capped at five.
+     *
+     * Deliberately NOT in the Excel export and carrying no tick box: a
+     * workbook listing a pair labelled "indistinguishable from the cDNA" is
+     * exactly how an ordering mistake happens. */
+    const dropped=pickDropped(out,picked);
     const okJunc=T.junc.filter(J=>cutM<0||J.at>cutM).map(J=>{
       const L=T.blocks[J.leftExon-1];
       return {left:J.leftExon,right:J.rightExon,intron:J.intron,mPos:J.at,
@@ -297,7 +443,7 @@ export async function designQpcr(){
     });
     S.qpcr={gene,species,chrom:loc.chrom,ref:ref.name,cutM,mlen:mr.length,nExons:T.blocks.length,picked,
             nCand:out.length,nIndependent,
-            okJunc,chem:$("qChem").value,vendor:$("qVendor").value,spacer};
+            okJunc,dropped,chem:$("qChem").value,vendor:$("qVendor").value,spacer};
     say("stQ","");
     renderQpcr();
   }catch(e){ say("stQ",F().net+" ("+e.message+")",true); }
@@ -309,23 +455,84 @@ export async function designQpcr(){
  * whose genomic product is the SAME length as its cDNA product was reported as
  * "genomic DNA not amplified". Measured counter-example: HMMR qPCR pair 2,
  * cDNA 76 bp, genomic 76 bp at chr5:163,478,675+163,478,750. */
-function gChip(p,fr){
-  if(p.gBlock) return `<span class="chip c-pass">${fr
+/* One verdict, in words, for the chip, the Excel sheet and the list of
+ * discarded pairs. It used to exist twice - once as HTML in gChip and once as
+ * text in writePairs - which is two places for the same six branches to drift
+ * apart. */
+export function gWords(p,fr){
+  /* The stability override only EXPLAINS a verdict when the match is short
+     enough that its length would have cleared it. On a long match the length
+     bands already say it primes, and the honest verdict is the size one -
+     measured on HMMR's 17 nt match, where this branch used to announce
+     "primes despite a short match" about a match that is not short. */
+  if(p.gTm&&p.run3<ARM_PRIMES) return fr
+    ?`amorce malgré un appariement court — Tm ${p.tmRun.toFixed(0)} °C à ${TA_QPCR} °C : DNase et contrôle sans RT obligatoires`
+    :`primes despite a short match — Tm ${p.tmRun.toFixed(0)} °C at ${TA_QPCR} °C: DNase and a no-RT control are mandatory`;
+  if(p.gBlock) return fr
     ?`ADN génomique non amplifié — ${p.run3} nt appariés en 3′, trop peu pour amorcer`
-    :`genomic DNA not amplified — ${p.run3} nt matched at the 3′ end, too few to prime`}</span>`;
-  if(p.gPartial) return `<span class="chip c-warn">${fr
+    :`genomic DNA not amplified — ${p.run3} nt matched at the 3′ end, too few to prime`;
+  if(p.gPartial) return fr
     ?`discrimination partielle — ${p.run3} nt appariés en 3′, contrôle sans RT indispensable`
-    :`partial discrimination — ${p.run3} nt matched at the 3′ end, a no-RT control is indispensable`}</span>`;
-  if(p.gSize>=2000) return `<span class="chip c-pass">${fr
-    ?"trop long pour être amplifié en qPCR"
-    :"too long to amplify under qPCR cycling"}</span>`;
-  if(p.gSize<=p.amp+20) return `<span class="chip c-fail">${fr
+    :`partial discrimination — ${p.run3} nt matched at the 3′ end, a no-RT control is indispensable`;
+  if(p.gSize>=2000) return fr
+    ?"trop long pour être amplifié en qPCR":"too long to amplify under qPCR cycling";
+  if(p.gSize<=p.amp+20) return fr
     ?"même taille que l’ADNc — indiscernable : DNase et contrôle sans RT obligatoires"
-    :"same length as the cDNA — indistinguishable: DNase and a no-RT control are mandatory"}</span>`;
-  if(p.gSize>=700) return `<span class="chip c-warn">${fr
-    ?"amplification possible":"amplification possible"}</span>`;
-  return `<span class="chip c-fail">${fr
-    ?"amplifiable — DNase obligatoire":"amplifiable — DNase required"}</span>`;
+    :"same length as the cDNA — indistinguishable: DNase and a no-RT control are mandatory";
+  if(p.gSize>=700) return fr?"amplification possible":"amplification possible";
+  return fr?"amplifiable — DNase obligatoire":"amplifiable — DNase required";
+}
+
+function gClass(p){
+  if(p.gTm&&p.run3<ARM_PRIMES) return "c-fail";
+  if(p.gBlock) return "c-pass";
+  if(p.gPartial) return "c-warn";
+  if(p.gSize>=2000) return "c-pass";
+  if(p.gSize<=p.amp+20) return "c-fail";
+  return p.gSize>=700?"c-warn":"c-fail";
+}
+
+function gChip(p,fr){
+  return `<span class="chip ${gClass(p)}">${gWords(p,fr)}</span>`;
+}
+
+/* The discarded pairs, folded. No tick box on purpose: this list informs a
+ * choice, it does not feed the export. Whoever wants one of these copies the
+ * two sequences, which is a deliberate speed bump in front of a pair the tool
+ * has just said genomic DNA would amplify. */
+function dropBlock(Q,fr){
+  const d=Q.dropped||[];
+  if(!d.length) return "";
+  const rows=d.map((p,i)=>`<tr>
+      <td class="num-c">${i+1}</td>
+      <td class="seq">${p.F.seq}</td>
+      <td class="seq">${p.R.seq}</td>
+      <td class="num-c">${p.amp}</td>
+      <td class="num-c">${p.J.leftExon}–${p.J.rightExon}</td>
+      <td class="num-c">${p.run3==null?"—":p.run3}</td>
+      <td class="num-c">${p.tmRun==null?"—":p.tmRun.toFixed(0)}</td>
+      <td class="num-c">${p.gSize}</td>
+      <td>${gWords(p,fr)}</td></tr>`).join("");
+  return `<details style="margin-top:14px">
+    <summary style="cursor:pointer;font-size:14px;color:var(--accent)">${fr
+      ?`Afficher les ${d.length} paires écartées pour mauvaise discrimination de l'ADN génomique`
+      :`Show the ${d.length} pairs set aside for poor genomic-DNA discrimination`}</summary>
+    <p style="color:var(--fg-dim);font-size:13.5px;margin:8px 0 6px">${fr
+      ?`Ces paires satisfont tous les critères d'amorce — Tm, GC, ΔTm, absence de dimère 3′ — et franchissent bien une jonction exon-exon. Elles sont écartées sur le seul point qui reste : un reliquat d'ADN génomique donnerait un produit amplifiable, parfois de la même taille que l'ADNc. Elles sont montrées pour que le choix reste le vôtre, pas pour être commandées à la légère. Elles ne figurent pas dans le fichier Excel et n'ont pas de case à cocher : si vous en retenez une, copiez les deux séquences, et prévoyez traitement DNase et contrôle sans transcriptase inverse.`
+      :`These pairs meet every primer criterion — Tm, GC, ΔTm, no 3′ dimer — and do cross an exon-exon junction. They are set aside on the one remaining point: residual genomic DNA would give an amplifiable product, sometimes the same length as the cDNA. They are shown so the choice stays yours, not so they can be ordered lightly. They are absent from the Excel file and carry no tick box: if you take one, copy the two sequences, and plan a DNase treatment and a no-reverse-transcriptase control.`}</p>
+    <div class="well" style="margin-top:0"><table>
+      <thead><tr>
+        <th class="num-c">#</th>
+        <th>${fr?"Sens 5′→3′":"Forward 5′→3′"}</th>
+        <th>${fr?"Inverse 5′→3′":"Reverse 5′→3′"}</th>
+        <th class="num-c">${fr?"ADNc pb":"cDNA bp"}</th>
+        <th class="num-c">${fr?"Jonction":"Junction"}</th>
+        <th class="num-c" data-tipkey="q.arm3" tabindex="0">${fr?"Appar. 3′":"3′ match"}</th>
+        <th class="num-c">Tm °C</th>
+        <th class="num-c">${fr?"ADNg pb":"gDNA bp"}</th>
+        <th>${fr?"Pourquoi écartée":"Why set aside"}</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+  </details>`;
 }
 
 export function renderQpcr(){
@@ -348,14 +555,14 @@ export function renderQpcr(){
         <thead><tr><th></th><th>${fr?"Séquence 5′→3′":"Sequence 5′→3′"}</th><th class="num-c">nt</th><th class="num-c">Tm °C</th><th class="num-c">GC %</th></tr></thead>
         <tbody>${row("FORWARD",p.F)}${row("REVERSE",p.R)}</tbody></table></div>
       <div class="kv" style="margin-top:10px">
-        <div>${fr?"Amplicon ADNc":"cDNA amplicon"} <b>${p.amp} pb</b></div>
+        <div>${fr?"Amplicon ADNc":"cDNA amplicon"} <b>${p.amp} ${bp()}</b></div>
         <div>${fr?"Jonction":"Junction"} <b>${fr?"exons":"exons"} ${p.J.leftExon}–${p.J.rightExon}</b> ${p.spanning
           ?`<span class="chip ${p.gBlock?"c-pass":p.gPartial?"c-warn":"c-fail"}" data-tipkey="q.arm3" tabindex="0">${fr
-              ?`amorce à cheval — appariement 3′ de ${p.run3} nt`
-              :`primer spans — ${p.run3} nt 3′ match`}</span>`
+              ?`amorce à cheval — appariement 3′ de ${p.run3} nt${p.gTm?` mais Tm ${p.tmRun.toFixed(0)} °C, trop stable`:""}`
+              :`primer spans — ${p.run3} nt 3′ match${p.gTm?`, but Tm ${p.tmRun.toFixed(0)} °C, too stable`:""}`}</span>`
           :`<span class="chip c-warn">${fr?"amplicon à cheval":"amplicon spans"}</span>`}</div>
         <div><span data-tipkey="q.gdna" tabindex="0">${fr?"Produit sur ADN génomique":"Product on gDNA"}</span> <b>${
-            p.gBlock?(fr?"aucun":"none"):(p.gSize>5000?"> 5 kb":p.gSize+" pb")}</b> ${gChip(p,fr)}</div>
+            p.gBlock?(fr?"aucun":"none"):(p.gSize>5000?"> 5 kb":p.gSize+" "+bp())}</b> ${gChip(p,fr)}</div>
         <div>${fr?"En aval de la coupure de":"Downstream of cut by"} <b>${p.dCut==null?"—":p.dCut+" nt"}</b></div>
         <div>ΔTm <b>${Math.abs(p.F.tm-p.R.tm).toFixed(1)} °C</b></div>
       </div>
@@ -368,6 +575,7 @@ export function renderQpcr(){
       <div>${fr?"Coupure sur l'ARNm en":"Cut on mRNA at"} <b>${Q.cutM>=0?Q.cutM+" nt":(fr?"position intronique":"intronic position")}</b></div>
     </div>
     ${blocks}
+    ${dropBlock(Q,fr)}
     <div class="note warn">${fr
       ?`<b>La RT-qPCR ne démontre pas un knock-out.</b> Elle mesure la quantité d'ARNm, pas la protéine. Un indel décalant le cadre crée un codon stop prématuré que le NMD dégrade, d'où la baisse attendue — c'est pourquoi ces amorces sont placées en aval de la coupure. Mais un indel en phase, ou situé dans le dernier exon, échappe au NMD : l'ARNm reste normal alors que la protéine peut être perdue. L'inverse existe aussi, un ARNm effondré avec une protéine tronquée encore active. Confirmez toujours au niveau protéique.`
       :`<b>RT-qPCR does not demonstrate a knockout.</b> It measures mRNA, not protein. A frameshifting indel creates a premature stop codon that NMD degrades, hence the expected drop — which is why these primers sit downstream of the cut. But an in-frame indel, or one in the last exon, escapes NMD: the mRNA stays normal while the protein may be lost. The reverse happens too, a collapsed mRNA with a still-active truncated protein. Always confirm at the protein level.`}</div>
@@ -409,20 +617,15 @@ export function renderQpcr(){
   function writePairs(idx){
     /* Same decision as gChip(), in words, so the sheet and the screen cannot
        disagree about whether a pair discriminates genomic DNA. */
-    const verdict=p=>p.gBlock?(fr?`ADN génomique non amplifié — ${p.run3} nt appariés en 3′, trop peu pour amorcer`:`genomic DNA not amplified — ${p.run3} nt matched at the 3′ end, too few to prime`)
-      :p.gPartial?(fr?`discrimination partielle — ${p.run3} nt appariés en 3′, contrôle sans RT indispensable`:`partial discrimination — ${p.run3} nt matched at the 3′ end, a no-RT control is indispensable`)
-      :p.gSize>=2000?(fr?"trop long pour être amplifié en qPCR":"too long to amplify under qPCR cycling")
-      :p.gSize<=p.amp+20?(fr?"même taille que l’ADNc — indiscernable : DNase et contrôle sans RT obligatoires":"same length as the cDNA — indistinguishable: DNase and a no-RT control are mandatory")
-      :p.gSize>=700?(fr?"amplification possible":"amplification possible")
-      :(fr?"amplifiable — DNase obligatoire":"amplifiable — DNase required");
+    const verdict=p=>gWords(p,fr);
     const head=fr
       ?["Paire","Amorce","Nom à commander","Séquence 5′→3′","Longueur nt","Tm °C","GC %","ΔTm °C",
         "Amplicon ADNc pb","Jonction exons","Type de chevauchement","Bras 3′ au-delà de la jonction nt",
-        "Appariement 3′ mesuré sur le génome nt","Produit ADN génomique pb","Verdict ADN génomique",
+        "Appariement 3′ mesuré sur le génome nt","Tm de l'appariement 3′ °C","Produit ADN génomique pb","Verdict ADN génomique",
         "En aval de la coupure nt","Échelle","Purification"]
       :["Pair","Primer","Name to order","Sequence 5′→3′","Length nt","Tm °C","GC %","ΔTm °C",
         "cDNA amplicon bp","Exon junction","Spanning type","3′ arm past the junction nt",
-        "measured 3′ match on the genome nt","gDNA product bp","gDNA verdict",
+        "measured 3′ match on the genome nt","3′ match Tm °C","gDNA product bp","gDNA verdict",
         "Downstream of cut nt","Scale","Purification"];
     const rows=[head];
     idx.forEach(i=>{
@@ -433,7 +636,7 @@ export function renderQpcr(){
         rows.push([i+1,lab,`${Q.gene}_qPCR${i+1}_${sfx}`,pr.seq,pr.seq.length,
           +pr.tm.toFixed(1),+pr.gc.toFixed(0),+dTm,p.amp,
           `${p.J.leftExon}-${p.J.rightExon}`,span,p.arm3==null?"":p.arm3,
-          p.run3==null?"":p.run3,gp,verdict(p),
+          p.run3==null?"":p.run3,p.tmRun==null?"":+p.tmRun.toFixed(1),gp,verdict(p),
           p.dCut==null?"":p.dCut,"25 nmol",fr?"Dessalé standard":"Standard desalting"]);
       });
     });
@@ -470,7 +673,7 @@ function renderQpcrCatalogue(Q,fr){
       <td class="num-c">${J.dCut==null?"—":"+"+J.dCut}</td>
       <td class="num-c">${J.mPos}</td>
       <td class="seq">${Q.chrom}:${(J.gPos).toLocaleString("en-US")}</td>
-      <td class="num-c">${J.intron>=1000?(J.intron/1000).toFixed(1)+" kb":J.intron+" pb"}</td></tr>`).join("");
+      <td class="num-c">${J.intron>=1000?(J.intron/1000).toFixed(1)+" kb":J.intron+" "+bp()}</td></tr>`).join("");
   $("qOut").innerHTML=`
     <div class="kv" style="margin-top:4px">
       <div>${fr?"Transcrit de référence":"Reference transcript"} <b>${Q.ref}</b></div>
@@ -500,4 +703,133 @@ function renderQpcrCatalogue(Q,fr){
     <div class="sorthint">${fr
       ?"Le site ne peut pas interroger ces catalogues en direct : aucun n'expose d'API publique et les requêtes cross-origin vers leurs pages sont refusées. Seuls les fournisseurs dont l'URL de recherche a été testée figurent ici."
       :"The site cannot query these catalogues live: none exposes a public API and cross-origin requests to their pages are refused. Only vendors whose search URL was tested appear here."}</div>`;
+}
+
+/* ---------------- checking a pair the user already holds ---------------- */
+
+/* UCSC's In-Silico PCR cannot be called from the browser - the hgPcr CGI sends
+ * no CORS headers, measured as a bare "Failed to fetch" from localhost while
+ * api.genome.ucsc.edu answers 200 - so the genome-wide question is handed to
+ * the user as a prefilled link instead of guessed at. The GENCODE transcript
+ * target is offered for hg38 only, because that is the dropdown value that was
+ * actually measured; inventing the mouse and rat ones would be a guess. */
+const PCR_ORG={hg38:"Human",mm39:"Mouse",rn7:"Rat"};
+function pcrLink(species,F,R,target){
+  return "https://genome.ucsc.edu/cgi-bin/hgPcr?org="+(PCR_ORG[species]||"Human")
+    +"&db="+species+"&wp_target="+(target||"genome")
+    +"&wp_f="+F+"&wp_r="+R+"&wp_size=20000&wp_perfect=15&wp_good=15&Submit=submit";
+}
+
+/* One instruction per way of getting it wrong. Each says what to do next, not
+ * merely what failed. */
+function locateMsg(code,v,fr,gene,ref){
+  const M={
+    fwdShort:fr?`L'amorce sens fait ${v.n} nt. Il en faut au moins 12 pour la localiser sans ambiguïté — collez la séquence complète.`
+               :`The forward primer is ${v.n} nt. At least 12 are needed to locate it unambiguously — paste the full sequence.`,
+    revShort:fr?`L'amorce inverse fait ${v.n} nt. Il en faut au moins 12 — collez la séquence complète.`
+               :`The reverse primer is ${v.n} nt. At least 12 are needed — paste the full sequence.`,
+    swapped:fr?"Vos deux champs sont inversés : ce que vous avez mis en « sens » est l'amorce inverse, et réciproquement. Échangez-les."
+              :"Your two fields are swapped: what you entered as the forward primer is the reverse one, and vice versa. Swap them.",
+    fwdIsReverse:fr?"L'amorce sens que vous avez collée correspond au brin opposé. Soit c'est en réalité une amorce inverse, soit vous avez collé son complémentaire inverse."
+                   :"The forward primer you pasted matches the opposite strand. Either it is in fact a reverse primer, or you pasted its reverse complement.",
+    revForward:"",
+    revIsForward:fr?"L'amorce inverse que vous avez collée correspond au brin de l'ARNm. Une amorce inverse doit être donnée dans son sens 5′→3′, donc complémentaire inverse du transcrit."
+                   :"The reverse primer you pasted matches the mRNA strand. A reverse primer must be given 5′→3′, i.e. the reverse complement of the transcript.",
+    fwdIntronic:fr?`L'amorce sens est présente dans la séquence génomique de ${gene} mais absente de l'ARNm épissé : elle est intronique. Elle convient à une PCR sur ADN génomique, pas à une RT-qPCR.`
+                  :`The forward primer is present in ${gene}'s genomic sequence but absent from the spliced mRNA: it is intronic. It suits a genomic-DNA PCR, not an RT-qPCR.`,
+    revIntronic:fr?`L'amorce inverse est présente dans la séquence génomique de ${gene} mais absente de l'ARNm épissé : elle est intronique. Elle convient à une PCR sur ADN génomique, pas à une RT-qPCR.`
+                  :`The reverse primer is present in ${gene}'s genomic sequence but absent from the spliced mRNA: it is intronic. It suits a genomic-DNA PCR, not an RT-qPCR.`,
+    fwdMissing:fr?`L'amorce sens est introuvable sur le transcrit ${ref} de ${gene}, et absente de la région génomique du gène. Vérifiez dans cet ordre : le gène, l'espèce, puis la séquence elle-même. Si votre paire vise un autre isoforme, ce transcrit de référence n'est peut-être pas le bon.`
+                 :`The forward primer cannot be found on ${gene}'s ${ref} transcript, nor in the gene's genomic region. Check in this order: the gene, the species, then the sequence itself. If your pair targets another isoform, this reference transcript may not be the right one.`,
+    revMissing:fr?`L'amorce inverse est introuvable sur le transcrit ${ref} de ${gene}, et absente de la région génomique du gène. Vérifiez le gène, l'espèce, puis la séquence.`
+                 :`The reverse primer cannot be found on ${gene}'s ${ref} transcript, nor in the gene's genomic region. Check the gene, the species, then the sequence.`,
+    fwdMultiple:fr?`L'amorce sens s'apparie ${v.n} fois sur ce transcrit : elle est trop courte ou tombe dans une répétition, donc l'amplicon n'est pas défini. Une amorce qui hybride à plusieurs endroits du même ARNm n'est pas utilisable.`
+                  :`The forward primer matches ${v.n} times on this transcript: it is too short or sits in a repeat, so the amplicon is undefined. A primer annealing at several places on the same mRNA is not usable.`,
+    revMultiple:fr?`L'amorce inverse s'apparie ${v.n} fois sur ce transcrit : trop courte ou répétée, l'amplicon n'est pas défini.`
+                  :`The reverse primer matches ${v.n} times on this transcript: too short or in a repeat, so the amplicon is undefined.`,
+    order:fr?"Sur ce transcrit, l'amorce inverse hybride en amont de l'amorce sens. Les deux ne se font pas face : aucun amplicon n'est produit. Vérifiez que vous n'avez pas échangé les champs."
+            :"On this transcript the reverse primer anneals upstream of the forward one. The two do not face each other, so no amplicon is produced. Check that you have not swapped the fields.",
+    overlap:fr?`Vos deux amorces se chevauchent sur ${v.by} nt. Elles s'hybrideront l'une à l'autre plutôt qu'au transcrit.`
+              :`Your two primers overlap by ${v.by} nt. They will anneal to each other rather than to the transcript.`
+  };
+  return M[code]||(fr?"Localisation impossible.":"Could not be located.");
+}
+
+export async function verifyPrimers(){
+  const fr=S.lang==="fr";
+  let gene=$("vGene").value.trim();
+  const species=$("vSpecies").value;
+  const F=$("vF").value.toUpperCase().replace(/[^ACGT]/g,"");
+  const R=$("vR").value.toUpperCase().replace(/[^ACGT]/g,"");
+  $("vOut").innerHTML="";
+  if(!gene){ say("stV",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
+  if(!F||!R){ say("stV",fr?"Collez les deux amorces.":"Paste both primers.",true); return; }
+  $("goVerify").disabled=true;
+  try{
+    say("stV",fr?"Construction de l'ARNm…":"Building the mRNA…");
+    const loc=await locateGene(gene,species);
+    if(!loc){ noGeneFound("stV","vGene"); return; }
+    const a=Math.max(0,loc.start-8000), b=loc.end+8000;
+    let tx=await gencodeTx(gene,species,loc.chrom,a,b);
+    if(!tx.length) tx=await refseqTx(gene,species,loc.chrom,a,b);
+    if(!tx.length){ say("stV",F().noCoding,true); return; }
+    gene=canonSymbol(tx,gene);
+    clearNear("vGene");
+    const m=buildExonModel(tx), ref=m.ref;
+    const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:a,end:b});
+    const dna=String(j.dna||"").toUpperCase();
+    const T=splice(ref,dna,a);
+    const V=verifyPair(T,F,R,dna);
+    say("stV","");
+    if(V.error){
+      $("vOut").innerHTML=`<div class="note warn"><b>${fr?"Ces amorces n'ont pas pu être localisées.":"These primers could not be located."}</b> `
+        +locateMsg(V.error,V,fr,gene,ref.name)+`</div>`;
+      return;
+    }
+    S.verify={gene,species,ref:ref.name,nExons:T.blocks.length,mlen:T.mrna.length,F,R,V};
+    renderVerify();
+  }catch(e){ say("stV",F().net+" ("+e.message+")",true); }
+  finally{ $("goVerify").disabled=false; }
+}
+
+export function renderVerify(){
+  const Vs=S.verify; if(!Vs) return;
+  const fr=S.lang==="fr", p=Vs.V;
+  const row=(lab,pr)=>`<tr><td><b>${lab}</b></td><td class="seq">${pr.seq}</td>
+    <td class="num-c">${pr.seq.length}</td><td class="num-c">${pr.tm.toFixed(1)}</td>
+    <td class="num-c">${Math.round(pr.gc)}</td>
+    <td>${pr.ok?"":`<span class="chip c-warn">${fr?"hors critères du site":"outside the site's criteria"}</span>`}</td></tr>`;
+  const dTm=Math.abs(p.F.tm-p.R.tm);
+  $("vOut").innerHTML=`
+    <div class="kv" style="margin-top:4px">
+      <div>${fr?"Transcrit":"Transcript"} <b>${Vs.ref}</b></div>
+      <div>${Vs.nExons} ${fr?"exons":"exons"} · ${fr?"ARNm":"mRNA"} <b>${Vs.mlen.toLocaleString("en-US")} nt</b></div>
+      <div>${fr?"Amplicon ADNc":"cDNA amplicon"} <b>${p.amp} ${bp()}</b></div>
+    </div>
+    <div class="well" style="margin-top:10px"><table>
+      <thead><tr><th></th><th>${fr?"Séquence 5′→3′":"Sequence 5′→3′"}</th><th class="num-c">nt</th>
+        <th class="num-c">Tm °C</th><th class="num-c">GC %</th><th></th></tr></thead>
+      <tbody>${row("FORWARD",p.F)}${row("REVERSE",p.R)}</tbody></table></div>
+    <div class="kv" style="margin-top:10px">
+      <div>${fr?"Jonction franchie":"Junction crossed"} <b>${p.noJunction
+          ?(fr?"aucune":"none")
+          :`${fr?"exons":"exons"} ${p.J.leftExon}–${p.J.rightExon}`}</b> ${p.noJunction
+          ?`<span class="chip c-fail">${fr?"les deux amorces tiennent dans un seul exon":"both primers sit inside one exon"}</span>`
+          :(p.spanning?`<span class="chip ${p.gBlock?"c-pass":p.gPartial?"c-warn":"c-fail"}" data-tipkey="q.arm3" tabindex="0">${fr
+              ?`amorce à cheval — appariement 3′ de ${p.run3} nt${p.tmRun==null?"":`, Tm ${p.tmRun.toFixed(0)} °C`}`
+              :`primer spans — ${p.run3} nt 3′ match${p.tmRun==null?"":`, Tm ${p.tmRun.toFixed(0)} °C`}`}</span>`
+            :`<span class="chip c-warn">${fr?"amplicon à cheval":"amplicon spans"}</span>`)}</div>
+      <div><span data-tipkey="q.gdna" tabindex="0">${fr?"Produit sur ADN génomique":"Product on gDNA"}</span> <b>${
+          p.gBlock?(fr?"aucun":"none"):(p.gSize>5000?"> 5 kb":p.gSize+" "+bp())}</b> ${gChip(p,fr)}</div>
+      <div>ΔTm <b>${dTm.toFixed(1)} °C</b> ${dTm>1.5?`<span class="chip c-warn">${fr?"écart supérieur à 1,5 °C":"over 1.5 °C apart"}</span>`:""}</div>
+      ${p.dimer?`<div><span class="chip c-fail">${fr?"dimère en 3′ entre les deux amorces":"3′ dimer between the two primers"}</span></div>`:""}
+    </div>
+    <div class="note"><b>${fr?"Ce que cette vérification ne fait pas.":"What this check does not do."}</b> ${fr
+      ?`Elle ne regarde que ${Vs.gene} : elle ne dit rien d'un appariement ailleurs dans le génome ou sur un autre transcrit. Aucun navigateur ne peut poser cette question — le CGI d'UCSC refuse les requêtes venues d'un autre site. Les deux liens ci-dessous la posent pour vous, amorces déjà remplies. Elle ne vérifie pas non plus que l'amplicon tombe en aval de votre coupure : c'est le formulaire du haut qui s'en occupe, sgRNA à l'appui.`
+      :`It looks only at ${Vs.gene}: it says nothing about annealing elsewhere in the genome or on another transcript. No browser can ask that question — UCSC's CGI refuses cross-site requests. The two links below ask it for you, primers already filled in. It also does not check that the amplicon falls downstream of your cut: the form above does that, given an sgRNA.`}</div>
+    <div class="row" style="margin-top:4px">
+      <a class="btn ghost" target="_blank" rel="noopener" href="${pcrLink(Vs.species,Vs.F,Vs.R,"genome")}">${fr?"In-Silico PCR — génome entier":"In-Silico PCR — whole genome"}</a>
+      ${Vs.species==="hg38"?`<a class="btn ghost" target="_blank" rel="noopener" href="${pcrLink(Vs.species,Vs.F,Vs.R,"hg38KgSeqV50")}">${fr?"In-Silico PCR — transcrits GENCODE":"In-Silico PCR — GENCODE transcripts"}</a>`:""}
+      <a class="btn ghost" target="_blank" rel="noopener" href="https://www.ncbi.nlm.nih.gov/tools/primer-blast/">${fr?"Primer-BLAST (à remplir à la main)":"Primer-BLAST (fill in by hand)"}</a>
+    </div>`;
 }
