@@ -56,8 +56,14 @@ export function renderExons(){
     :["Exon","Transcripts","Length","Coding","% CDS","≢ 3","NMD","Domains","Score"];
   const D=S.dom||{};
   const abbr=f=>{
-    const t={Domain:"dom",Repeat:"rep",Motif:"motif","Active site":"site actif","Binding site":"liaison",
-             Transmembrane:"TM","Zinc finger":"Zn","Coiled coil":"coil","DNA binding":"ADN"}[f.type]||f.type;
+    /* UniProt feature abbreviations. These were French in BOTH languages, so an
+       English reader saw "site actif, liaison" in the Domains column - and
+       those features usually carry no description, so the fallback fires. */
+    const ABBR={Domain:["dom","dom"],Repeat:["rep","rep"],Motif:["motif","motif"],
+      "Active site":["site actif","active site"],"Binding site":["liaison","binding"],
+      Transmembrane:["TM","TM"],"Zinc finger":["Zn","Zn"],"Coiled coil":["coil","coil"],
+      "DNA binding":["ADN","DNA"]};
+    const t=(ABBR[f.type]||[f.type,f.type])[fr?0:1];
     return (f.desc?f.desc.replace(/\s*\d+$/,""):t).slice(0,14);
   };
   const body=sortRows("exon",S.exons).map(e=>{
@@ -129,8 +135,12 @@ export function renderExons(){
 
 export function renderGuides(){
   const fr=S.lang==="fr";
-  const head=fr?["#","Brin","Spacer 20 nt (à commander)","PAM","GC %","OOF","Coupure","Critères","Séquence du donneur"]
-               :["#","Strand","Spacer 20 nt (to order)","PAM","GC %","OOF","Cut","Gates","Donor sequence"];
+  /* The spacer length belongs to the nuclease: 20 nt for SpCas9, 21 for
+     SaCas9, 23 for Cas12a. Hardcoding 20 printed a wrong number on four of
+     the seven nucleases, and tools/prose.mjs does not cover js/ui/. */
+  const sl=NUC(S.cfg.nuc).spacer;
+  const head=fr?["#","Brin",`Spacer ${sl} nt (à commander)`,"PAM","GC %","OOF","Coupure","Critères","Séquence du donneur"]
+               :["#","Strand",`Spacer ${sl} nt (to order)`,"PAM","GC %","OOF","Cut","Gates","Donor sequence"];
   /* Five rows, then a button. A scan of a long exon returns dozens of
      candidates and the table pushed the CRISPOR step off the screen; the
      first five are what anyone reads. The cap is on the DISPLAY only - every
@@ -387,8 +397,9 @@ export function renderFinal(){
   const altEx=short
     ? S.exons.filter(e=>e.score>0&&e.n!==S.exon.n).sort((a,b)=>b.score-a.score||b.cl-a.cl).slice(0,3)
     : [];
-  const head=fr?["Rang","S","Spacer 20 nt","PAM","Brin","RS2","CFD","MIT","OOF","Cadre %","0/1/2/3 MM","Verdict","Valider"]
-               :["Rank","S","Spacer 20 nt","PAM","Strand","RS2","CFD","MIT","OOF","Frame %","0/1/2/3 MM","Verdict","Validate"];
+  const sl=NUC(S.cfg.nuc).spacer;
+  const head=fr?["Rang","S",`Spacer ${sl} nt`,"PAM","Brin","RS2","CFD","MIT","OOF","Cadre %","0/1/2/3 MM","Verdict","Valider"]
+               :["Rank","S",`Spacer ${sl} nt`,"PAM","Strand","RS2","CFD","MIT","OOF","Frame %","0/1/2/3 MM","Verdict","Validate"];
   /* The rejected guides are kept in the table but folded away. On HMMR exon 7
      three guides are ranked and twelve are written off by the off-target gate,
      so the answer sat in the top three rows and the eye had to walk past four

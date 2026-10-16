@@ -210,11 +210,11 @@ export function emptyWhy(gate,mlen,cutM,fr,nJunc,nDown){
   const room=mlen-lo;
   const n=x=>x.toLocaleString(fr?"fr-FR":"en-US");
   if(!gate.fwdTried) return fr
-    ?`<b>La région en aval de la coupure est trop courte.</b> Il reste ${n(room)} nt d'ARNm après la coupure, et il en faut au moins ${Q_ROOM} pour loger un amplicon de ${Q_AMP_MIN} ${bp()} et son amorce inverse. Visez une coupure plus en amont, ou un autre exon.`
-    :`<b>The region downstream of the cut is too short.</b> ${n(room)} nt of mRNA remain after the cut, and at least ${Q_ROOM} are needed to fit a ${Q_AMP_MIN} ${bp()} amplicon and its reverse primer. Aim for a cut further upstream, or another exon.`;
+    ?`<b>La région en aval de la coupure est trop courte.</b> Il reste ${n(room)} nt d'ARNm après la coupure, et il en faut plus de ${Q_ROOM} pour loger un amplicon de ${Q_AMP_MIN} ${bp()} et son amorce inverse. Visez une coupure plus en amont, ou un autre exon.`
+    :`<b>The region downstream of the cut is too short.</b> ${n(room)} nt of mRNA remain after the cut, and more than ${Q_ROOM} are needed to fit a ${Q_AMP_MIN} ${bp()} amplicon and its reverse primer. Aim for a cut further upstream, or another exon.`;
   if(!gate.fwdOk) return fr
     ?`<b>Aucune amorce sens n'est utilisable dans cette région.</b> ${n(gate.fwdTried)} fenêtres de ${Q_LEN_MIN} à ${Q_LEN_MAX} nt ont été testées en aval de la coupure : aucune ne tient à la fois dans la fenêtre de Tm ${Q_TM_MIN}–${Q_TM_MAX} °C et dans les critères de composition — GC 35–65 %, pas d'homopolymère de plus de 5. La séquence y est probablement trop riche ou trop pauvre en GC. Essayez un autre exon.`
-    :`<b>No usable forward primer exists in this region.</b> ${n(gate.fwdTried)} windows of ${Q_LEN_MIN} to ${Q_LEN_MAX} nt were tested downstream of the cut, and none fits both the ${Q_TM_MIN}-${Q_TM_MAX} C Tm window and the composition criteria - GC 35-65 %, no homopolymer longer than 5. The sequence there is probably too GC-rich or too GC-poor. Try another exon.`;
+    :`<b>No usable forward primer exists in this region.</b> ${n(gate.fwdTried)} windows of ${Q_LEN_MIN} to ${Q_LEN_MAX} nt were tested downstream of the cut, and none fits both the ${Q_TM_MIN}-${Q_TM_MAX} °C Tm window and the composition criteria - GC 35-65 %, no homopolymer longer than 5. The sequence there is probably too GC-rich or too GC-poor. Try another exon.`;
   /* Two facts about the transcript are absolute, so they are stated as facts
      rather than as a share of rejections. On a single-exon gene the junction
      gate would kill every pair that reached it - but pairs killed earlier by
@@ -230,11 +230,11 @@ export function emptyWhy(gate,mlen,cutM,fr,nJunc,nDown){
   const killed={order:gate.order,dTm:gate.dTm,dimer:gate.dimer,junction:gate.junction};
   const tot=Object.keys(killed).reduce((a,k)=>a+killed[k],0);
   if(!tot) return fr
-    ?`<b>Aucune amorce inverse n'est utilisable.</b> ${n(gate.fwdOk)} amorces sens passent les critères, mais sur les ${n(gate.revNone)} positions d'extrémité testées, aucune amorce inverse de ${Q_LEN_MIN} à ${Q_LEN_MAX} nt ne tient dans la fenêtre de Tm ${Q_TM_MIN}–${Q_TM_MAX} °C. Essayez un autre exon.`
-    :`<b>No usable reverse primer exists.</b> ${n(gate.fwdOk)} forward primers pass, but across the ${n(gate.revNone)} end positions tested, no reverse primer of ${Q_LEN_MIN} to ${Q_LEN_MAX} nt fits the ${Q_TM_MIN}-${Q_TM_MAX} C Tm window. Try another exon.`;
+        ?`<b>Aucune amorce inverse n'est utilisable.</b> ${n(gate.fwdOk)} amorces sens passent les critères, mais sur les ${n(gate.revNone)} combinaisons amorce sens × longueur d'amplicon testées, aucune amorce inverse de ${Q_LEN_MIN} à ${Q_LEN_MAX} nt ne tient dans la fenêtre de Tm ${Q_TM_MIN}–${Q_TM_MAX} °C. Essayez un autre exon.`
+    :`<b>No usable reverse primer exists.</b> ${n(gate.fwdOk)} forward primers pass, but across the ${n(gate.revNone)} forward-primer-by-amplicon-length combinations tested, no reverse primer of ${Q_LEN_MIN} to ${Q_LEN_MAX} nt fits the ${Q_TM_MIN}-${Q_TM_MAX} °C Tm window. Try another exon.`;
   const LBL={
     order:[`le recouvrement des deux amorces`,`the two primers overlapping`],
-    dTm:[`l'écart de Tm maximal de ${String(Q_DTM_MAX).replace('.',',')} °C entre les deux amorces`,`the ${Q_DTM_MAX} C maximum Tm difference between the two primers`],
+    dTm:[`l'écart de Tm maximal de ${String(Q_DTM_MAX).replace('.',',')} °C entre les deux amorces`,`the ${Q_DTM_MAX} °C maximum Tm difference between the two primers`],
     dimer:[`le test de dimère en 3′`,`the 3′ dimer test`],
     junction:[`l'absence de jonction exon-exon entre les deux amorces`,`the absence of an exon-exon junction between the two primers`]};
   const FIX={
@@ -406,7 +406,13 @@ export async function designQpcr(){
     const okJunc=T.junc.filter(J=>cutM<0||J.at>cutM).map(J=>{
       const L=T.blocks[J.leftExon-1];
       return {left:J.leftExon,right:J.rightExon,intron:J.intron,mPos:J.at,
-              gPos:T.minus?L.gStart:L.gEnd, dCut:cutM>=0?J.at-cutM:null};
+              /* UCSC exons are 0-based half-open, so the last exonic base in TRANSCRIPT
+         order is gEnd on the plus strand (gEnd-1 zero-based, gEnd one-based)
+         and gStart+1 on the minus strand. Reporting gStart gave the first
+         INTRONIC base - one off, on every minus-strand gene, in the single
+         number the catalogue panel tells the reader to trust over the exon
+         number. */
+              gPos:T.minus?L.gStart+1:L.gEnd, dCut:cutM>=0?J.at-cutM:null};
     });
     S.qpcr={gene,species,chrom:loc.chrom,ref:ref.name,cutM,mlen:mr.length,nExons:T.blocks.length,picked,
             nCand:out.length,nIndependent,

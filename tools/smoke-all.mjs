@@ -13,8 +13,28 @@
  * command works in PowerShell, cmd and bash.
  */
 import {spawnSync} from "child_process";
+import fs from "fs";
 import path from "path";
 import {fileURLToPath} from "url";
+
+/* An engine whose build is not on this machine is SKIPPED, not failed. The
+ * header above promised that; until now the run reported FAIL and exited 1,
+ * which turned "the browser was never downloaded" into "the code is broken"
+ * and made `npm run check` red on any machine with Chromium alone. Playwright
+ * tells us where it expects the binary, so existence is the test. */
+async function loadPlaywright(){
+  for(const spec of ["playwright","/opt/npm-tools/node_modules/playwright/index.js"]){
+    try{ const m=await import(spec); return m.default||m; }catch(e){}
+  }
+  return null;
+}
+const PW=await loadPlaywright();
+function installed(engine){
+  if(!PW||!PW[engine]) return null;            // cannot tell: run it and see
+  let exe=null;
+  try{ exe=PW[engine].executablePath(); }catch(e){ return false; }
+  return !!exe&&fs.existsSync(exe);
+}
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 const smoke=path.join(here,"smoke.mjs");
@@ -23,19 +43,27 @@ const ENGINES=(process.argv.slice(2).length?process.argv.slice(2):["chromium","f
 const results=[];
 for(const engine of ENGINES){
   console.log(`\n${"=".repeat(60)}\n  ${engine}\n${"=".repeat(60)}`);
+  if(installed(engine)===false){
+    console.log(`  not installed on this machine - npx playwright install ${engine}`);
+    results.push({engine,status:0,out:"SKIP"});
+    continue;
+  }
   const r=spawnSync(process.execPath,[smoke],{stdio:"inherit",env:{...process.env,ENGINE:engine}});
-  const out=r.status===0?"pass":"FAIL";
-  // A missing browser build is not a test failure; say so plainly rather than
-  // letting an uninstalled engine look like broken code.
-  results.push({engine,status:r.status,out});
+  results.push({engine,status:r.status,out:r.status===0?"pass":"FAIL"});
 }
 
 console.log(`\n${"=".repeat(60)}`);
-let bad=0;
+let bad=0, skipped=[];
 for(const r of results){
   if(r.status!==0) bad++;
-  console.log(`  ${r.out.padEnd(5)} ${r.engine}${r.status!==0?`  (exit ${r.status} - if the browser is not installed, run: npx playwright install ${r.engine})`:""}`);
+  if(r.out==="SKIP") skipped.push(r.engine);
+  console.log(`  ${r.out.padEnd(5)} ${r.engine}${r.status!==0?`  (exit ${r.status})`:""}`);
 }
 console.log(`${"=".repeat(60)}`);
-console.log(bad?`${bad} of ${results.length} engines failed`:`all ${results.length} engines passed`);
+const ran=results.length-skipped.length;
+if(bad) console.log(`${bad} of ${results.length} engines failed`);
+else if(skipped.length) console.log(
+  `${ran} engine${ran===1?"":"s"} passed; NOT TESTED: ${skipped.join(", ")}`+
+  `\n  install them to cover every browser:  npx playwright install ${skipped.join(" ")}`);
+else console.log(`all ${results.length} engines passed`);
 process.exit(bad?1:0);

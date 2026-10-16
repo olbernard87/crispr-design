@@ -262,6 +262,44 @@ async function baseCase(minus){
 
 for(const minus of [false,true]){ await qpcrCase(minus); await baseCase(minus); }
 await singleExonCase();
+/* ---------------- a failed run must not leave the old result behind -----
+ * Five tabs never cleared their state on failure, and applyLang re-renders
+ * every tab that holds a result - so a language switch after a failed run
+ * painted the previous success back over the error. Measured on the Prime tab
+ * by an independent review: a syntax error on screen, a click on EN, and a
+ * pegRNA design for an edit no longer asked for presented as the answer.
+ * Here on the RT-qPCR tab, which this harness already drives. */
+async function staleStateCase(){
+  await boot(false);
+  const site=scanPAM(CHR,0,EX[0][0]+20,EX[0][1]-20,"wt")[0];
+  const R=await pg.evaluate(async({sp})=>{
+    const $=i=>document.getElementById(i);
+    const run=async(seq)=>{ $("qSeq").value=seq; $("goQpcr").click();
+      for(let i=0;i<600&&$("goQpcr").disabled;i++) await new Promise(r=>setTimeout(r,20));
+      await new Promise(r=>setTimeout(r,60)); };
+    document.querySelector('[data-tab="qpcr"]').click();
+    $("qGene").value="SYNTH";
+    await run(sp);                                   // succeeds
+    const ok=($("qOut").innerText||"").length;
+    await run("ACGT");                               // too short: fails
+    const afterFail=($("qOut").innerText||"").trim();
+    const stored=!!window.__crisprDesign.S.qpcr;
+    document.querySelector('[data-lang="en"]').click();
+    await new Promise(r=>setTimeout(r,200));
+    const afterSwitch=($("qOut").innerText||"").trim();
+    document.querySelector('[data-lang="fr"]').click();
+    return {ok,afterFail,stored,afterSwitch,
+            status:($("stQ").textContent||"").trim()};
+  },{sp:site.spacer});
+  add("stale state: the first run really produced a result",R.ok>100,R.ok);
+  add("stale state: a failed run clears the result instead of keeping it",
+      R.stored===false&&R.afterFail==="",{stored:R.stored,out:R.afterFail.slice(0,80)});
+  add("stale state: it says why, in the status line",/sgRNA/i.test(R.status),R.status);
+  add("stale state: a language switch does NOT repaint the old success",
+      R.afterSwitch==="",R.afterSwitch.slice(0,120));
+}
+
+await staleStateCase();
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
 await browser.close(); srv.close();
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);

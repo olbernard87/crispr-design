@@ -1468,12 +1468,37 @@ G("Step 4 refuses our own export, because its name invited the mistake");
    rather than silently stop the file being recognised months later. */
 {
   const ex=readFileSync("js/io/export.js","utf8"), ap=readFileSync("js/app.js","utf8");
-  const hdrs=[...ex.matchAll(/[?:]\[("Rang"|"Rank")[\s\S]*?\]/g)].map(m=>m[0]);
-  ok("both export headers were found in the source",hdrs.length===2,hdrs.length);
-  hdrs.forEach((h,i)=>{
-    const cells=[...h.matchAll(/"([^"]+)"/g)].map(m=>m[1]).join("\t");
-    ok(`the ${i?"English":"French"} export header is recognised as ours`,ownExport(cells),cells.slice(0,80));
+  /* The header is now BUILT, not scraped. Reading it out of the source could
+     only see double-quoted cells, so the moment the spacer column became a
+     template - which it had to, since the length belongs to the nuclease - that
+     cell vanished from the fixture and the detector stopped matching its own
+     export. Calling tableRows() keeps the original intent, that renaming a
+     column must break this test rather than silently stop the file being
+     recognised months later, and it exercises every spacer length. */
+  const {tableRows}=await import("../js/io/export.js");
+  const {S:ST2}=await import("../js/core/state.js");
+  const keep={cfg:ST2.cfg,lang:ST2.lang,final:ST2.final,exon:ST2.exon,loc:ST2.loc,tx:ST2.tx};
+  const hdrFor=(nuc,lang)=>{
+    ST2.cfg={nuc,gene:"X",species:"hg38",deliv:"rnp",n:3};
+    ST2.final=[]; ST2.exon={n:1,len:100,cl:99,pos:.5}; ST2.loc={chrom:"chr1"}; ST2.tx=[];
+    ST2.lang=lang; return tableRows()[0];
+  };
+  ok("both export headers are built, in both languages",
+     hdrFor("wt","fr").length>10&&hdrFor("wt","en").length>10);
+  [["fr","French"],["en","English"]].forEach(([lang,name])=>{
+    const cells=hdrFor("wt",lang).join("\t");
+    ok(`the ${name} export header is recognised as ours`,ownExport(cells),cells.slice(0,80));
   });
+  /* And the spacer length really follows the nuclease, which is the number that
+     was hardcoded at 20 on four of the seven. */
+  [["wt",20],["sa",21],["cas12a",23]].forEach(([nuc,len])=>{
+    const cell=hdrFor(nuc,"fr").find(c=>/Spacer/.test(c));
+    ok(`the ${nuc} header states its own ${len} nt spacer`,
+       cell===`Spacer ${len} nt À COMMANDER`,cell);
+    ok(`...and the detector still recognises it`,
+       ownExport(hdrFor(nuc,"fr").join("\t")));
+  });
+  Object.assign(ST2,keep);
   ok("so is the provenance stamp, whatever the header says",
      ownExport("anything at all\nCRISPOR + crispr-design.fr"));
   /* The expensive half of a detector is what it must NOT catch. */
@@ -1735,9 +1760,14 @@ G("Final table: the columns stay in step with each other");
 {
   const r=readFileSync("js/ui/render.js","utf8"), so=readFileSync("js/ui/sort.js","utf8");
   const seg=r.slice(r.indexOf("function renderFinal"));
-  const n=(re,sep)=>{ const m=seg.match(re); return m?(m[0].split(sep).length):0; };
-  const headFr=n(/\["Rang","S",[^\]]*\]/,'","');
-  const headEn=n(/\["Rank","S",[^\]]*\]/,'","');
+  /* Counts ENTRIES, not quote characters. Splitting on '","' meant a header
+     cell written as a template - which it must be, now that the spacer length
+     comes from the nuclease - silently vanished from the count. Still a source
+     regex, and still the wrong shape for the same reason as the others in this
+     file; it belongs in the batch that makes these arrays callable. */
+  const n=(re)=>{ const m=seg.match(re); return m?m[0].split(/,(?=[`"])/).length:0; };
+  const headFr=n(/\["Rang","S",[^\]]*\]/);
+  const headEn=n(/\["Rank","S",[^\]]*\]/);
   const hk=n(/const hk=\[[^\]]*\]/,'","');
   const hcls=(seg.match(/const hcls=\[[^\]]*\]/)||[""])[0].split(",").length;
   const row=seg.slice(seg.indexOf("return `<tr class="),seg.indexOf('}).join("")'));

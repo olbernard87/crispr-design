@@ -6,8 +6,8 @@ import {VERSION} from "../version.js";
 export function tableRows(){
   const fr=S.lang==="fr";
   const hdr=fr
-   ?["Rang","Verdict","Score S","Gène","Espèce","Génome","Exon","Transcrits ciblés","Longueur exon","% CDS","Brin","Chrom","Coupure (1-based)","Spacer 20 nt À COMMANDER","PAM NGG — NE PAS COMMANDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM","Off-targets exoniques à 3 MM","Délivrance","Nucléase","Source des scores"]
-   :["Rank","Verdict","Score S","Gene","Species","Genome","Exon","Transcripts hit","Exon length","% CDS","Strand","Chrom","Cut (1-based)","Spacer 20 nt TO ORDER","PAM NGG — DO NOT ORDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM","Exonic off-targets at 3 MM","Delivery","Nuclease","Score source"];
+   ?["Rang","Verdict","Score S","Gène","Espèce","Génome","Exon","Transcrits ciblés","Longueur exon","% CDS","Brin","Chrom","Coupure (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt À COMMANDER`,"PAM NGG — NE PAS COMMANDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM","Off-targets exoniques à 3 MM","Délivrance","Nucléase","Source des scores"]
+   :["Rank","Verdict","Score S","Gene","Species","Genome","Exon","Transcripts hit","Exon length","% CDS","Strand","Chrom","Cut (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt TO ORDER`,"PAM NGG — DO NOT ORDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM","Exonic off-targets at 3 MM","Delivery","Nuclease","Score source"];
   /* Every RANKED guide, not just the first cfg.n. The screen tells the user
      "les prédicteurs on-target sont faibles : la réserve existe pour ça", and
      then the file they actually order from silently dropped every backup -
@@ -121,7 +121,7 @@ function sanger(fr){
   ];
   const hdr=fr
    ?["Paire","Sens","Séquence 5'->3'","Longueur","Tm (°C)","GC %","Amplicon (pb)","Coupure depuis F (pb)","Hybridation (°C)"]
-   :["Pair","Direction","Sequence 5'->3'","Length","Tm (C)","GC %","Amplicon (bp)","Cut from F (bp)","Annealing (C)"];
+   :["Pair","Direction","Sequence 5'->3'","Length","Tm (°C)","GC %","Amplicon (bp)","Cut from F (bp)","Annealing (°C)"];
   const rows=P.picked.flatMap((p,i)=>{
     const ta=Math.round(Math.min(p.F.tm,p.R.tm)+(P.pol==="q5"?3:1));
     return [[i+1,"FORWARD",p.F.seq,p.F.seq.length,d1(p.F.tm),n1(p.F.gc),p.amp,p.toCut,ta],
@@ -159,7 +159,7 @@ function excision(fr){
    ?["Paire","Guide","Spacer À COMMANDER","PAM — NE PAS COMMANDER","Brin","GC %","Coupure (1-based)",
      "Délétion (pb)","Amorce PCR 5'->3'","Tm (°C)","Produit sauvage (pb)","Produit délété (pb)"]
    :["Pair","Guide","Spacer TO ORDER","PAM — DO NOT ORDER","Strand","GC %","Cut (1-based)",
-     "Deletion (bp)","PCR primer 5'->3'","Tm (C)","WT product (bp)","Deleted product (bp)"];
+     "Deletion (bp)","PCR primer 5'->3'","Tm (°C)","WT product (bp)","Deleted product (bp)"];
   const rows=E.picked.flatMap((p,i)=>[
     [i+1,fr?"amont":"upstream",(p.g1.needG?"g":"")+p.g1.spacer,p.g1.pam,p.g1.strand,n1(p.g1.gc),p.g1.cut+1,
      p.del,p.pcr?p.pcr.F.seq:"",p.pcr?d1(p.pcr.F.tm):"",p.pcr?p.pcr.wt:"",p.pcr?p.pcr.mut:""],

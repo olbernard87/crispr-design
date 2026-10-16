@@ -37,7 +37,12 @@ async function fileToText(file){
 export function ownExport(text){
   const t=String(text||"").slice(0,8000);
   if(/crispr-design\.fr/i.test(t)) return true;
-  return /\bScore S\b/.test(t)&&/Spacer 20 nt (À COMMANDER|TO ORDER)/i.test(t);
+  /* The length belongs to the nuclease - 20 for SpCas9, 21 for SaCas9, 23 for
+     Cas12a - so matching a literal 20 stopped recognising our own export the
+     moment the header started telling the truth. That failure is the one this
+     detector exists to prevent: the user pastes our workbook into the CRISPOR
+     box and is told no columns were recognised. */
+  return /\bScore S\b/.test(t)&&/Spacer \d+ nt (À COMMANDER|TO ORDER)/i.test(t);
 }
 
 export async function loadCrisporFile(file){
