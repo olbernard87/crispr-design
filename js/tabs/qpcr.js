@@ -99,6 +99,18 @@ export const ARM_BLOCK=10, ARM_PRIMES=15;
  * run these values carry real uncertainty and the margin is deliberately wide. */
 export const TA_QPCR=60, TM_MARGIN=15;
 
+/* The search envelope, named once. These numbers were literals in the loop and
+ * typed again into the no-candidate message, which tools/prose.mjs exists to
+ * catch: a message quoting 200 bp while the loop searched to 180 is worse than
+ * no message. The loop and the prose now read the same constants, and the
+ * tests assert the constants rather than the literal spelling - the same
+ * lesson the reverse-primer assertion taught earlier in this file. */
+export const Q_LEN_MIN=18, Q_LEN_MAX=25;      // primer length, both primers
+export const Q_TM_MIN=58, Q_TM_MAX=63;        // primer Tm window
+export const Q_AMP_MIN=70, Q_AMP_MAX=200;     // cDNA amplicon, standard qPCR range
+export const Q_DTM_MAX=1.5;                   // Tm difference between the two primers
+export const Q_ROOM=90;                       // mRNA needed downstream of the cut
+
 /* The perfect 3' run a straddling primer actually has on genomic DNA: its arm
  * on the far exon, plus every base beyond the junction that happens to match
  * the intron. `mr` and the junction's contL/contR are what make this a
@@ -319,11 +331,11 @@ export function emptyWhy(gate,mlen,cutM,fr,nJunc,nDown){
   const room=mlen-lo;
   const n=x=>x.toLocaleString(fr?"fr-FR":"en-US");
   if(!gate.fwdTried) return fr
-    ?`<b>La région en aval de la coupure est trop courte.</b> Il reste ${n(room)} nt d'ARNm après la coupure, et il en faut au moins 90 pour loger un amplicon de 70 pb et son amorce inverse. Visez une coupure plus en amont, ou un autre exon.`
-    :`<b>The region downstream of the cut is too short.</b> ${n(room)} nt of mRNA remain after the cut, and at least 90 are needed to fit a 70 bp amplicon and its reverse primer. Aim for a cut further upstream, or another exon.`;
+    ?`<b>La région en aval de la coupure est trop courte.</b> Il reste ${n(room)} nt d'ARNm après la coupure, et il en faut au moins ${Q_ROOM} pour loger un amplicon de ${Q_AMP_MIN} ${bp()} et son amorce inverse. Visez une coupure plus en amont, ou un autre exon.`
+    :`<b>The region downstream of the cut is too short.</b> ${n(room)} nt of mRNA remain after the cut, and at least ${Q_ROOM} are needed to fit a ${Q_AMP_MIN} ${bp()} amplicon and its reverse primer. Aim for a cut further upstream, or another exon.`;
   if(!gate.fwdOk) return fr
-    ?`<b>Aucune amorce sens n'est utilisable dans cette région.</b> ${n(gate.fwdTried)} fenêtres de 18 à 25 nt ont été testées en aval de la coupure : aucune ne tient à la fois dans la fenêtre de Tm 58–63 °C et dans les critères de composition — GC 35–65 %, pas d'homopolymère de plus de 5. La séquence y est probablement trop riche ou trop pauvre en GC. Essayez un autre exon.`
-    :`<b>No usable forward primer exists in this region.</b> ${n(gate.fwdTried)} windows of 18 to 25 nt were tested downstream of the cut, and none fits both the 58-63 C Tm window and the composition criteria - GC 35-65 %, no homopolymer longer than 5. The sequence there is probably too GC-rich or too GC-poor. Try another exon.`;
+    ?`<b>Aucune amorce sens n'est utilisable dans cette région.</b> ${n(gate.fwdTried)} fenêtres de ${Q_LEN_MIN} à ${Q_LEN_MAX} nt ont été testées en aval de la coupure : aucune ne tient à la fois dans la fenêtre de Tm ${Q_TM_MIN}–${Q_TM_MAX} °C et dans les critères de composition — GC 35–65 %, pas d'homopolymère de plus de 5. La séquence y est probablement trop riche ou trop pauvre en GC. Essayez un autre exon.`
+    :`<b>No usable forward primer exists in this region.</b> ${n(gate.fwdTried)} windows of ${Q_LEN_MIN} to ${Q_LEN_MAX} nt were tested downstream of the cut, and none fits both the ${Q_TM_MIN}-${Q_TM_MAX} C Tm window and the composition criteria - GC 35-65 %, no homopolymer longer than 5. The sequence there is probably too GC-rich or too GC-poor. Try another exon.`;
   /* Two facts about the transcript are absolute, so they are stated as facts
      rather than as a share of rejections. On a single-exon gene the junction
      gate would kill every pair that reached it - but pairs killed earlier by
@@ -339,19 +351,19 @@ export function emptyWhy(gate,mlen,cutM,fr,nJunc,nDown){
   const killed={order:gate.order,dTm:gate.dTm,dimer:gate.dimer,junction:gate.junction};
   const tot=Object.keys(killed).reduce((a,k)=>a+killed[k],0);
   if(!tot) return fr
-    ?`<b>Aucune amorce inverse n'est utilisable.</b> ${n(gate.fwdOk)} amorces sens passent les critères, mais sur les ${n(gate.revNone)} positions d'extrémité testées, aucune amorce inverse de 18 à 25 nt ne tient dans la fenêtre de Tm 58–63 °C. Essayez un autre exon.`
-    :`<b>No usable reverse primer exists.</b> ${n(gate.fwdOk)} forward primers pass, but across the ${n(gate.revNone)} end positions tested, no reverse primer of 18 to 25 nt fits the 58-63 C Tm window. Try another exon.`;
+    ?`<b>Aucune amorce inverse n'est utilisable.</b> ${n(gate.fwdOk)} amorces sens passent les critères, mais sur les ${n(gate.revNone)} positions d'extrémité testées, aucune amorce inverse de ${Q_LEN_MIN} à ${Q_LEN_MAX} nt ne tient dans la fenêtre de Tm ${Q_TM_MIN}–${Q_TM_MAX} °C. Essayez un autre exon.`
+    :`<b>No usable reverse primer exists.</b> ${n(gate.fwdOk)} forward primers pass, but across the ${n(gate.revNone)} end positions tested, no reverse primer of ${Q_LEN_MIN} to ${Q_LEN_MAX} nt fits the ${Q_TM_MIN}-${Q_TM_MAX} C Tm window. Try another exon.`;
   const LBL={
     order:[`le recouvrement des deux amorces`,`the two primers overlapping`],
-    dTm:[`l'écart de Tm maximal de 1,5 °C entre les deux amorces`,`the 1.5 C maximum Tm difference between the two primers`],
+    dTm:[`l'écart de Tm maximal de ${String(Q_DTM_MAX).replace('.',',')} °C entre les deux amorces`,`the ${Q_DTM_MAX} C maximum Tm difference between the two primers`],
     dimer:[`le test de dimère en 3′`,`the 3′ dimer test`],
     junction:[`l'absence de jonction exon-exon entre les deux amorces`,`the absence of an exon-exon junction between the two primers`]};
   const FIX={
     order:[`Réduisez l'exigence sur l'amplicon en visant une coupure plus en amont.`,`Aim for a cut further upstream, which widens the usable amplicon window.`],
     dTm:[`La séquence disponible ne permet pas d'apparier les deux Tm. Un autre exon donnera d'autres options.`,`The available sequence cannot match the two Tm values. Another exon will give other options.`],
     dimer:[`Les amorces possibles se replient l'une sur l'autre par leur extrémité 3′. Un autre exon donnera d'autres options.`,`The possible primers fold onto each other at their 3′ ends. Another exon will give other options.`],
-    junction:[`Des jonctions existent en aval de votre coupure, mais aucune ne tombe entre deux amorces valides dans un amplicon de 70 à 200 pb : elles sont trop éloignées les unes des autres. Visez un exon plus en amont, ou une coupure plus proche d'une jonction.`,
-              `Junctions do exist downstream of your cut, but none falls between two valid primers inside a 70 to 200 bp amplicon: they are too far apart. Aim for an exon further upstream, or a cut closer to a junction.`]};
+    junction:[`Des jonctions existent en aval de votre coupure, mais aucune ne tombe entre deux amorces valides dans un amplicon de ${Q_AMP_MIN} à ${Q_AMP_MAX} ${bp()} : elles sont trop éloignées les unes des autres. Visez un exon plus en amont, ou une coupure plus proche d'une jonction.`,
+              `Junctions do exist downstream of your cut, but none falls between two valid primers inside a ${Q_AMP_MIN} to ${Q_AMP_MAX} ${bp()} amplicon: they are too far apart. Aim for an exon further upstream, or a cut closer to a junction.`]};
   let worst="order";
   for(const k in killed) if(killed[k]>killed[worst]) worst=k;
   const pct=Math.round(100*killed[worst]/tot);
@@ -406,10 +418,10 @@ export async function designQpcr(){
       let v=revCache[re];
       if(v===undefined){
         v=[];
-        for(let rl=18;rl<=25;rl++){
+        for(let rl=Q_LEN_MIN;rl<=Q_LEN_MAX;rl++){
           const rs=re-rl+1; if(rs<0) continue;
           const P=mk(RC(mr.slice(rs,re+1)));
-          if(P.ok&&P.tm>=58&&P.tm<=63) v.push({P,rs});
+          if(P.ok&&P.tm>=Q_TM_MIN&&P.tm<=Q_TM_MAX) v.push({P,rs});
         }
         revCache[re]=v;
       }
@@ -431,13 +443,13 @@ export async function designQpcr(){
      * it can only fire once a pair has already passed every gate, which cannot
      * happen in the empty-pool case this report serves. */
     const gate={fwdTried:0,fwdOk:0,revNone:0,order:0,dTm:0,dimer:0,junction:0};
-    for(let fs=lo;fs<mr.length-90;fs++){
-      for(let fl=18;fl<=25;fl++){
+    for(let fs=lo;fs<mr.length-Q_ROOM;fs++){
+      for(let fl=Q_LEN_MIN;fl<=Q_LEN_MAX;fl++){
         gate.fwdTried++;
         const F2=mk(mr.slice(fs,fs+fl));
-        if(!F2.ok||F2.tm<58||F2.tm>63) continue;
+        if(!F2.ok||F2.tm<Q_TM_MIN||F2.tm>Q_TM_MAX) continue;
         gate.fwdOk++;
-        for(let amp=70;amp<=200;amp++){
+        for(let amp=Q_AMP_MIN;amp<=Q_AMP_MAX;amp++){
           const re=fs+amp-1;
           if(re>=mr.length) break;
           let best=null;
@@ -446,7 +458,7 @@ export async function designQpcr(){
           // Same primers, same rl order, so the tie-break below is unchanged.
           for(const {P:R2,rs} of revs){
             if(rs<=fs+fl){ gate.order++; continue; }
-            if(Math.abs(F2.tm-R2.tm)>1.5){ gate.dTm++; continue; }
+            if(Math.abs(F2.tm-R2.tm)>Q_DTM_MAX){ gate.dTm++; continue; }
             if(dimer3(F2.seq,R2.seq)){ gate.dimer++; continue; }
             /* Keep the reverse primer that MATCHES the forward one best, not
                the first length that happens to pass. The loop used to break on
@@ -834,6 +846,7 @@ export async function verifyPrimers(){
   const F=$("vF").value.toUpperCase().replace(/[^ACGT]/g,"");
   const R=$("vR").value.toUpperCase().replace(/[^ACGT]/g,"");
   $("vOut").innerHTML="";
+  S.verify=null;
   if(!gene){ say("stV",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
   if(!F||!R){ say("stV",fr?"Collez les deux amorces.":"Paste both primers.",true); return; }
   $("goVerify").disabled=true;
@@ -853,11 +866,11 @@ export async function verifyPrimers(){
     const T=splice(ref,dna,a);
     const V=verifyPair(T,F,R,dna);
     say("stV","");
-    if(V.error){
-      $("vOut").innerHTML=`<div class="note warn"><b>${fr?"Ces amorces n'ont pas pu être localisées.":"These primers could not be located."}</b> `
-        +locateMsg(V.error,V,fr,gene,ref.name)+`</div>`;
-      return;
-    }
+    /* The outcome is STORED whether it succeeded or failed, and rendered from
+       that store - the error included. Keeping only successes there left the
+       previous result in S.verify, and applyLang re-renders every tab that
+       holds one, so switching language after a failed check painted a stale
+       success over the error message. Found by tools/e2e-verify.mjs. */
     S.verify={gene,species,ref:ref.name,nExons:T.blocks.length,mlen:T.mrna.length,F,R,V};
     renderVerify();
   }catch(e){ say("stV",F().net+" ("+e.message+")",true); }
@@ -867,6 +880,13 @@ export async function verifyPrimers(){
 export function renderVerify(){
   const Vs=S.verify; if(!Vs) return;
   const fr=S.lang==="fr", p=Vs.V;
+  if(p.error){
+    $("vOut").innerHTML=`<div class="note warn"><b>${fr
+      ?"Ces amorces n'ont pas pu être localisées."
+      :"These primers could not be located."}</b> `
+      +locateMsg(p.error,p,fr,Vs.gene,Vs.ref)+`</div>`;
+    return;
+  }
   const row=(lab,pr)=>`<tr><td><b>${lab}</b></td><td class="seq">${pr.seq}</td>
     <td class="num-c">${pr.seq.length}</td><td class="num-c">${pr.tm.toFixed(1)}</td>
     <td class="num-c">${Math.round(pr.gc)}</td>

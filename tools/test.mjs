@@ -302,7 +302,8 @@ G("RT-qPCR: junction geometry and 3' end quality");
    right. The guard reads st<=at-6 && en>=at+5, which LOOKS asymmetric and is
    not: both reduce to at least 6 nt on each side. Pinned because the next
    person to read it will suspect an off-by-one, as I did. */
-const {gdnaCall,ARM_BLOCK,ARM_PRIMES,TA_QPCR,TM_MARGIN,gWords}=await import("../js/tabs/qpcr.js");
+const {gdnaCall,ARM_BLOCK,ARM_PRIMES,TA_QPCR,TM_MARGIN,gWords,
+       Q_LEN_MIN,Q_LEN_MAX,Q_TM_MIN,Q_TM_MAX,Q_AMP_MIN,Q_AMP_MAX,Q_DTM_MAX,Q_ROOM}=await import("../js/tabs/qpcr.js");
 const AT=100;
 const J1=[{at:AT,leftExon:1,rightExon:2,intron:3000}];
 const call=(fs,fe,rs,re,amp)=>gdnaCall(J1,fs,fe,rs,re,amp);
@@ -516,12 +517,16 @@ ok("the reverse primer is chosen by dTm, not by the first length that passes",
 ok("...and the old break-on-first-hit is gone",
    !/out\.push\(\{F:F2[\s\S]{0,120}\n\s*break;/.test(qpcrSrc));
 /* qPCR keeps a tight window for a real reason, unlike Sanger. */
-/* Both primers are gated, but the reverse candidates are now built up front
-   so its gate reads positively. Counting one spelling made this assertion a
-   test of the syntax rather than of the rule. */
-const tmGates=(qpcrSrc.match(/tm<58\|\|\w+\.tm>63/g)||[]).length
-             +(qpcrSrc.match(/tm>=58&&\w+\.tm<=63/g)||[]).length;
-ok("RT-qPCR keeps its own tight 58-63 window on both primers",tmGates===2,tmGates);
+/* Both primers are gated, but the reverse candidates are built up front so its
+   gate reads positively. Counting one spelling made this assertion a test of
+   the syntax rather than of the rule - and it broke again when the literals
+   became named constants, which is the same lesson a third time. It now checks
+   the VALUES, and that both gates read them from the constants. */
+ok("RT-qPCR keeps its own tight 58-63 window on both primers",
+   Q_TM_MIN===58&&Q_TM_MAX===63
+   &&(qpcrSrc.match(/tm<Q_TM_MIN\|\|\w+\.tm>Q_TM_MAX/g)||[]).length===1
+   &&(qpcrSrc.match(/tm>=Q_TM_MIN&&\w+\.tm<=Q_TM_MAX/g)||[]).length===1,
+   {Q_TM_MIN,Q_TM_MAX});
 /* The reverse candidates must be built once per end position, not rebuilt in
    the innermost loop: measured at 7.24 million primerStats calls and 23.8 s
    on CFTR in the browser, against 94632 calls hoisted. */
@@ -537,7 +542,17 @@ ok("reverse primers are built once per end position, not inside the pairing",
 ok("...and nothing recomputes a reverse primer inside the amp loop",
    !/for\(let amp[\s\S]{0,400}mk\(RC\(/.test(qpcrSrc));
 /* Amplicon bounds: 70-200 bp is the standard qPCR range. */
-ok("the amplicon search is the standard 70-200 bp",/amp=70;amp<=200/.test(qpcrSrc));
+ok("the amplicon search is the standard 70-200 bp",
+   Q_AMP_MIN===70&&Q_AMP_MAX===200&&/amp=Q_AMP_MIN;amp<=Q_AMP_MAX/.test(qpcrSrc),
+   {Q_AMP_MIN,Q_AMP_MAX});
+/* The envelope the no-candidate message quotes must be the envelope searched:
+   tools/prose.mjs rejects a typed number, and these pin the values it reads. */
+ok("...and the rest of the envelope is named, not typed",
+   Q_LEN_MIN===18&&Q_LEN_MAX===25&&Q_DTM_MAX===1.5&&Q_ROOM===90,
+   {Q_LEN_MIN,Q_LEN_MAX,Q_DTM_MAX,Q_ROOM});
+ok("...and the loop reads every one of them",
+   [/fl=Q_LEN_MIN;fl<=Q_LEN_MAX/,/rl=Q_LEN_MIN;rl<=Q_LEN_MAX/,
+    /mr\.length-Q_ROOM/,/>Q_DTM_MAX/].every(r=>r.test(qpcrSrc)));
 
 /* ------------------------------------------------------------------ *
  * Base editing. 187 lines that had no tests and had never been reviewed.

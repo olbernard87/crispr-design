@@ -20,6 +20,7 @@
 import http from "http"; import fs from "fs"; import path from "path";
 import {RC} from "../js/bio/seq.js";
 import {scanPAM} from "../js/bio/nucleases.js";
+import {CHR,EX,EX_ONE,CDS_START,CDS_END,COMP,tx,spliceMine} from "./synth-gene.mjs";
 
 async function loadPlaywright(){
   for(const spec of ["playwright","/opt/npm-tools/node_modules/playwright/index.js"]){
@@ -44,42 +45,7 @@ const PORT=srv.address().port;
 let n=0,p=0;
 const add=(name,c,extra="")=>{n++;console.log(`${c?"PASS":"FAIL"} [${ENGINE}] ${name}`+(c?"":"  "+JSON.stringify(extra)));if(c)p++;};
 
-let rng=991177;
-const rnd=()=>((rng=(rng*1103515245+12345)&0x7fffffff)/0x7fffffff);
-const CHR=Array.from({length:7000},()=>"ACGT"[Math.floor(rnd()*4)]).join("");
-const EX=[[1000,1300],[2200,2600],[4000,4400]];      // 0-based half-open
-const CDS_START=1060, CDS_END=4340;
-const COMP={A:"T",T:"A",G:"C",C:"G"};
-
-function tx(minus,exons){
-  const E=exons||EX;
-  return {chrom:"chr1",chromStart:1000,chromEnd:4400,thickStart:CDS_START,thickEnd:CDS_END,
-    strand:minus?"-":"+",name:"synth.1",geneName:"SYNTH",transcriptType:"protein_coding",
-    blockCount:E.length,chromStarts:E.map(e=>e[0]-1000).join(",")+",",
-    blockSizes:E.map(e=>e[1]-e[0]).join(",")+",",tag:"MANE_Select"};
-}
-
-/* One exon covering the whole locus: a gene on which NO RT-qPCR pair can
- * discriminate genomic DNA, since there is no junction to cross. The tab used
- * to answer that with a guess - "the gene may be single-exon, or the 3' region
- * too short" - and must now name the constraint and say what it means. */
-const EX_ONE=[[1000,4400]];
-
 /* My own splice and my own CDS, from the exon table. */
-function spliceMine(minus){
-  const order=EX.map((_,i)=>i).sort((a,b)=>minus?EX[b][0]-EX[a][0]:EX[a][0]-EX[b][0]);
-  let mrna="",acc=0; const junc=[];
-  order.forEach((k,i)=>{
-    let seg=CHR.slice(EX[k][0],EX[k][1]);
-    if(minus) seg=RC(seg);
-    acc+=seg.length; mrna+=seg;
-    if(i<order.length-1){
-      const nx=order[i+1];
-      junc.push({at:acc, intron: minus?(EX[k][0]-EX[nx][1]):(EX[nx][0]-EX[k][1])});
-    }
-  });
-  return {mrna,junc};
-}
 function cdsMine(minus){
   const g=[];
   for(const [a,b] of EX){ const x=Math.max(a,CDS_START), y=Math.min(b,CDS_END);
