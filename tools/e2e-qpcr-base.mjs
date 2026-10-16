@@ -51,12 +51,19 @@ const EX=[[1000,1300],[2200,2600],[4000,4400]];      // 0-based half-open
 const CDS_START=1060, CDS_END=4340;
 const COMP={A:"T",T:"A",G:"C",C:"G"};
 
-function tx(minus){
+function tx(minus,exons){
+  const E=exons||EX;
   return {chrom:"chr1",chromStart:1000,chromEnd:4400,thickStart:CDS_START,thickEnd:CDS_END,
     strand:minus?"-":"+",name:"synth.1",geneName:"SYNTH",transcriptType:"protein_coding",
-    blockCount:EX.length,chromStarts:EX.map(e=>e[0]-1000).join(",")+",",
-    blockSizes:EX.map(e=>e[1]-e[0]).join(",")+",",tag:"MANE_Select"};
+    blockCount:E.length,chromStarts:E.map(e=>e[0]-1000).join(",")+",",
+    blockSizes:E.map(e=>e[1]-e[0]).join(",")+",",tag:"MANE_Select"};
 }
+
+/* One exon covering the whole locus: a gene on which NO RT-qPCR pair can
+ * discriminate genomic DNA, since there is no junction to cross. The tab used
+ * to answer that with a guess - "the gene may be single-exon, or the 3' region
+ * too short" - and must now name the constraint and say what it means. */
+const EX_ONE=[[1000,4400]];
 
 /* My own splice and my own CDS, from the exon table. */
 function spliceMine(minus){
@@ -86,7 +93,7 @@ const browser=await pw[ENGINE].launch();
 const pg=await browser.newPage();
 const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
 
-async function boot(minus){
+async function boot(minus,exons){
   await pg.addInitScript(({CHR,T})=>{
     window.fetch=async(url)=>{
       const u=new URL(String(url)), q=u.searchParams, body={};
@@ -95,7 +102,7 @@ async function boot(minus){
       else if(u.pathname==="/getData/sequence") body.dna=CHR.slice(+q.get("start"),+q.get("end"));
       return {ok:true,status:200,json:async()=>body};
     };
-  },{CHR,T:tx(minus)});
+  },{CHR,T:tx(minus,exons)});
   await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
 }
 
@@ -199,6 +206,39 @@ async function qpcrCase(minus){
   }
 }
 
+/* ---------------- single-exon gene: the pool must explain itself ------- */
+async function singleExonCase(){
+  await boot(false,EX_ONE);
+  const site=scanPAM(CHR,0,1100,1400,"wt")[0];
+  const R=await pg.evaluate(async({sp})=>{
+    document.querySelector('[data-tab="qpcr"]').click();
+    document.getElementById("qGene").value="SYNTH";
+    document.getElementById("qSeq").value=sp;
+    document.getElementById("goQpcr").click();
+    for(let i=0;i<600&&document.getElementById("goQpcr").disabled;i++)
+      await new Promise(r=>setTimeout(r,20));
+    await new Promise(r=>setTimeout(r,80));
+    const S=window.__crisprDesign.S;
+    return {pairs:S.qpcr?S.qpcr.picked.length:0,
+            msg:(document.getElementById("qOut").textContent||"").replace(/\s+/g," ").trim()};
+  },{sp:site.spacer});
+  add("single-exon gene, RT-qPCR: no pair is offered",R.pairs===0,R.pairs);
+  add("single-exon gene, RT-qPCR: the message names a constraint, not a maybe",
+      R.msg.length>80&&!/peut-\u00eatre|may be/.test(R.msg),R.msg.slice(0,170));
+  add("single-exon gene, RT-qPCR: it names the missing junction",
+      /jonction|junction/.test(R.msg),R.msg.slice(0,170));
+  add("single-exon gene, RT-qPCR: a DNase and a no-RT control are named as the only guarantee",
+      /DNase/.test(R.msg)&&/transcriptase/.test(R.msg),R.msg.slice(-180));
+  /* No percentage here on purpose: a share of rejections would understate an
+     absolute fact. Pairs killed earlier by dTm or by a dimer never reach the
+     junction gate, so the measured share came out at 56 % on this very gene -
+     where the true answer is that there is no junction at all. */
+  add("single-exon gene, RT-qPCR: it states the fact instead of a share of rejections",
+      !/%/.test(R.msg)&&/un seul exon|a single exon/.test(R.msg),R.msg.slice(0,170));
+  add("single-exon gene, RT-qPCR: it says plainly that no pair can discriminate",
+      /aucune paire|no primer pair/.test(R.msg),R.msg.slice(0,170));
+}
+
 /* ---------------- base editing (iSTOP) ---------------- */
 async function baseCase(minus){
   const who=minus?"minus gene":"plus gene";
@@ -255,6 +295,7 @@ async function baseCase(minus){
 }
 
 for(const minus of [false,true]){ await qpcrCase(minus); await baseCase(minus); }
+await singleExonCase();
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
 await browser.close(); srv.close();
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);

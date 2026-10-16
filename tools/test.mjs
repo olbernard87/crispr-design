@@ -474,7 +474,7 @@ ok("a primer covering two junctions is judged on the arm closest to its 3' end",
 /* Import the REAL picker. The first version of this block reimplemented it
    here, so reverting the fix in js/tabs/qpcr.js left every assertion passing -
    the test was checking its own copy. */
-const {pickPairs,pickDropped,badGdna,locatePair,verifyPair}=await import("../js/tabs/qpcr.js");
+const {pickPairs,pickDropped,badGdna,locatePair,verifyPair,emptyWhy}=await import("../js/tabs/qpcr.js");
 const pick=cands=>{const r=pickPairs(cands);return {picked:r.picked,nInd:r.nIndependent};};
 const mkP=(fs,i)=>({fs,F:{seq:"F"+i},R:{seq:"R"+i}});
 const clustered=[427,428,429,430,431,432,433,434].map(mkP);
@@ -525,8 +525,15 @@ ok("RT-qPCR keeps its own tight 58-63 window on both primers",tmGates===2,tmGate
 /* The reverse candidates must be built once per end position, not rebuilt in
    the innermost loop: measured at 7.24 million primerStats calls and 23.8 s
    on CFTR in the browser, against 94632 calls hoisted. */
+/* Tests the RULE, not the spelling: the candidates are cached and revFor is
+   called once per end position. It used to pin the exact for-of header, so
+   hoisting the call into a local - needed to count end positions that offer no
+   reverse primer at all - failed an assertion while the rule still held. The
+   comment above this block warns against exactly that. */
 ok("reverse primers are built once per end position, not inside the pairing",
-   /revCache/.test(qpcrSrc)&&/for\(const \{P:R2,rs\} of revFor\(re\)\)/.test(qpcrSrc));
+   /revCache/.test(qpcrSrc)
+   &&(qpcrSrc.match(/revFor\(re\)/g)||[]).length===1
+   &&/for\(const \{P:R2,rs\} of (revFor\(re\)|revs)\)/.test(qpcrSrc));
 ok("...and nothing recomputes a reverse primer inside the amp loop",
    !/for\(let amp[\s\S]{0,400}mk\(RC\(/.test(qpcrSrc));
 /* Amplicon bounds: 70-200 bp is the standard qPCR range. */
@@ -1944,6 +1951,92 @@ G("RT-qPCR: checking a pair the user already holds");
      verifyPair(T,intronic,R,"ZZZ"+intronic+"ZZZ").error==="fwdIntronic");
   ok("...while one found nowhere stays a plain missing primer",
      verifyPair(T,intronic,R,"ZZZZZZ").error==="fwdMissing");
+}
+
+G("RT-qPCR: an empty pool names the constraint that emptied it");
+
+/* The tab used to answer "the gene may be single-exon, or the 3' region too
+   short" - a guess, with no measurement behind it, while the Sanger tab 200
+   lines away counted its rejections and named the binding constraint. These
+   pin the four branches, and that only the pair-level counters feed the
+   percentage: fwdTried, fwdOk and revNone live at outer loop levels, so
+   folding them in would divide by the wrong denominator. */
+{
+  const z={fwdTried:0,fwdOk:0,revNone:0,order:0,dTm:0,dimer:0,junction:0};
+  const txt=(g,mlen,cut,fr)=>emptyWhy(g,mlen,cut,fr).replace(/<[^>]*>/g,"");
+  const both=(g,mlen,cut)=>txt(g,mlen,cut,true)+" || "+txt(g,mlen,cut,false);
+
+  ok("a window too short to hold an amplicon says so, with the nt that remain",
+     /50 nt/.test(txt(z,1000,950,true))&&/50 nt/.test(txt(z,1000,950,false)),
+     txt(z,1000,950,true).slice(0,70));
+  ok("...and it is reported before any constraint, since no pair was formed",
+     /trop courte/.test(txt(z,1000,950,true))&&/too short/.test(txt(z,1000,950,false)));
+
+  const fwd={...z,fwdTried:4200};
+  /* French grouping uses a narrow no-break space, not a plain one, so the
+     count is compared with the separators stripped. */
+  const bare=t=>t.replace(/[\s\u00a0\u202f]/g,"");
+  ok("no usable forward primer names the Tm window and the count tried",
+     /4200/.test(bare(txt(fwd,3000,100,true)))
+     &&/4,200/.test(txt(fwd,3000,100,false))
+     &&/58-63/.test(txt(fwd,3000,100,false)),
+     txt(fwd,3000,100,false).slice(0,80));
+
+  const rev={...z,fwdTried:4200,fwdOk:310,revNone:9000};
+  ok("forwards passing but no reverse is a different sentence",
+     /inverse/.test(txt(rev,3000,100,true))&&/reverse primer/.test(txt(rev,3000,100,false))
+     &&/310/.test(bare(txt(rev,3000,100,true))));
+
+  /* The worst gate wins, and the percentage is over the pair-level total. */
+  const g4={...z,fwdTried:4200,fwdOk:310,order:10,dTm:200,dimer:30,junction:1800};
+  ok("the gate that killed the most pairs is the one named",
+     /jonction/.test(txt(g4,3000,100,true))&&/junction/.test(txt(g4,3000,100,false)));
+  ok("...with a share computed over the pairs formed, not over outer counters",
+     /88%/.test(bare(txt(g4,3000,100,true))),txt(g4,3000,100,true).match(/\d+\s*%/));
+  ok("...and dTm wins when dTm dominates",
+     /Tm/.test(txt({...g4,junction:5},3000,100,true))
+     &&!/jonction/.test(txt({...g4,junction:5},3000,100,true)));
+  ok("...and the 3' dimer test can win too",
+     /dimère/.test(txt({...z,fwdTried:9,fwdOk:9,dimer:99,dTm:1},3000,100,true)));
+  ok("every branch says what to do next, in both languages",
+     [[z,1000,950],[fwd,3000,100],[rev,3000,100],[g4,3000,100]]
+       .every(([g,m,c])=>{const t=both(g,m,c);
+         return /exon|coupure|cut/.test(t)&&t.length>200;}));
+  /* Two facts about the transcript are absolute and are stated as such, with
+     no share attached: a share would understate them, because pairs killed by
+     an earlier gate never reach the junction test. Measured at 56 % on the
+     synthetic one-exon gene, where the answer is "there is no junction". */
+  const one=(g,fr)=>emptyWhy(g,3000,100,fr,0,0).replace(/<[^>]*>/g,"");
+  ok("a single-exon transcript is stated as a fact, without a percentage",
+     !/%/.test(one(g4,true))&&!/%/.test(one(g4,false))
+     &&/un seul exon/.test(one(g4,true))&&/a single exon/.test(one(g4,false)),
+     one(g4,true).slice(0,90));
+  ok("...and says plainly that no pair can discriminate gDNA on that gene",
+     /aucune paire/.test(one(g4,true))&&/no primer pair/.test(one(g4,false)));
+  ok("...and still prescribes the DNase and the no-RT control",
+     /DNase/.test(one(g4,true))&&/transcriptase/.test(one(g4,true))
+     &&/DNase/.test(one(g4,false))&&/reverse-transcriptase/.test(one(g4,false)));
+  const up=(fr)=>emptyWhy(g4,3000,100,fr,6,0).replace(/<[^>]*>/g,"");
+  ok("junctions all upstream of the cut is its own statement, with their count",
+     /6/.test(bare(up(true)))&&/amont/.test(up(true))
+     &&/upstream/.test(up(false))&&!/%/.test(up(true)),up(true).slice(0,90));
+  ok("with junctions downstream, the share is reported again",
+     /%/.test(emptyWhy(g4,3000,100,true,6,3)));
+
+  /* The denominator must hold ONLY the pair-level counters. fwdTried, fwdOk and
+     revNone are incremented at outer loop levels, so folding one in divides by
+     the wrong population: with revNone at a million the junction gate's real
+     90 % would be reported as 0 %. A mutation that added revNone to `killed`
+     passed every other assertion in this file, which is why this one exists. */
+  const lop={fwdTried:100,fwdOk:50,revNone:1000000,
+             order:0,dTm:10,dimer:0,junction:90};
+  ok("the share divides by the pairs formed, never by an outer-loop counter",
+     /90\s*%/.test(emptyWhy(lop,3000,100,true,6,3))
+     &&/90\s*%/.test(emptyWhy(lop,3000,100,false,6,3)),
+     (emptyWhy(lop,3000,100,true,6,3).match(/\d+\s*%[^<]*/)||[""])[0]);
+  ok("...and it reports the 100 pairs formed, not the million end positions",
+     /100/.test(bare(emptyWhy(lop,3000,100,true,6,3)))
+     &&!/1000000|1 000 000/.test(bare(emptyWhy(lop,3000,100,true,6,3))));
 }
 
 G("Units follow the language, like the labels beside them");
