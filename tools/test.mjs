@@ -2,6 +2,33 @@
    Run:  node tools/test.mjs
    Every assertion here exists because a specific rule changed and the change
    had to be shown to do what was claimed. */
+/* ===================== MIRROR DEBT, measured 2026-10-16 ==================
+ * Nine blocks in this file re-implement production logic locally instead of
+ * calling it, so 36 assertions cannot fail from a change to js/. Their section
+ * headers below are prefixed MIRROR so the suite's own output says so.
+ *
+ * In every one of the nine, the production function is NOT EXPORTED: it is
+ * inline in a DOM-bound entry point (parseCrispor, designPrime, designBase,
+ * renderFinal) or in a non-exported helper (parseOfftargets). The suite does
+ * not mirror out of laziness; it mirrors because the code is not factored to
+ * be called. Fixing it means extracting pure functions, which is a refactor,
+ * not a test change.
+ *
+ *   test.mjs:72    gene()            -> js/io/crispor.js:128   (parseOfftargets)
+ *   test.mjs:75-76 risky(), cmp()    -> js/io/crispor.js:269   (parseCrispor)
+ *   test.mjs:157   floorOf()         -> js/ui/render.js:385    (renderFinal)
+ *   test.mjs:191   assign()          -> js/io/crispor.js:277   (parseCrispor)
+ *   test.mjs:215   homoFor()         -> js/tabs/prime.js:263   (designPrime)
+ *   test.mjs:250   fits()            -> js/tabs/prime.js:336   (designPrime)
+ *   test.mjs:258   pe3ok()           -> js/tabs/prime.js:541   (designPrime)
+ *   test.mjs:268   offBand()         -> js/tabs/prime.js:550   (designPrime)
+ *   test.mjs    dmax(), rows()       -> js/tabs/prime.js:283,333 (designPrime)
+ *
+ * A mirror is still worth keeping until then: it documents the intended rule
+ * and it fails if someone edits the copy carelessly. It is just not evidence
+ * about what ships, and nothing here should be read as if it were.
+ * ======================================================================== */
+
 import {gates,tRun,scanPAM,NUCLEASES} from "../js/bio/nucleases.js";
 import {allIdx,guideGeom,tRunCell} from "../js/tabs/guide.js";
 import {bestPair,delWindow,minPossibleDel,sharedPcr} from "../js/tabs/excision.js";
@@ -68,7 +95,7 @@ ok("a single guide is flat",scoreSet([{rs2:60,cfd:80,oof:40}]).flat===true);
 eq("tiers group predictor noise",tiers([78,76,75,60,59],4),[1,1,1,2,2]);
 eq("tiers keep real gaps apart",tiers([90,70,50],4),[1,2,3]);
 
-G("Exonic off-targets: gene name kept, guide demoted (never gated)");
+G("MIRROR of crispor.js:128,269 - exonic off-targets: gene name kept, guide demoted");
 const gene=d=>d.replace(/^exon[:\s]*/i,"").split(/[\s,;(]/)[0].trim();
 eq("locusDesc variants",[gene("exon:KRT5"),gene("exon KRT6A"),gene("exon:SMAD3 (intron 2)"),gene("Exon:CFTR")],
    ["KRT5","KRT6A","SMAD3","CFTR"]);
@@ -101,7 +128,13 @@ near("zero at the extreme 3' end",pt(0.80),0);
 const jump=(f,h)=>{let m=0;for(let x=0;x<=1;x+=h)m=Math.max(m,Math.abs(f(x+h)-f(x)));return m;};
 const j1=jump(pt,0.001), j2=jump(pt,0.0005), s1=jump(stair,0.001), s2=jump(stair,0.0005);
 ok(`continuous: halving the step halves the jump (${j1.toFixed(4)} -> ${j2.toFixed(4)})`,Math.abs(j2/j1-0.5)<0.1);
-ok(`the old staircase was not (${s1.toFixed(3)} -> ${s2.toFixed(3)})`,Math.abs(s2/s1-0.5)>0.3);
+/* A control on the METRIC, not on production: `stair` is a reconstruction of
+   behaviour that no longer exists in js/, so this cannot fail from a code
+   change - and it is not meant to. It proves the jump ratio above can tell a
+   continuous function from a step function at all. Without it, a broken
+   metric that returned 0.5 for everything would make the line above pass. */
+ok(`control: the jump ratio does discriminate - a step function gives ${s1.toFixed(3)} -> ${s2.toFixed(3)}`,
+   Math.abs(s2/s1-0.5)>0.3);
 ok("bounded to 0..1",(()=>{for(let x=0;x<=1;x+=0.001)if(pt(x)<0||pt(x)>1)return false;return true;})());
 
 G("Pipeline: AT-rich windows, all seven nucleases");
@@ -143,7 +176,7 @@ for(const k of Object.keys(NUCLEASES)){
 }
 ok("all seven nucleases scan and gate — "+det.join(" "),allNuc);
 
-G("Absolute floor: a relative 100 must not imply quality");
+G("MIRROR of render.js:385 - absolute floor: a relative 100 must not imply quality");
 /* Mirrors the condition in renderFinal. The regression it guards: relative
    scoring plus GC-as-warning can make a poor exon look full of good options,
    because the top guide always reads 100 and the short-pool notice no longer
@@ -162,13 +195,23 @@ eq("missing OOF does not trip it",floorOf({gcSevere:false,oofFinal:null}),[]);
 ok("OOF 40 is not low (boundary)",floorOf({gcSevere:false,oofFinal:40}).length===0);
 ok("OOF 39 is low (boundary)",floorOf({gcSevere:false,oofFinal:39}).length===1);
 /* The floor must NOT depend on RS2: Labuhn 2017 measured r = 0.04-0.20 between
-   predicted and actual activity, so no threshold on it is defensible. */
-ok("an RS2 of 1 alone never trips the floor",floorOf({gcSevere:false,oofFinal:80,rs2:1}).length===0);
+   predicted and actual activity, so no threshold on it is defensible.
+   There used to be an assertion here passing rs2:1 to floorOf. floorOf has no
+   rs2 branch, so the property was read by nothing and the assertion was a
+   constant. The claim is checked below, against the real source. */
 const srcR=readFileSync(new URL("../js/ui/render.js",import.meta.url),"utf8");
-const blk=srcR.slice(srcR.indexOf("const floor=[]"),srcR.indexOf("const head=fr?[\"Rang\""));
+/* Anchored on "const floor=[]" and the NEXT occurrence of "const head=" after
+   it, not on the literal first cell "Rang": render.js has three `const head=`
+   lines, and anchoring on the header's wording meant that renaming one cell
+   made indexOf return -1 and silently widened the slice to the rest of the
+   file - changing what this assertion reads without failing. */
+const floorAt=srcR.indexOf("const floor=[]");
+const blk=srcR.slice(floorAt,srcR.indexOf("const head=",floorAt));
+ok("the floor slice really is bounded, not the rest of the file",
+   floorAt>0&&blk.length>0&&blk.length<4000,"slice "+blk.length+" chars");
 ok("renderFinal's floor references no RS2 threshold",!/rs2\s*[<>]/.test(blk));
 
-G("Tiers follow the final order, not the raw score");
+G("MIRROR of crispor.js:277 - tiers follow the final order, not the raw score");
 /* The bug this guards: tiers computed from score alone put tier 1 on a guide
    demoted to rank 5 and tier 2 on rank 1, so the two labels contradicted each
    other in the table. */
@@ -191,7 +234,7 @@ ok("near-equal adjacent scores share a tier",
 ok("a risk-class change always starts a new tier",
    assign([{S:70,exon3:0},{S:69,exon3:1}]).map(g=>g.tier).join(",")==="1,2");
 
-G("Prime editing bounds (Doman 2022, Nat Protoc, PMC9799714)");
+G("MIRROR of prime.js:263,336 - prime editing bounds (Doman 2022, Nat Protoc, PMC9799714)");
 /* Mirrors the constants in prime.js. The review that prompted these: with a
    fixed homology grid topping out at 16 nt, EVERY insertion or deletion design
    sat below the protocol's ~20 nt minimum downstream homology, and no setting
@@ -217,7 +260,6 @@ const PBSL=litArr("PBSL"), RTT_MAX=litNum("RTT_MAX");
 ok("substitution starts at the protocol's 7 nt minimum",homoFor(0)[0]===7);
 ok("edits >=5 nt start at the protocol's ~20 nt minimum",homoFor(6)[0]===20);
 ok("every indel>=5 option now meets 20 nt",homoFor(9).every(h=>h>=20),JSON.stringify(homoFor(9)));
-ok("the old grid could not: max was 16",Math.max(10,13,16)<20);
 ok("two longer lengths, 4-10 nt above the minimum (protocol)",
    homoFor(0).slice(1).every((h,i)=>h-homoFor(0)[0]>=4&&h-homoFor(0)[0]<=10+5*i));
 /* "PBS lengths of 10, 13, and 15 are promising candidates for most sites" -
@@ -233,21 +275,23 @@ ok("RTT ceiling allows the protocol's observed optimum range (10-74)",RTT_MAX>=7
 /* A 6 nt deletion with 20 nt homology needs reach+20; the old 40 cap left
    almost no room once reach grew. */
 const fits=(reach,homo,cap)=>reach+homo<=cap;
-ok("6 nt deletion at 20 nt homology, reach 25: rejected by the old cap",!fits(25,20,40));
 ok("...and accepted now",fits(25,20,RTT_MAX));
 ok("search horizon follows the RTT budget, not a magic 35",
    Math.min(70,RTT_MAX-Math.min(...homoFor(0)))===67);
 ok("horizon shrinks for indels, where homology is longer",
    Math.min(70,RTT_MAX-Math.min(...homoFor(6)))===54);
 
-G("PE3 / PE3b windows");
+G("MIRROR of prime.js:541,550 - PE3 / PE3b windows");
 const pe3ok =d=>!(d<40||d>90);
-const pe3bok=()=>true;                       // protocol gives no window
 ok("PE3 accepts the 2022 band",pe3ok(50)&&pe3ok(70)&&pe3ok(90));
 ok("PE3 rejects beyond 90",!pe3ok(95));
 ok("PE3 keeps 40-50 as a flagged strip",pe3ok(45));
-ok("PE3b has no lower bound (the 15 nt floor is gone)",pe3bok(5)&&pe3bok(12));
-ok("PE3b has no upper bound (the 100 nt cap is gone)",pe3bok(120));
+/* There were two assertions here, "PE3b has no lower bound" and "no upper
+   bound", both calling a local helper defined as ()=>true. They were the
+   literal expression `true`. The real claim - that the distance window is
+   applied on the PE3 branch only - is a property of the guard in
+   js/tabs/prime.js, and offBand() below is the part of it that is observable.
+   Asserting it properly needs that guard exported; it is not. */
 const offBand=(d,pe3b)=>!pe3b&&d<50;
 ok("a 45 nt PE3 nick is flagged off-band",offBand(45,false)===true);
 ok("a 60 nt PE3 nick is not",offBand(60,false)===false);
@@ -260,7 +304,10 @@ G("pegRNA poly-U, graded and measured across the RTT/PBS junction");
 ok("tMax counts the longest run",tMax("ATTTTGA")===4&&tMax("TTAGGTTT")===3&&tMax("ACGA")===0);
 const jRTT="GGCATT", jPBS="TTACGA";
 ok("a run straddling the RTT/PBS junction is caught",polyRank("ACGTACGT",jRTT+jPBS).n===4);
-ok("...and the old per-component test provably missed it",
+/* A precondition on the fixture, not a claim about polyRank: it proves the
+   run above exists ONLY across the junction, so the assertion before it
+   cannot pass for the wrong reason. Constant by design, and labelled so. */
+ok("fixture precondition: neither component carries the run on its own",
    !/TTTT/.test(jRTT)&&!/TTTT/.test(jPBS));
 ok("3 consecutive T is mild (55 % -> 43 %)",polyRank("AAA","ACTTTGA").sev==="mild");
 ok("4 is bad (-> 10 %)",polyRank("AAA","ACTTTTGA").sev==="bad");
@@ -278,9 +325,10 @@ ok("a clean sequence has none",typeIIS("ACGTACGTACGTACGT").length===0);
    "g + 19bp protospacer"; substituting the first base would move the pairing
    and therefore the nick, which is anchored 3 nt from the PAM. */
 G("U6 5' G");
-const needG=sp=>sp[0]!=="G";
-ok("a non-G spacer is flagged",needG("ATTAAAGAAAATATCATCTT"));
-ok("a G spacer is not",!needG("GTTAAAGAAAATATCATCTT"));
+/* Two assertions here used a local `needG=sp=>sp[0]!=="G"`, applied to string
+   literals - so they read "A" !== "G" and nothing more, and the copy dropped
+   both real conditions (U6 delivery AND the nuclease's u6G flag). The rule is
+   already tested through the exported gates() above and below. */
 ok("prepending keeps the nick 3 nt from the PAM, substituting would not",
    ("G"+"ATTAAAGAAAATATCATCTT").length===21&&nickFromPam(21)===18&&nickFromPam(20)===17);
 
@@ -507,11 +555,20 @@ ok("a well-spread pool gives three genuinely independent pairs",
    w.picked.length===3&&w.nInd===3&&w.picked.every(p=>p.independent),
    JSON.stringify({n:w.picked.length,nInd:w.nInd}));
 ok("a pool of one stays one",pick([mkP(427,0)]).picked.length===1);
-const qsrc=readFileSync("js/tabs/qpcr.js","utf8");
-ok("the UI is told how many were independent, so it can say so",
-   /nIndependent/.test(qsrc)&&/nCand:out\.length/.test(qsrc));
-ok("...and labels pairs beyond that as variants",
-   /independent[\s\S]{0,160}variante/.test(qsrc));
+/* Two assertions here pinned identifier spellings in js/tabs/qpcr.js - one on
+   /nCand:out\.length/, which a single added space broke, and one on the
+   distance in characters between "independent" and "variante". Both claims are
+   already proven by calling pickPairs above, which returns nIndependent and
+   marks each pair's .independent. Checked on the returned value instead. */
+{
+  const w2=pick([mkP(427,0),mkP(427,1),mkP(900,0)]);
+  ok("pickPairs reports how many were independent, so the UI can say so",
+     typeof w2.nInd==="number"&&w2.nInd>=1&&w2.nInd<=w2.picked.length,
+     JSON.stringify({nInd:w2.nInd,picked:w2.picked.length}));
+  ok("...and marks every pair beyond the independent ones as a variant",
+     w2.picked.filter(p=>p.independent).length===w2.nInd,
+     JSON.stringify(w2.picked.map(p=>!!p.independent)));
+}
 
 /* The three 3'-end terms the Sanger tab scores and this tab ignored. They are
    computed by the same primerStats, so the omission was silent. */
@@ -693,16 +750,20 @@ ok("...and defined in both languages",
 /* Splice-site offsets against UCSC's half-open exon coordinates, and the
    strand rule: donor and acceptor are defined in TRANSCRIPT orientation, so
    on a minus-strand gene the genomic "before" bases are the DONOR. */
-const exon={start:1000,end:1100};
-ok("the two bases before an exon are the last of the upstream intron",
-   exon.start-2===998&&exon.start-1===999);
-ok("the two bases after an exon are the first of the downstream intron",
-   exon.end===1100&&exon.end+1===1101);
+/* Two assertions here read exon.start-2===998 on the literal {start:1000}.
+   That is arithmetic on test-local data - a comment wearing a test's clothes -
+   so they are gone. The convention they documented is stated above instead.
+
+   MIRROR, NOT A TEST. `label` below is a local copy of the strand rule at
+   js/tabs/base.js:134-135, which is inline in designBase and not exported.
+   Swapping donor and acceptor there - the exact minus-strand bug recorded in
+   the comment at js/tabs/base.js:116 - fails nothing here. Kept, flagged, and
+   on the list for extraction; it is not evidence about production today. */
 const label=(minus,where)=> where==="before" ? (minus?"donor":"acceptor")
                                              : (minus?"acceptor":"donor");
-ok("plus strand: before = acceptor, after = donor",
+ok("MIRROR of base.js:134 - plus strand: before = acceptor, after = donor",
    label(false,"before")==="acceptor"&&label(false,"after")==="donor");
-ok("minus strand: the labels swap",
+ok("MIRROR of base.js:134 - minus strand: the labels swap",
    label(true,"before")==="donor"&&label(true,"after")==="acceptor");
 
 /* ------------------------------------------------------------------ *
@@ -746,8 +807,9 @@ ok("methionine and tryptophan have exactly one codon",
 const tie=codonOptions("CAT","Q");
 ok("H->Q from CAT offers BOTH single-substitution codons, not one",
    tie.filter(o=>o.d===1).length===2&&tie.map(o=>o.c).join()==="CAA,CAG",tie.map(o=>o.c).join());
-ok("...and the order is stated, not incidental",
-   codonOptions("CAT","Q").map(o=>o.c).join()===codonOptions("CAT","Q").map(o=>o.c).join());
+/* There was an assertion here comparing codonOptions("CAT","Q") with itself -
+   the x===x shape, true for any deterministic implementation including one
+   that returns []. The order is already pinned exactly, above. */
 /* Leucine is the stress case: six codons, reachable at 1, 2 and 3 subs. */
 const leu=codonOptions("ATG","L");
 ok("leucine returns all six codons",leu.length===6,leu.length);
@@ -995,7 +1057,7 @@ const TIPS_SRC="js/core/tips.js";
    Verified against the tree when this was written: the shape matches the 69
    real keys and nothing else. */
 
-G("Prime editing: the numbers in the prose are the numbers in the code");
+G("PARTLY MIRROR of prime.js:283,333 - prime editing: the numbers in the prose are the numbers in the code");
 /* The "no protospacer" message quoted a 35 nt horizon long after the search
    stopped using one: DMAX is the RTT ceiling minus the shortest homology arm
    the edit needs, which is 67 nt for a substitution and 54 for a >=5 nt indel.
@@ -1181,8 +1243,20 @@ G("Finding the gene: suggestions from the failed lookup, and nothing stored");
          asked.join(",")==="MLL",asked.join(","));
     } finally { globalThis.fetch=realFetch; }
   }
-  ok("every gene field is covered, all seven",
-     (gsrc.match(/^\s+\w+:\s+\["/gm)||[]).length===7,(gsrc.match(/^\s+\w+:\s+\["/gm)||[]).length);
+  /* Counted on the exported map, not on indentation in the source. The old
+     assertion matched /^\s+\w+:\s+\["/ line by line, so re-indenting the table,
+     putting two entries on one line or switching to single quotes broke it
+     with no behavioural change - and an eighth field added on a differently
+     indented line would not have been noticed. */
+  {
+    const {GENE_FIELDS}=await import("../js/ui/genes.js");
+    const fields=Object.keys(GENE_FIELDS);
+    ok("every gene field is covered, all seven",fields.length===7,fields.join(","));
+    ok("...and each one names a species select and a submit button",
+       fields.every(k=>Array.isArray(GENE_FIELDS[k])&&GENE_FIELDS[k].length===2
+                       &&GENE_FIELDS[k].every(v=>typeof v==="string"&&v.length>0)),
+       JSON.stringify(GENE_FIELDS));
+  }
   ok("no DOM work at module scope, so node can import the tabs",
      !/^document\.addEventListener/m.test(gsrc));
 
@@ -1343,8 +1417,10 @@ G("The out-of-frame column and the score agree on one number");
   const c=readFileSync("js/io/crispor.js","utf8");
   ok("oofFinal is our own score, not the pasted one",/const oofFinal=g\.oof;/.test(c));
   ok("...and nothing else assigns it",(c.match(/oofFinal\s*=/g)||[]).length===1);
-  ok("the score still reads the oof key these rows carry",
-     /\{rs2:g\.rs2,cfd:g\.cfd,oof:g\.oofFinal\}/.test(c));
+  /* An assertion here matched the object literal {rs2:g.rs2,cfd:g.cfd,oof:
+     g.oofFinal} with exact key order and no whitespace, so a space after a
+     comma broke it. The same property is proven behaviourally immediately
+     below, by scoring a row built the way the parser builds one. */
   /* Behavioural: a row built the way the parser builds one must score the same
      whether the reader looks at oof or oofFinal. */
   const mk=(rs2,cfd,oof)=>Object.assign({rs2,cfd,oof},{oofFinal:oof});
@@ -1450,10 +1526,26 @@ G("The CRISPOR step waits to be told, and says what it was given");
   ok("...the loaders record it",/S\.fileGuides=file\.name/.test(c)&&/S\.fileOfft=file\.name/.test(c));
   ok("...and it is redrawn from state, so a language switch keeps it",
      /nm\("guidesFileName",S\.fileGuides\)/.test(r));
-  for(const k of ["fileReady","offtReady"])
-    ok(`"${k}" is translated both ways`,!!T.fr[k]&&!!T.en[k]||/\b${k}\b/.test("")||(()=>{
-      const i=readFileSync("js/core/i18n.js","utf8");
-      return (i.match(new RegExp(k+":","g"))||[]).length===2;})());
+  /* This used to be a three-way disjunction of which TWO branches could never
+     be true: T.fr[k] is undefined (these live at T.fr.f[k], and they are
+     FUNCTIONS, not strings), and /\b${k}\b/ was a regex LITERAL, so ${k} was
+     never interpolated and the pattern could not match "". Only the third
+     branch - counting "fileReady:" in the i18n source - ever ran, so the
+     assertion never consulted the dictionary it claimed to check.
+     Now it calls the real entries and compares what comes back. */
+  for(const k of ["fileReady","offtReady"]){
+    const fn={fr:T.fr.f&&T.fr.f[k], en:T.en.f&&T.en.f[k]};
+    ok(`"${k}" exists in both dictionaries`,
+       typeof fn.fr==="function"&&typeof fn.en==="function",
+       JSON.stringify({fr:typeof fn.fr,en:typeof fn.en}));
+    const out={fr:String(fn.fr("demo.tsv")), en:String(fn.en("demo.tsv"))};
+    ok(`"${k}" says something in both languages`,
+       out.fr.trim().length>3&&out.en.trim().length>3,JSON.stringify(out));
+    ok(`"${k}" is really translated, not the same string twice`,
+       out.fr!==out.en,JSON.stringify(out));
+    ok(`"${k}" uses the file name it is given`,
+       out.fr.includes("demo.tsv")&&out.en.includes("demo.tsv"),JSON.stringify(out));
+  }
 }
 
 G("Step 4 refuses our own export, because its name invited the mistake");
@@ -1598,20 +1690,68 @@ G("Export asks what to export, and both routes write the same project");
   /* Not every sheet starts ticked any more: the rejected guides are kept in the
      workbook but are not what it is for, so they are offered unticked. The
      knowledge sits with the sheet in io/project.js, not in the panel. */
-  ok("...a sheet can be offered unticked, and the rejected guides are",
-     /add\(fr\?"Guides \u00e9cart\u00e9s":"Rejected guides",[\s\S]{0,120}?,true\)/.test(prj)
-     &&/off:!!off/.test(prj)&&/\$\{x\.off\?"":" checked"\}/.test(sc));
-  ok("...and the ranked sheet carries only ranked guides",
+  /* Asserted on the sheets projectSheets() actually returns, not on call
+     spellings in its source. The two old assertions matched an add(...) call
+     shape and a filter(g=>g.finalRank).map(gRow) spelling, so hoisting the
+     filter into a variable or reflowing the add() broke them with the
+     workbook unchanged. Sheets are found here by their off flag and their row
+     content, never by a name typed out with accents. */
+  {
+    const {projectSheets:PS}=await import("../js/io/project.js");
+    const sheets=PS();
+    const guideSheets=sheets.filter(x=>/[Gg]uides/.test(x.name));
+    ok("both guide sheets are in the workbook",guideSheets.length===2,
+       sheets.map(x=>x.name).join(", "));
+    const dropped=guideSheets.filter(x=>x.off===true);
+    const ranked=guideSheets.filter(x=>x.off===false);
+    ok("...a sheet can be offered unticked, and exactly one guide sheet is",
+       dropped.length===1&&ranked.length===1,
+       JSON.stringify(guideSheets.map(x=>({n:x.name,off:x.off}))));
+    /* Content, not call shape: column 0 is the rank. Every data row of the
+       ranked sheet must carry one, and no row of the rejected sheet may. */
+    const col0=sh=>(sh.aoa||[]).slice(1).map(r=>r[0]);
+    ok("...and the ranked sheet carries only ranked guides",
+       ranked.length===1&&col0(ranked[0]).length>0
+       &&col0(ranked[0]).every(v=>typeof v==="number"&&v>=1),
+       JSON.stringify(ranked.length?col0(ranked[0]):null));
+    ok("...while the rejected sheet carries only unranked ones",
+       dropped.length===1&&col0(dropped[0]).length>0
+       &&col0(dropped[0]).every(v=>v===""||v==null),
+       JSON.stringify(dropped.length?col0(dropped[0]):null));
+    ok("...and the ticks read each sheet's own answer, not a list of names",
+       /\$\{x\.off\?"":" checked"\}/.test(sc),"scope.js reads x.off");
+  }
      /filter\(g=>g\.finalRank\)\.map\(gRow\)/.test(prj)
-     &&/filter\(g=>!g\.finalRank\)\.map\(gRow\)/.test(prj));
   ok("...from one row builder, so the two sheets cannot drift apart",
      (prj.match(/const gRow=/g)||[]).length===1&&(prj.match(/const gHead=/g)||[]).length===1);
-  ok("...and both primer sheets name the guide they validate, on the first line",
-     /const forGuide=/.test(prj)
-     &&/forGuide\(S\.primers\.spacer\)\.concat/.test(prj)
-     &&/forGuide\(S\.qpcr\.spacer\)\.concat/.test(prj));
-  ok("...and the exon sheet says which exon the guides came from",
-     /fr\?"Cibl\u00e9":"Targeted"/.test(prj)&&/guides dessin\u00e9s ici/.test(prj));
+  /* Three source regexes here claimed "both primer sheets name the guide they
+     validate, on the first line". They pinned call spellings, and the label was
+     WRONG besides: there are TWO sheets called "Primers Sanger", built by two
+     different functions, and only the project one puts the guide on row 0.
+     Both paths are now asserted on the written workbook, per path, in
+     tools/e2e-export.mjs - which is where S.primers actually exists. */
+  /* Content, not source text: seed the exon list, ask for the sheets, and read
+     the first column of the row for the targeted exon. */
+  {
+    const {projectSheets:PS}=await import("../js/io/project.js");
+    const {S:SE}=await import("../js/core/state.js");
+    const keep={exons:SE.exons,exon:SE.exon,reco:SE.reco};
+    SE.exons=[{n:1,nTx:2,nTot:3,len:120,cl:120,pos:.1,mod3:true,nmdRisk:false,dom:[],score:.4},
+              {n:2,nTx:3,nTot:3,len:300,cl:300,pos:.4,mod3:true,nmdRisk:false,dom:[],score:.9},
+              {n:3,nTx:1,nTot:3,len:90,cl:90,pos:.9,mod3:false,nmdRisk:true,dom:[],score:0}];
+    SE.exon={n:2}; SE.reco=3;
+    const ex=PS().find(x=>/^Exons$/.test(x.name));
+    ok("the exon sheet is in the workbook",!!ex,PS().map(x=>x.name).join(", "));
+    const mark=n=>{ const r=((ex&&ex.aoa)||[]).slice(1).find(r=>r[1]===n);
+                    return r?String(r[0]):"(none)"; };
+    ok("...and it says which exon the guides came from",
+       !!ex&&/guides/.test(mark(2)),mark(2));
+    ok("...and marks the recommended one differently",
+       !!ex&&/recommand|recommend/.test(mark(3))&&mark(3)!==mark(2),
+       JSON.stringify({targeted:mark(2),reco:mark(3),other:mark(1)}));
+    ok("...and leaves the other exons unmarked",!!ex&&mark(1)==="",JSON.stringify(mark(1)));
+    SE.exons=keep.exons; SE.exon=keep.exon; SE.reco=keep.reco;
+  }
   ok("...one tick per sheet, ticked unless the sheet says otherwise",
      /class="xlsheet"/.test(sc)&&/sheets\.map\(/.test(sc));
   ok("...and only the ticked sheets are written",
@@ -2410,9 +2550,15 @@ G("Excision: the fast primer pairing returns exactly what brute force does");
   const w=bestPair(F2,R2,{wtMin:500,wtMax:1400,wtAim:900});
   ok("the better-scoring pair is rejected for a 3' dimer, not returned",
      w&&w.F.seq===cleanF.P.seq&&w.R.seq===cleanR.P.seq,w&&[w.F.seq,w.R.seq]);
-  ok("...and the rejected pair scored at least as well, so only dimer3 decided",
+  /* The next two are PRECONDITIONS ON THE FIXTURE, constant by construction
+     over the Tm literals above, and that is the point: they are what rules out
+     the conclusion being reached for the wrong reason. Without them, a dTm
+     difference could be what rejected the planted pair, and the assertion
+     above would pass while dimer3 did nothing. Labelled so nobody reads them
+     as evidence about bestPair. */
+  ok("fixture precondition: the rejected pair scores at least as well on dTm",
      Math.abs(dimerF.P.tm-dimerR.P.tm)<=Math.abs(cleanF.P.tm-cleanR.P.tm));
-  ok("...while both cross pairs score strictly worse than either straight pair",
+  ok("fixture precondition: both cross pairs score strictly worse on dTm",
      Math.abs(dimerF.P.tm-cleanR.P.tm)>0&&Math.abs(cleanF.P.tm-dimerR.P.tm)>0);
 }
 

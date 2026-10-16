@@ -98,7 +98,17 @@ const rec=await pg.evaluate(()=>{
     book_append_sheet:(wb,ws,name)=>{ wb.SheetNames.push(name); wb.Sheets[name]=ws; },
     sheet_to_csv:()=>""}};
   window.XLSX.writeFile=(wb,file)=>{ window.__written.push({file,sheets:wb.SheetNames.slice(),
-    cols:wb.SheetNames.map(n=>{const c=wb.Sheets[n]&&wb.Sheets[n]["!cols"];return c?c.map(x=>x.wch):null;})}); };
+    cols:wb.SheetNames.map(n=>{const c=wb.Sheets[n]&&wb.Sheets[n]["!cols"];return c?c.map(x=>x.wch):null;}),
+    /* The first two rows of every sheet, so content can be asserted here and
+       not by a regex over js/io/project.js. The unit suite cannot reach this:
+       S.primers and S.qpcr only exist once a tab has really designed
+       something, which is exactly what this harness does. */
+    head:wb.SheetNames.map(n=>{const a=wb.Sheets[n]&&wb.Sheets[n].__aoa;
+      return a?a.slice(0,2).map(r=>(r||[]).map(v=>v==null?"":String(v))):null;}),
+    /* The first twelve rows too: a single-tab sheet names its guide inside a
+       context block, not on row 0, so two rows are not enough to see it. */
+    rows:wb.SheetNames.map(n=>{const a=wb.Sheets[n]&&wb.Sheets[n].__aoa;
+      return a?a.slice(0,12).map(r=>(r||[]).map(v=>v==null?"":String(v))):null;})}); };
   return {had, recording:window.XLSX.writeFile.toString().includes("__written")};
 });
 add("the workbook writer is recorded, not run"+(rec.had?" (real SheetJS)":" (stand-in, offline)"),
@@ -233,6 +243,49 @@ const en=await pg.evaluate(async()=>{
 });
 add("the question is asked in English too",
     /What do you want to export/.test(en)&&/One workbook/.test(en)&&/Summary/.test(en),en.slice(0,160));
+
+/* ---------- each primer sheet names the guide it validates --------------
+ * This replaced a regex over js/io/project.js (/forGuide\(S\.primers\.spacer\)/),
+ * which pinned a call spelling and said nothing about the workbook. Writing it
+ * properly uncovered that the old assertion's own label was wrong: there are
+ * TWO sheets called "Primers Sanger", built by two different functions.
+ *   - the PROJECT workbook (io/project.js, forGuide) opens with
+ *     "Guide validé | <spacer>" on row 0;
+ *   - a SINGLE-TAB workbook (io/export.js, sanger()) opens with a context
+ *     block - "Gène", "Espèce", ... - and names the spacer further down.
+ * Both name the guide; only one does it on the first line. Asserted as it is,
+ * per path, with the row index measured rather than assumed. */
+{
+  const grab=async pick=>pg.evaluate(async p=>{
+    window.__written=[];
+    document.querySelector('[data-xl="primers"][data-xlmode="dl"]').click();
+    await new Promise(r=>setTimeout(r,140));
+    const b=document.querySelector(`[data-xlpick="${p}"]`);
+    if(!b) return {missing:p};
+    b.click();
+    await new Promise(r=>setTimeout(r,220));
+    return {written:window.__written.slice(),
+            spacer:(window.__crisprDesign.S.primers||{}).spacer};
+  },pick);
+
+  const one=await grab("one");
+  const bk1=(one.written||[])[0];
+  add("a single-tab workbook is written, with one sheet",
+      !!bk1&&bk1.sheets.length===1,bk1&&bk1.sheets);
+  add("...and the single-tab sheet names the guide it validates",
+      !!bk1&&!!one.spacer&&JSON.stringify(bk1.rows||bk1.head).includes(one.spacer),
+      JSON.stringify({spacer:one.spacer,rows:(bk1&&(bk1.rows||bk1.head))}).slice(0,300));
+
+  const sel=await grab("sel");
+  const bk2=(sel.written||[])[0];
+  const idx=bk2?bk2.sheets.findIndex(nm=>/Primers Sanger|Sanger primers/.test(nm)):-1;
+  add("the project workbook carries more than the one tab",
+      !!bk2&&bk2.sheets.length>1,bk2&&bk2.sheets);
+  add("...and its primer sheet opens by naming the guide, on row 0",
+      idx>=0&&!!sel.spacer&&((bk2.head[idx]||[])[0]||[]).join(" | ").includes(sel.spacer),
+      JSON.stringify({sheet:bk2&&bk2.sheets[idx],spacer:sel.spacer,
+                      row0:bk2&&(bk2.head[idx]||[])[0]}));
+}
 
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
 await browser.close(); srv.close();
