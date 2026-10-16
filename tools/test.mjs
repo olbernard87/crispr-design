@@ -4,8 +4,16 @@
    had to be shown to do what was claimed. */
 /* ===================== MIRROR DEBT, measured 2026-10-16 ==================
  * Nine blocks in this file re-implement production logic locally instead of
- * calling it, so 36 assertions cannot fail from a change to js/. Their section
- * headers below are prefixed MIRROR so the suite's own output says so.
+ * calling it. Their section headers below are prefixed MIRROR so the suite's
+ * own output says so.
+ *
+ * HOW MANY assertions this actually costs: 15, measured by mutation on
+ * 2026-10-16 - each local helper was broken in turn and the failures counted.
+ *   gene 1 | risky/cmp 2 | floorOf 2 | homoFor 6 | pe3ok 1 | offBand 1 | label 2
+ * Counting the assertions INSIDE the labelled sections gives 51, and counting
+ * them by grepping for helper names gives anything from 26 to 64 depending on
+ * the regex - three of my own attempts were wrong before the mutation settled
+ * it. 15 is the number; the others measure something else.
  *
  * In every one of the nine, the production function is NOT EXPORTED: it is
  * inline in a DOM-bound entry point (parseCrispor, designPrime, designBase,
@@ -280,8 +288,15 @@ ok("every indel panel is 9 too",
 ok("RTT ceiling allows the protocol's observed optimum range (10-74)",RTT_MAX>=74);
 /* A 6 nt deletion with 20 nt homology needs reach+20; the old 40 cap left
    almost no room once reach grew. */
-const fits=(reach,homo,cap)=>reach+homo<=cap;
-ok("...and accepted now",fits(25,20,RTT_MAX));
+/* `fits` was a mirror of the budget check at js/tabs/prime.js:337, and the one
+   assertion left on it could not fail: fits(25,20,RTT_MAX) is 45<=74, true
+   whatever fits does - mutating it to ()=>true broke nothing. Replaced by the
+   live constraint, read from the module. */
+ok("a 6 nt deletion at 20 nt homology, reach 25, fits the live RTT budget",
+   25+20<=RTT_MAX_LIVE,`25+20=45 vs RTT_MAX=${RTT_MAX_LIVE}`);
+/* No "...and the old 40 nt cap would have rejected it" here: 45>40 is three
+   literals and a comparison, which is the same tautology one line up that this
+   edit was removing. The live constraint above is the whole test. */
 ok("search horizon follows the RTT budget, not a magic 35",
    Math.min(70,RTT_MAX-Math.min(...homoFor(0)))===67);
 ok("horizon shrinks for indels, where homology is longer",
