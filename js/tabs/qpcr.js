@@ -105,6 +105,22 @@ export const TA_QPCR=60, TM_MARGIN=15;
  * no message. The loop and the prose now read the same constants, and the
  * tests assert the constants rather than the literal spelling - the same
  * lesson the reverse-primer assertion taught earlier in this file. */
+/* A junction counts as sitting under a primer when enough of the primer lies
+ * on the UPSTREAM exon to make it junction-specific on cDNA - a primer with
+ * only a base or two there is really a primer of the downstream exon, and
+ * would amplify unspliced pre-mRNA just as happily. There is no matching floor
+ * on the 3' side, and the old rule's symmetric >=6 was a defect: an arm of 4
+ * or 5 nt is the textbook, maximally gDNA-resistant geometry, and requiring 6
+ * dropped it from `sf`/`sr` entirely. gdnaCall then returned null, the pair was
+ * reported as "both primers sit inside one exon" - false - and given the worst
+ * verdict, "same length as the cDNA, indistinguishable", when in truth a 4 nt
+ * 3' match cannot prime at all and there is no genomic product. In the design
+ * path the same pairs were discarded and emptyWhy could then blame "no
+ * exon-exon junction" while junctions sat under the primers.
+ * A test asserting the old symmetry pinned the defect; it now pins the
+ * asymmetry, which is what the biology asks for. */
+export const ARM_5P_MIN=6;
+
 export const Q_LEN_MIN=18, Q_LEN_MAX=25;      // primer length, both primers
 export const Q_TM_MIN=58, Q_TM_MAX=63;        // primer Tm window
 export const Q_AMP_MIN=70, Q_AMP_MAX=200;     // cDNA amplicon, standard qPCR range
@@ -136,10 +152,12 @@ export function gdnaCall(junc,fs,fEnd,rs,re,amp,mr){
      stretch it could still prime on is bounded by the junction CLOSEST to its
      3' end - so keep the SMALLEST arm, not the first junction found. */
   let sf=null, sr=null;
-  for(const J of junc){ const a=fEnd-J.at+1;
-    if(J.at-fs>=6&&a>=6&&(!sf||a<sf.arm3)) sf={J,arm3:a,run3:run3Fwd(J,mr,fs,fEnd)}; }
-  for(const J of junc){ const a=J.at-rs;
-    if(re-J.at+1>=6&&a>=6&&(!sr||a<sr.arm3)) sr={J,arm3:a,run3:run3Rev(J,mr,rs,re)}; }
+  for(const J of junc){ const a=fEnd-J.at+1;          // 3' arm, on the right exon
+    if(J.at-fs>=ARM_5P_MIN&&a>=1&&(!sf||a<sf.arm3))
+      sf={J,arm3:a,run3:run3Fwd(J,mr,fs,fEnd)}; }
+  for(const J of junc){ const a=J.at-rs;              // 3' arm, on the left exon
+    if(re-J.at+1>=ARM_5P_MIN&&a>=1&&(!sr||a<sr.arm3))
+      sr={J,arm3:a,run3:run3Rev(J,mr,rs,re)}; }
   /* A junction between the two primer footprints. The bounds are inclusive of
      a junction sitting exactly against a primer's edge: the amplicon crosses
      it just the same, and the old `>fs+fl` / `<rs` pair excluded both ends. */

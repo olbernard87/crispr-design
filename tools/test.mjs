@@ -302,7 +302,7 @@ G("RT-qPCR: junction geometry and 3' end quality");
    right. The guard reads st<=at-6 && en>=at+5, which LOOKS asymmetric and is
    not: both reduce to at least 6 nt on each side. Pinned because the next
    person to read it will suspect an off-by-one, as I did. */
-const {gdnaCall,ARM_BLOCK,ARM_PRIMES,TA_QPCR,TM_MARGIN,gWords,
+const {gdnaCall,ARM_BLOCK,ARM_PRIMES,ARM_5P_MIN,TA_QPCR,TM_MARGIN,gWords,
        Q_LEN_MIN,Q_LEN_MAX,Q_TM_MIN,Q_TM_MAX,Q_AMP_MIN,Q_AMP_MAX,Q_DTM_MAX,Q_ROOM}=await import("../js/tabs/qpcr.js");
 const AT=100;
 const J1=[{at:AT,leftExon:1,rightExon:2,intron:3000}];
@@ -310,12 +310,30 @@ const call=(fs,fe,rs,re,amp)=>gdnaCall(J1,fs,fe,rs,re,amp);
 const leftNt=st=>AT-st, rightNt=en=>en-AT+1;
 ok("a primer with 6 nt on each side spans the junction",
    !!(call(94,105,400,480,81)||{}).spanning&&leftNt(94)===6&&rightNt(105)===6);
-ok("5 nt on either side does not",
-   [[95,104],[94,104],[95,105]].every(([a,b])=>{
+/* The floor is on the 5' side only. Six or more bases on the upstream exon
+   make the primer junction-specific on cDNA; fewer and it is really a primer
+   of the downstream exon, which would amplify unspliced pre-mRNA too. There is
+   no floor on the 3' side, because a SHORT 3' arm is the whole point: 4 nt
+   cannot prime on genomic DNA at all. The old rule demanded 6 on both sides,
+   so it threw away the best geometry and then labelled it the worst - and the
+   assertion that used to sit here pinned that symmetry, which is how a test
+   came to bless a defect. */
+ok("5 nt on the upstream side does not, however long the 3' arm",
+   [[95,120],[95,105],[96,130]].every(([a,b])=>{
      const g=call(a,b,400,480,81); return !g||!g.spanning;}));
-ok("the guard is symmetric despite the 6/5 arithmetic",
-   [...Array(12)].every((_,i)=>{const n=i+1;const g=call(AT-n,AT+n-1,400,480,81);
-     return !!(g&&g.spanning)===(n>=6);}));
+ok("...while a single base on the 3' side DOES span, and reads as blocked",
+   [1,2,4,5].every(n=>{const g=call(AT-9,AT+n-1,400,480,81);
+     return g&&g.spanning&&g.run3===n&&g.gBlock===true;}),
+   [1,2,4,5].map(n=>{const g=call(AT-9,AT+n-1,400,480,81);
+     return g&&{arm:n,run3:g.run3,gBlock:g.gBlock};}));
+ok("...so the verdict is monotonic in the 3' arm, with no hole at 4-5 nt",
+   (()=>{const seen=[...Array(19)].map((_,i)=>{
+      const g=call(AT-9,AT+i,400,480,81);
+      return g?(g.gBlock?0:g.gPartial?1:2):-1;});
+     return seen.every(v=>v>=0)&&seen.every((v,i)=>i===0||v>=seen[i-1]);})(),
+   [...Array(19)].map((_,i)=>{const g=call(AT-9,AT+i,400,480,81);
+     return g?(g.gBlock?"block":g.gPartial?"partial":"primes"):"NULL";}));
+ok("the 5' floor is named, not a magic 6",ARM_5P_MIN===6,ARM_5P_MIN);
 
 /* The genomic claim, measured instead of assumed. Reported to Olivier on
    2026-10-16 from UCSC In-Silico PCR (hg38) against the three HMMR pairs the
