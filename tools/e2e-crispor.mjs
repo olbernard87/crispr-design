@@ -77,7 +77,8 @@ await pg.evaluate(()=>{
   if(typeof window.XLSX==="undefined") window.XLSX={utils:{
     book_new:()=>({SheetNames:[],Sheets:{}}),aoa_to_sheet:a=>({__aoa:a}),
     book_append_sheet:(wb,ws,n)=>{wb.SheetNames.push(n);wb.Sheets[n]=ws;},sheet_to_csv:()=>""}};
-  window.XLSX.writeFile=(wb,file)=>{ window.__written.push({file,sheets:wb.SheetNames.slice()}); };
+  window.XLSX.writeFile=(wb,file)=>{ window.__written.push({file,sheets:wb.SheetNames.slice(),
+    first:wb.SheetNames.map(n=>{const w=wb.Sheets[n];return w&&w.__aoa?w.__aoa[0]:null;})}); };
 });
 
 await pg.evaluate(async()=>{
@@ -243,6 +244,14 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
       ran.written.length===1&&ran.written[0].sheets.some(n=>/Sanger/i.test(n)),
       ran.written[0]&&ran.written[0].sheets);
   add("...the result stays on its own tab, which is the point",ran.primers>0&&!!ran.pSeq,ran);
+  /* The sheet listed sequences and never said which guide they validate: in a
+     workbook sent to a colleague the link existed only in the order of tabs. */
+  add("...and its first line names the guide it validates",(()=>{
+      const w=ran.written[0]; if(!w) return false;
+      const i=w.sheets.findIndex(n=>/Sanger/i.test(n));
+      const row=i>=0?w.first[i]:null;
+      return !!row&&/Guide valid/.test(String(row[0]))&&row[1]===ran.best;
+    })(),ran.written[0]&&ran.written[0].first);
   add("...and the reader is put back where they were",ran.tabAfter===ran.tabBefore,ran);
 }
 

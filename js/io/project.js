@@ -69,19 +69,26 @@ export function projectSheets(){
     [[fr?"Rang":"Rank",fr?"Brin":"Strand",fr?"Spacer 20 nt":"Spacer 20 nt","PAM","GC %","OOF",fr?"Coupure":"Cut",fr?"Critères":"Gates"]]
     .concat(S.guides.map(g=>[g.rank,g.strand,(g.needG?"g":"")+g.spacer,g.pam,Math.round(g.gc),g.oof==null?"":Math.round(g.oof),g.cut+1,(g.fails.concat(g.warns||[]).join(",")||"ok")])));
 
+  /* Which guide these primers validate, on the first line. The sheet listed
+     sequences, Tm and amplicon sizes and never named the spacer: in a workbook
+     sent to a colleague the link between "choix n° 1" and these oligos existed
+     only in the order of the tabs. Above the header rather than as a column,
+     because it is one fact about the whole sheet, not a value per row. */
+  const forGuide=sp=>sp?[[fr?"Guide validé":"Guide validated",sp]]:[];
+
   if(S.primers&&S.primers.picked) add(fr?"Primers Sanger":"Sanger primers",
-    [[fr?"Paire":"Pair",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Amplicon":"Amplicon",fr?"Coupure depuis F":"Cut from F",fr?"Hybridation":"Annealing"]]
+    forGuide(S.primers.spacer).concat([[fr?"Paire":"Pair",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Amplicon":"Amplicon",fr?"Coupure depuis F":"Cut from F",fr?"Hybridation":"Annealing"]]
     .concat(S.primers.picked.flatMap((p,i)=>{
       const ta=Math.round(Math.min(p.F.tm,p.R.tm)+(S.primers.pol==="q5"?3:1));
       return [[i+1,"FORWARD",p.F.seq,+p.F.tm.toFixed(1),Math.round(p.F.gc),p.amp,p.toCut,ta+" C"],
               [i+1,"REVERSE",p.R.seq,+p.R.tm.toFixed(1),Math.round(p.R.gc),p.amp,"",""]];
-    })));
+    }))));
 
   if(S.qpcr&&S.qpcr.picked&&S.qpcr.chem!=="probe") add(fr?"Amorces qPCR":"qPCR primers",
-    [[fr?"Paire":"Pair",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Amplicon ADNc":"cDNA amplicon",fr?"Jonction":"Junction",fr?"Produit ADNg":"gDNA product"]]
+    forGuide(S.qpcr.spacer).concat([[fr?"Paire":"Pair",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Amplicon ADNc":"cDNA amplicon",fr?"Jonction":"Junction",fr?"Produit ADNg":"gDNA product"]]
     .concat(S.qpcr.picked.flatMap((p,i)=>[
       [i+1,"FORWARD",p.F.seq,+p.F.tm.toFixed(1),Math.round(p.F.gc),p.amp,`${p.J.leftExon}-${p.J.rightExon}`,p.gSize],
-      [i+1,"REVERSE",p.R.seq,+p.R.tm.toFixed(1),Math.round(p.R.gc),"","",""]])));
+      [i+1,"REVERSE",p.R.seq,+p.R.tm.toFixed(1),Math.round(p.R.gc),"","",""]]))));
 
   if(S.qpcr&&S.qpcr.chem==="probe"&&S.qpcr.okJunc) add(fr?"Jonctions qPCR":"qPCR junctions",
     [[fr?"Exons":"Exons",fr?"nt après coupure":"nt after cut",fr?"Position ARNm":"mRNA position",fr?"Coordonnée":"Coordinate",fr?"Intron":"Intron"]]

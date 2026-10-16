@@ -1387,6 +1387,10 @@ G("Export asks what to export, and both routes write the same project");
      &&/filter\(g=>!g\.finalRank\)\.map\(gRow\)/.test(prj));
   ok("...from one row builder, so the two sheets cannot drift apart",
      (prj.match(/const gRow=/g)||[]).length===1&&(prj.match(/const gHead=/g)||[]).length===1);
+  ok("...and both primer sheets name the guide they validate, on the first line",
+     /const forGuide=/.test(prj)
+     &&/forGuide\(S\.primers\.spacer\)\.concat/.test(prj)
+     &&/forGuide\(S\.qpcr\.spacer\)\.concat/.test(prj));
   ok("...and the exon sheet says which exon the guides came from",
      /fr\?"Cibl\u00e9":"Targeted"/.test(prj)&&/guides dessin\u00e9s ici/.test(prj));
   ok("...one tick per sheet, ticked unless the sheet says otherwise",
