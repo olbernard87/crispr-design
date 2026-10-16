@@ -14,6 +14,10 @@ export async function designPrimers(){
   const pol=$("pPol").value;
   const raw=$("pSeq").value.toUpperCase().replace(/[^ACGT]/g,"");
   $("pOut").innerHTML="";
+  /* Cleared before the run, so a failure cannot leave the previous result in
+     state. applyLang re-renders every tab that holds one, so a language switch
+     after a failed run used to paint the old success back over the error. */
+  S.primers=null;
   if(!gene){ say("stP",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
   if(raw.length<20){ say("stP",fr?`sgRNA trop court : ${raw.length} nt, 20 minimum.`:`sgRNA too short: ${raw.length} nt, 20 required.`,true); return; }
   const spacer=raw.slice(0,20);

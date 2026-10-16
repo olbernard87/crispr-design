@@ -65,6 +65,10 @@ export async function designExcision(){
   // gates fell back to SpCas9 and demanded a 5'-G from Cas12a crRNAs.
   const nucKey=$("eNuc").value, nz=NUC(nucKey);
   $("eOut").innerHTML="";
+  /* Cleared before the run, so a failure cannot leave the previous result in
+     state. applyLang re-renders every tab that holds one, so a language switch
+     after a failed run used to paint the old success back over the error. */
+  S.exc=null;
   if(!gene){ say("stE",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
   $("goExc").disabled=true;
   try{

@@ -67,6 +67,10 @@ export async function designBase(){
      already ask; this one did not. */
   const deliv=$("bDeliv").value;
   $("bOut").innerHTML="";
+  /* Cleared before the run, so a failure cannot leave the previous result in
+     state. applyLang re-renders every tab that holds one, so a language switch
+     after a failed run used to paint the old success back over the error. */
+  S.base=null;
   if(!gene){ say("stB",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
   if(strat==="istop"&&editor!=="cbe"){
     say("stB",fr?"iSTOP exige un CBE : seule la conversion C vers T crée un codon stop."

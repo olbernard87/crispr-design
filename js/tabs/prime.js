@@ -137,6 +137,10 @@ export async function designPrime(){
   let gene=$("xGene").value.trim(), species=$("xSpecies").value;
   const sys=$("xSys").value, pamKind=$("xPam").value;
   $("xOut").innerHTML="";
+  /* Cleared before the run, so a failure cannot leave the previous result in
+     state. applyLang re-renders every tab that holds one, so a language switch
+     after a failed run used to paint the old success back over the error. */
+  S.prime=null;
   if(!gene){ say("stX",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
   if(!$("xEdit").value.trim()){ say("stX",fr?"Décrivez l'édition voulue.":"Describe the edit you want.",true); return; }
   $("goPrime").disabled=true;

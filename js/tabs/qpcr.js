@@ -1,6 +1,13 @@
 import {buildExonModel} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
-import {dimer3, primerStats, primerTm} from "../bio/primers.js";
+import {dimer3, primerStats} from "../bio/primers.js";
+import {ARM_5P_MIN, ARM_BLOCK, ARM_PRIMES, TA_QPCR, TM_MARGIN,
+        badGdna, gClass, gVerdict, gWords, gdnaCall} from "../bio/gdna.js";
+/* Re-exported so the suite and the other tabs keep one import path, while the
+   decision itself lives at the bio layer where js/io/project.js can reach it
+   without closing a cycle. */
+export {ARM_5P_MIN, ARM_BLOCK, ARM_PRIMES, TA_QPCR, TM_MARGIN,
+        badGdna, gVerdict, gWords, gdnaCall};
 import {RC} from "../bio/seq.js";
 import {$, copy, say} from "../core/dom.js";
 import {F, L, T, bp} from "../core/i18n.js";
@@ -50,158 +57,17 @@ function splice(ref,dna,winA){
   return {mrna,junc,blocks,minus};
 }
 
-/* How a residual genomic-DNA template behaves with a candidate pair.
- *
- * A junction UNDER a primer only blocks genomic amplification when the arm on
- * that primer's 3' side is too short to prime on its own. Measured on HMMR,
- * qPCR pair 2: the forward primer GCTGAAAGGGAAGGAGGCTGAACTG differs from
- * chr5:163,478,675-163,478,750 (UCSC sequence API) at 5' positions 1, 2, 4, 5,
- * 6, 7 and 8 only - 17 perfectly matched bases remain at the 3' end. UCSC
- * In-Silico PCR duly returns a 76 bp genomic product there, the SAME length as
- * the cDNA amplicon, so neither the size nor the melt curve would reveal it.
- * The old rule took any arm of 6 nt or more on either side as proof that
- * genomic DNA could not amplify, and then reported amp + intron (3087 bp) as
- * the genomic product - the size of a product that never forms that way.
- *
- * 10 nt is the longest 3' arm that cannot prime at a 60 C anneal; 15 nt is
- * where UCSC's own perfect-3'-match threshold sits and where an n-mer's Tm
- * reaches the annealing temperature. Between the two the pair is offered but
- * labelled, because a no-RT control settles it and rejecting it outright would
- * empty the pool on genes with short introns.
- *
- * The forward primer reads 5'->3' along the mRNA, so its 3' arm is the part
- * AFTER the junction; the reverse primer is the reverse complement of the
- * mRNA, so its 3' arm is the part BEFORE it. Getting that backwards would
- * clear exactly the primers it should flag.
- *
- * Pure, and exported, so the rule is tested against the measured HMMR numbers
- * instead of against a copy of itself. */
-export const ARM_BLOCK=10, ARM_PRIMES=15;
-
-/* Length is only a proxy for the quantity that decides whether the 3' run can
- * initiate: its duplex stability at the annealing temperature. Measured with
- * this file's own Tm model, the same arm length spans 22 C across a realistic
- * 30-70 % GC range - a 10 nt run reaches 9.4 C at 30 % GC and 31.8 C at 70 %,
- * and a 10 nt run at 100 % GC reaches 47.5 C, as stable as the 17 nt run that
- * amplified HMMR's genomic DNA. So a short run is not automatically safe.
- *
- * Swept over 9-19 nt x 30-70 % GC (99 combinations), this escape overrides the
- * length bands in exactly ONE: a 14 nt run at 70 % GC, Tm 49.1 C, which the
- * bands called partial and which in fact primes.
- *
- * TA_QPCR is fixed rather than asked for. Over the same sweep, moving it from
- * 60 C to 56 C changes 2 of 99 verdicts and moving it above 60 C changes none,
- * so a form field would buy almost nothing and cost a parameter the user often
- * does not know. Two-step cycling at 60 C is also what the mastermix protocols
- * specify, and this tab designs primers to a 58-63 C Tm window to match it.
- * TM_MARGIN is the gap below Ta at which a duplex stops initiating usefully;
- * nearest-neighbour Tm is calibrated for 15-mers and longer, so on a 9-12 nt
- * run these values carry real uncertainty and the margin is deliberately wide. */
-export const TA_QPCR=60, TM_MARGIN=15;
-
 /* The search envelope, named once. These numbers were literals in the loop and
  * typed again into the no-candidate message, which tools/prose.mjs exists to
  * catch: a message quoting 200 bp while the loop searched to 180 is worse than
  * no message. The loop and the prose now read the same constants, and the
  * tests assert the constants rather than the literal spelling - the same
  * lesson the reverse-primer assertion taught earlier in this file. */
-/* A junction counts as sitting under a primer when enough of the primer lies
- * on the UPSTREAM exon to make it junction-specific on cDNA - a primer with
- * only a base or two there is really a primer of the downstream exon, and
- * would amplify unspliced pre-mRNA just as happily. There is no matching floor
- * on the 3' side, and the old rule's symmetric >=6 was a defect: an arm of 4
- * or 5 nt is the textbook, maximally gDNA-resistant geometry, and requiring 6
- * dropped it from `sf`/`sr` entirely. gdnaCall then returned null, the pair was
- * reported as "both primers sit inside one exon" - false - and given the worst
- * verdict, "same length as the cDNA, indistinguishable", when in truth a 4 nt
- * 3' match cannot prime at all and there is no genomic product. In the design
- * path the same pairs were discarded and emptyWhy could then blame "no
- * exon-exon junction" while junctions sat under the primers.
- * A test asserting the old symmetry pinned the defect; it now pins the
- * asymmetry, which is what the biology asks for. */
-export const ARM_5P_MIN=6;
-
 export const Q_LEN_MIN=18, Q_LEN_MAX=25;      // primer length, both primers
 export const Q_TM_MIN=58, Q_TM_MAX=63;        // primer Tm window
 export const Q_AMP_MIN=70, Q_AMP_MAX=200;     // cDNA amplicon, standard qPCR range
 export const Q_DTM_MAX=1.5;                   // Tm difference between the two primers
 export const Q_ROOM=90;                       // mRNA needed downstream of the cut
-
-/* The perfect 3' run a straddling primer actually has on genomic DNA: its arm
- * on the far exon, plus every base beyond the junction that happens to match
- * the intron. `mr` and the junction's contL/contR are what make this a
- * measurement; without them the arm is returned unchanged, which is what the
- * threshold tests below exercise. */
-function run3Fwd(J,mr,fs,fEnd){
-  let n=fEnd-J.at+1;
-  if(!mr||!J.contL) return n;
-  const room=Math.min(J.at-fs,J.contL.length);
-  for(let i=0;i<room;i++){ if(mr.charAt(J.at-1-i)!==J.contL.charAt(i)) break; n++; }
-  return n;
-}
-function run3Rev(J,mr,rs,re){
-  let n=J.at-rs;
-  if(!mr||!J.contR) return n;
-  const room=Math.min(re-J.at+1,J.contR.length);
-  for(let i=0;i<room;i++){ if(mr.charAt(J.at+i)!==J.contR.charAt(i)) break; n++; }
-  return n;
-}
-
-export function gdnaCall(junc,fs,fEnd,rs,re,amp,mr){
-  /* A primer short enough to cover two junctions is disrupted twice, and the
-     stretch it could still prime on is bounded by the junction CLOSEST to its
-     3' end - so keep the SMALLEST arm, not the first junction found. */
-  let sf=null, sr=null;
-  for(const J of junc){ const a=fEnd-J.at+1;          // 3' arm, on the right exon
-    if(J.at-fs>=ARM_5P_MIN&&a>=1&&(!sf||a<sf.arm3))
-      sf={J,arm3:a,run3:run3Fwd(J,mr,fs,fEnd)}; }
-  for(const J of junc){ const a=J.at-rs;              // 3' arm, on the left exon
-    if(re-J.at+1>=ARM_5P_MIN&&a>=1&&(!sr||a<sr.arm3))
-      sr={J,arm3:a,run3:run3Rev(J,mr,rs,re)}; }
-  /* A junction between the two primer footprints. The bounds are inclusive of
-     a junction sitting exactly against a primer's edge: the amplicon crosses
-     it just the same, and the old `>fs+fl` / `<rs` pair excluded both ends. */
-  const jin=junc.find(J=>J.at>fEnd&&J.at<=rs);
-  const J=(sf&&sf.J)||(sr&&sr.J)||jin;
-  if(!J) return null;
-  /* Either primer being unable to prime kills the product, so the pair is
-     judged on the SHORTER of the two 3' arms. */
-  const span=[sf,sr].filter(Boolean);
-  const arms=span.map(x=>x.arm3);
-  const arm3=arms.length?Math.min.apply(null,arms):null;
-  /* Thresholds apply to the MEASURED run, not to the arm: the run is what a
-     polymerase sees. Judged on the shorter of the two primers' runs, since
-     either one failing to prime kills the product. */
-  const runs=span.map(x=>x.run3);
-  const run3=runs.length?Math.min.apply(null,runs):null;
-  /* The sequence of the governing run, so its stability can be measured rather
-     than inferred. A forward primer's run ends at its 3' base; a reverse
-     primer's 3' base is the LOWEST mRNA coordinate, so its run is read forward
-     from rs and complemented. */
-  const gov=span.length?span.reduce((a,b)=>b.run3<a.run3?b:a):null;
-  let runSeq="", tmRun=null;
-  if(gov&&mr){
-    runSeq=(gov===sf)?mr.slice(fEnd-gov.run3+1,fEnd+1):RC(mr.slice(rs,rs+gov.run3));
-    if(runSeq.length===gov.run3&&!/N/.test(runSeq)) tmRun=primerTm(runSeq);
-  }
-  /* A GC-rich short run can be as stable as a long one, so stability overrides
-     the length bands - never the reverse. */
-  const gTm=tmRun!==null&&tmRun>TA_QPCR-TM_MARGIN;
-  const gBlock=run3!==null&&run3<=ARM_BLOCK&&!gTm;
-  const gPartial=run3!==null&&!gBlock&&run3>ARM_BLOCK&&run3<ARM_PRIMES&&!gTm;
-  /* Only introns BETWEEN the primer footprints lengthen a genomic product. A
-     junction under a primer that still primes does not: its 5' flap is copied
-     in the second cycle, so the product keeps its cDNA-like length. */
-  const inside=junc.filter(x=>x.at>fEnd&&x.at<=rs)
-    .reduce((s,x)=>s+(x.intron>0?x.intron:0),0);
-  /* amp travels with the verdict: gWords() compares gSize against it to decide
-     whether a genomic product is indistinguishable from the cDNA one, and a
-     caller handing a bare gdnaCall result to gWords used to get `undefined`
-     there, so the comparison silently became NaN and fell through to a milder
-     verdict. */
-  return {J,arm3,run3,tmRun,gTm,amp,spanning:!!(sf||sr),gBlock,gPartial,
-          gSize:gBlock?amp+(J.intron>0?J.intron:0):amp+inside};
-}
 
 /* Choose up to three pairs, preferring genuine fallbacks.
  *
@@ -287,11 +153,6 @@ export function verifyPair(T,F,R,dna){
           dimer:dimer3(F,R)};
 }
 
-/* A pair is set aside for genomic-DNA reasons when a residual gDNA template
- * would give an amplifiable product: either the 3' match is too stable to be
- * blocked, or nothing blocks it and the product is short enough to amplify.
- * Exported so the rule is tested here rather than in a copy of it. */
-export const badGdna=p=>!!(p.gTm||(!p.gBlock&&p.gSize<2000));
 
 /* The best of those, as genuinely different designs. Same separation rule as
  * pickPairs, already-chosen pairs excluded, capped at five - without the cap a
@@ -395,6 +256,10 @@ export async function designQpcr(){
   let gene=$("qGene").value.trim(), species=$("qSpecies").value;
   const raw=$("qSeq").value.toUpperCase().replace(/[^ACGT]/g,"");
   $("qOut").innerHTML="";
+  /* Cleared before the run, so a failure cannot leave the previous result in
+     state. applyLang re-renders every tab that holds one, so a language switch
+     after a failed run used to paint the old success back over the error. */
+  S.qpcr=null;
   if(!gene){ say("stQ",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
   if(raw.length<20){ say("stQ",fr?`sgRNA trop court : ${raw.length} nt, 20 minimum.`:`sgRNA too short: ${raw.length} nt, 20 required.`,true); return; }
   const spacer=raw.slice(0,20);
@@ -552,47 +417,6 @@ export async function designQpcr(){
   finally{ $("goQpcr").disabled=false; }
 }
 
-/* The verdict a residual genomic template deserves. Size alone used to decide
- * it, on a size that assumed the junction always blocked priming - so a pair
- * whose genomic product is the SAME length as its cDNA product was reported as
- * "genomic DNA not amplified". Measured counter-example: HMMR qPCR pair 2,
- * cDNA 76 bp, genomic 76 bp at chr5:163,478,675+163,478,750. */
-/* One verdict, in words, for the chip, the Excel sheet and the list of
- * discarded pairs. It used to exist twice - once as HTML in gChip and once as
- * text in writePairs - which is two places for the same six branches to drift
- * apart. */
-export function gWords(p,fr){
-  /* The stability override only EXPLAINS a verdict when the match is short
-     enough that its length would have cleared it. On a long match the length
-     bands already say it primes, and the honest verdict is the size one -
-     measured on HMMR's 17 nt match, where this branch used to announce
-     "primes despite a short match" about a match that is not short. */
-  if(p.gTm&&p.run3<ARM_PRIMES) return fr
-    ?`amorce malgré un appariement court — Tm ${p.tmRun.toFixed(0)} °C à ${TA_QPCR} °C : DNase et contrôle sans RT obligatoires`
-    :`primes despite a short match — Tm ${p.tmRun.toFixed(0)} °C at ${TA_QPCR} °C: DNase and a no-RT control are mandatory`;
-  if(p.gBlock) return fr
-    ?`ADN génomique non amplifié — ${p.run3} nt appariés en 3′, trop peu pour amorcer`
-    :`genomic DNA not amplified — ${p.run3} nt matched at the 3′ end, too few to prime`;
-  if(p.gPartial) return fr
-    ?`discrimination partielle — ${p.run3} nt appariés en 3′, contrôle sans RT indispensable`
-    :`partial discrimination — ${p.run3} nt matched at the 3′ end, a no-RT control is indispensable`;
-  if(p.gSize>=2000) return fr
-    ?"trop long pour être amplifié en qPCR":"too long to amplify under qPCR cycling";
-  if(p.gSize<=p.amp+20) return fr
-    ?"même taille que l’ADNc — indiscernable : DNase et contrôle sans RT obligatoires"
-    :"same length as the cDNA — indistinguishable: DNase and a no-RT control are mandatory";
-  if(p.gSize>=700) return fr?"amplification possible":"amplification possible";
-  return fr?"amplifiable — DNase obligatoire":"amplifiable — DNase required";
-}
-
-function gClass(p){
-  if(p.gTm&&p.run3<ARM_PRIMES) return "c-fail";
-  if(p.gBlock) return "c-pass";
-  if(p.gPartial) return "c-warn";
-  if(p.gSize>=2000) return "c-pass";
-  if(p.gSize<=p.amp+20) return "c-fail";
-  return p.gSize>=700?"c-warn":"c-fail";
-}
 
 function gChip(p,fr){
   return `<span class="chip ${gClass(p)}">${gWords(p,fr)}</span>`;

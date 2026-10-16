@@ -1884,8 +1884,17 @@ G("RT-qPCR: the pairs set aside for genomic DNA are shown, not hidden");
      badGdna(mk(0,{gBlock:true,gSize:300}))===false);
   ok("a short unblocked genomic product is set aside",
      badGdna(mk(0,{gSize:120}))===true);
-  ok("a pair that primes on stability alone is set aside despite a short match",
-     badGdna(mk(0,{gTm:true,run3:12,gSize:9000}))===true);
+  /* A 9 kb genomic product does not amplify under qPCR cycling, whether or not
+     the primer can prime - so it is NOT set aside. This assertion used to demand
+     the opposite, because badGdna keyed on gTm with no size test while the screen
+     fell through to the size branches: the same pair was filed under "genomic DNA
+     would amplify" and shown, in green, as unable to. The assertion encoded the
+     contradiction; the decision is now one key and the contradiction is
+     unreachable. */
+  ok("a pair that primes but whose genomic product is 9 kb is not set aside",
+     badGdna(mk(0,{gTm:true,run3:12,gSize:9000}))===false);
+  ok("...while the same pair with a short genomic product is",
+     badGdna(mk(0,{gTm:true,run3:12,gSize:150}))===true);
   ok("a partial pair with a long genomic product is not set aside",
      badGdna(mk(0,{gPartial:true,gSize:4000}))===false);
 
@@ -1913,6 +1922,54 @@ G("RT-qPCR: the pairs set aside for genomic DNA are shown, not hidden");
      pickDropped([...Array(400)].map((_,i)=>mk(i*30,{gSize:120})),[]).length===5);
   ok("no candidates means no list at all, not an empty table",
      pickDropped([],[]).length===0&&pickDropped(undefined,[]).length===0);
+}
+
+G("The gDNA verdict is one decision, read by four consumers");
+
+/* It used to exist in four places: HTML in the chip, text in the per-tab sheet,
+   four hand-written branches in the project workbook, and a fifth rule in
+   badGdna. They had drifted. js/bio/gdna.js now makes the decision once, as a
+   key, and sits at the bio layer because js/io/project.js cannot import from
+   js/tabs/ without closing the cycle tools/audit.js watches for. */
+{
+  const {gVerdict,gWords,gShort,gClass,badGdna:bad}=await import("../js/bio/gdna.js");
+  const KEYS=["blocked","too-long","primes-short","partial","same-size","possible","amplifiable"];
+  const cases={
+    blocked:{gBlock:true,run3:8,gSize:3100,amp:100},
+    "too-long":{gBlock:false,gSize:4000,amp:100},
+    "primes-short":{gTm:true,run3:12,tmRun:50,gBlock:false,gPartial:false,gSize:150,amp:100},
+    partial:{gPartial:true,run3:13,gBlock:false,gSize:150,amp:100},
+    "same-size":{gBlock:false,gPartial:false,gSize:105,amp:100},
+    possible:{gBlock:false,gPartial:false,gSize:800,amp:100},
+    amplifiable:{gBlock:false,gPartial:false,gSize:400,amp:300}};
+  ok("every key is reachable, and each fixture lands on its own",
+     KEYS.every(k=>gVerdict(cases[k])===k),
+     KEYS.map(k=>k+"->"+gVerdict(cases[k])));
+  ok("every key has words in both languages, a colour and a short label",
+     KEYS.every(k=>{const p=cases[k];
+       return gWords(p,true)&&gWords(p,false)&&gWords(p,true)!==gWords(p,false)
+         ||k==="possible";}),
+     KEYS.filter(k=>!gWords(cases[k],true)));
+  ok("...and a short label in both languages for the workbook",
+     KEYS.every(k=>!!gShort(cases[k],true)&&!!gShort(cases[k],false)));
+  ok("...and a chip class",KEYS.every(k=>/^c-(pass|warn|fail)$/.test(gClass(cases[k]))));
+  /* The contradiction that existed: a pair filed as "genomic DNA would amplify"
+     while the chip was green. Now impossible by construction - only the two
+     reassuring keys are green, and only they are safe. */
+  ok("a green verdict is never set aside, and a set-aside pair is never green",
+     KEYS.every(k=>{const p=cases[k];
+       return (gClass(p)==="c-pass")===!bad(p);}),
+     KEYS.map(k=>({k,cls:gClass(cases[k]),bad:bad(cases[k])})));
+  ok("the workbook label and the screen name the same outcome",
+     KEYS.every(k=>{const p=cases[k], w=gWords(p,true), sh=gShort(p,true);
+       return k==="blocked"||k==="too-long"||k==="possible"||k==="amplifiable"
+         ? true : w.indexOf(sh.split(" —")[0])>=0;}),
+     KEYS.map(k=>({k,short:gShort(cases[k],true)})));
+  ok("js/io/project.js reads the shared label instead of deriving its own",
+     /gShort\(p,fr\)/.test(readFileSync("js/io/project.js","utf8"))
+     &&!/gBlock\?\(fr\?"bloqu/.test(readFileSync("js/io/project.js","utf8")));
+  ok("...and reaches it through bio/, which io/ may import",
+     /from "\.\.\/bio\/gdna\.js"/.test(readFileSync("js/io/project.js","utf8")));
 }
 
 G("RT-qPCR: checking a pair the user already holds");

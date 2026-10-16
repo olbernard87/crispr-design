@@ -1,3 +1,9 @@
+/* The gDNA verdict comes from the bio layer, not from four branches of its own.
+   The copy that used to live here had drifted: it ignored gTm and labelled the
+   most dangerous pair type - a genomic product the same length as the cDNA -
+   with the single word "none", dropping the DNase instruction the screen gave.
+   io/ may import bio/, which is why the shared decision lives there. */
+import {gShort} from "../bio/gdna.js";
 import {$, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
@@ -89,8 +95,7 @@ export function projectSheets(){
     .concat(S.qpcr.picked.flatMap((p,i)=>[
       [i+1,"FORWARD",p.F.seq,+p.F.tm.toFixed(1),Math.round(p.F.gc),p.amp,`${p.J.leftExon}-${p.J.rightExon}`,
        p.run3==null?"":p.run3,p.gBlock?(fr?"aucun":"none"):p.gSize,
-       p.gBlock?(fr?"bloquée":"blocked"):p.gPartial?(fr?"partielle":"partial")
-         :p.gSize>=2000?(fr?"par la taille":"by size"):(fr?"aucune":"none")],
+       gShort(p,fr)],
       [i+1,"REVERSE",p.R.seq,+p.R.tm.toFixed(1),Math.round(p.R.gc),"","","","",""]]))));
 
   if(S.qpcr&&S.qpcr.chem==="probe"&&S.qpcr.okJunc) add(fr?"Jonctions qPCR":"qPCR junctions",
