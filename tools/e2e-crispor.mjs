@@ -11,6 +11,7 @@
  * Run:  node tools/e2e-crispor.mjs        (ENGINE=chromium|firefox|webkit)
  */
 import http from "http"; import fs from "fs"; import path from "path";
+import {makeLocus, stubUcsc, stubXlsx} from "./fixture-locus.mjs";
 
 async function loadPlaywright(){
   for(const spec of ["playwright","/opt/npm-tools/node_modules/playwright/index.js"]){
@@ -35,42 +36,17 @@ const PORT=srv.address().port;
 let n=0,p=0;
 const add=(name,c,extra="")=>{n++;console.log(`${c?"PASS":"FAIL"} [${ENGINE}] ${name}`+(c?"":"  "+JSON.stringify(extra)));if(c)p++;};
 
-let rng=20261015;
-const rnd=()=>((rng=(rng*1103515245+12345)&0x7fffffff)/0x7fffffff);
-const CHR=Array.from({length:6000},()=>"ACGT"[Math.floor(rnd()*4)]).join("");
-const EX=[[1000,1300],[2200,2600],[4000,4400]];
-const T={chrom:"chr1",chromStart:EX[0][0],chromEnd:EX[2][1],
-  thickStart:EX[0][0]+50,thickEnd:EX[2][1]-50,
-  strand:"+",name:"synth.1",geneName:"SYNTH",transcriptType:"protein_coding",
-  blockCount:EX.length,
-  chromStarts:EX.map(e=>e[0]-EX[0][0]).join(",")+",",
-  blockSizes:EX.map(e=>e[1]-e[0]).join(",")+",",tag:"MANE_Select"};
+const {CHR,EX,T}=makeLocus();
 
 const browser=await pw[ENGINE].launch();
 const pg=await browser.newPage();
 const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
-await pg.addInitScript(({CHR,T,lo,hi})=>{
-  window.fetch=async(url)=>{
-    const u=new URL(String(url),location.origin), q=u.searchParams, body={};
-    if(u.pathname==="/search") body.positionMatches=[{matches:[{posName:q.get("search"),position:`chr1:${lo+1}-${hi}`}]}];
-    else if(u.pathname==="/getData/track") body[q.get("track")]= q.get("track")==="knownGene"?[T]:[];
-    else if(u.pathname==="/getData/sequence") body.dna=CHR.slice(+q.get("start"),+q.get("end"));
-    else return {ok:false,status:404,json:async()=>({})};
-    return {ok:true,status:200,json:async()=>body};
-  };
-},{CHR,T,lo:EX[0][0],hi:EX[2][1]});
+await stubUcsc(pg,{CHR,EX,T});
 /* index.html pulls SheetJS from a CDN; offline that request fails and the page
    has no XLSX at all, which is not how it behaves on a real machine. The request
    is answered locally with a stand-in that replaces window.XLSX the way the real
    script tag does, and the recorder wraps whatever the page ended up with. */
-await pg.route(/cdnjs\.cloudflare\.com.*xlsx/i,route=>route.fulfill({
-  status:200, contentType:"text/javascript",
-  body:`window.XLSX={utils:{book_new:()=>({SheetNames:[],Sheets:{}}),
-    aoa_to_sheet:a=>({__aoa:a}),
-    book_append_sheet:(wb,ws,n)=>{wb.SheetNames.push(n);wb.Sheets[n]=ws;},
-    sheet_to_csv:()=>""},read:()=>({SheetNames:[],Sheets:{}}),
-    writeFile:()=>{}};`
-}));
+await stubXlsx(pg);
 await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
 await pg.evaluate(()=>{
   window.__written=[];

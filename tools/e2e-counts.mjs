@@ -1,0 +1,178 @@
+/* tools/e2e-counts.mjs — every count a sentence states must match the page.
+ *
+ * Why this harness exists. Three times in one day a number on screen came from
+ * the wrong variable: a CFD floor typed beside the constant that holds it, a
+ * spacer length written 20 over 21-nt sequences, and - the one that prompted
+ * this file - "Commandez les choix n° 1 à 3" under a table that ranked two.
+ * tools/prose.mjs catches a number TYPED into a sentence; nothing caught a
+ * number interpolated from a neighbouring, wrong variable. I told Olivier no
+ * mechanical check could, and that was too quick: most of these are counts,
+ * and a count stated in prose can be compared with what the page actually
+ * shows.
+ *
+ * The claims are declared, not inferred. Each one says which sentence it reads
+ * the number out of and what it counts in the DOM instead, so the list itself
+ * is the record of which numbers are checked - and a number nobody listed is
+ * visibly unchecked rather than invisibly so.
+ *
+ *   node tools/e2e-counts.mjs          (ENGINE=chromium|firefox|webkit)
+ */
+import http from "http"; import fs from "fs"; import path from "path";
+import {makeLocus, stubUcsc, stubXlsx} from "./fixture-locus.mjs";
+
+async function loadPlaywright(){
+  for(const spec of ["playwright","/opt/npm-tools/node_modules/playwright/index.js"]){
+    try{ const m=await import(spec); return m.default||m; }catch(e){}
+  }
+  throw new Error("playwright not found");
+}
+const pw=await loadPlaywright();
+const ENGINE=(process.env.ENGINE||"chromium").toLowerCase();
+const ROOT=process.cwd();
+const MIME={".html":"text/html",".js":"text/javascript",".css":"text/css",".json":"application/json"};
+const srv=http.createServer((req,res)=>{
+  let f=decodeURIComponent(req.url.split("?")[0]); if(f==="/")f="/index.html";
+  const p=path.join(ROOT,f);
+  if(!p.startsWith(ROOT)||!fs.existsSync(p)){ res.writeHead(404); return res.end(); }
+  res.writeHead(200,{"content-type":MIME[path.extname(p)]||"application/octet-stream"});
+  res.end(fs.readFileSync(p));
+});
+await new Promise(r=>srv.listen(0,r));
+const PORT=srv.address().port;
+
+let n=0,p=0;
+const add=(name,c,extra="")=>{n++;console.log(`${c?"PASS":"FAIL"} [${ENGINE}] ${name}`+(c?"":"  "+JSON.stringify(extra)));if(c)p++;};
+
+const {CHR,EX,T}=makeLocus();
+const browser=await pw[ENGINE].launch();
+const pg=await browser.newPage();
+const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
+await stubUcsc(pg,{CHR,EX,T});
+await stubXlsx(pg);
+await pg.goto(`http://localhost:${PORT}/index.html`,{waitUntil:"load"});
+
+/* Ask for MORE guides than the exon can supply, and hand CRISPOR scores that
+   reject most of them: that is the state the reported defect lived in - fewer
+   kept than requested, with rejected rows to show. */
+const ASKED=4;
+await pg.evaluate(async asked=>{
+  document.querySelector('[data-tab="design"]').click();
+  document.getElementById("gene").value="SYNTH";
+  document.getElementById("species").value="hg38";
+  document.getElementById("nGuides").value=String(asked);
+  document.getElementById("goGene").click();
+  for(let i=0;i<500&&document.getElementById("goGene").disabled;i++) await new Promise(r=>setTimeout(r,20));
+  for(let i=0;i<300&&!document.getElementById("crisporIn");i++) await new Promise(r=>setTimeout(r,20));
+},ASKED);
+
+const allSpacers=await pg.evaluate(()=>(window.__crisprDesign.S.guides||[]).filter(g=>!g.fails.length).map(g=>g.spacer+g.pam));
+const spacers=allSpacers.slice(0,8);
+add("the fixture produced guides to rank",spacers.length>=5,spacers.length);
+
+/* Two pass G1, the rest fail it on a CFD under the floor.
+   Run TWICE: a partial paste leaves guides unassessed, so the rejected-guides
+   label takes its "écartés OU non évalués" branch; a complete paste leaves
+   none, and it takes the "écartés" branch. One state exercises one branch,
+   and a mutation of the other goes unnoticed - which is how the first version
+   of this harness reported a clean run on a deliberately wrong count. */
+const mkTable=list=>"guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoench '16 Score\tOut-of-Frame\n"
+  +list.map((s,i)=>`chr1:${2300+i}\t${s}\t${80-(i%40)}\t${i<2?90-i:20}\t${40+i}\t${60+(i%30)}\t${65+(i%25)}`).join("\n");
+const paste=t=>pg.evaluate(async t=>{
+  document.getElementById("crisporIn").value=t;
+  document.getElementById("goParse").click();
+  await new Promise(r=>setTimeout(r,700));
+},t);
+/* Revealing the rejected rows is a SEPARATE action and it grows the panel by
+   as many rows as there are rejects, so it comes after the scroll is measured
+   - measuring afterwards made the harness blame the scroll for height the
+   harness itself had just added. */
+const revealRejected=()=>pg.evaluate(async()=>{
+  const b=document.getElementById("finalMore");
+  if(b&&/Afficher|Show/.test(b.textContent)){ b.click(); await new Promise(r=>setTimeout(r,250)); }
+});
+
+/* ---- the claims ----
+   `say` pulls the number out of the sentence; `count` is what the page shows.
+   Both run in the page, against the same DOM, in the same instant. */
+const claimsIn=()=>pg.evaluate(asked=>{
+  const txt=()=>(document.getElementById("finalWell")||{}).textContent||"";
+  const rows=()=>[...document.querySelectorAll("#finalWell tbody tr")];
+  const kept=()=>rows().filter(r=>!r.classList.contains("dead"));
+  const rejected=()=>rows().filter(r=>r.classList.contains("dead"));
+  const ranksShown=()=>kept().map(r=>parseInt((r.children[0]||{}).textContent,10)).filter(x=>!isNaN(x));
+  const num=re=>{const m=re.exec(txt()); return m?+(m[1]!==undefined?m[1]:m[2]):null;};
+
+  const CLAIMS=[
+    {name:"the order line never names a choice the table does not rank",
+     got:()=>num(/Commandez les choix n° 1 à (\d+)|Order choices 1 to (\d+)/),
+     want:()=>Math.max(0,...ranksShown()),
+     how:"the highest rank actually present in the table",
+     cmp:(said,have)=>said===null||said<=have},
+    {name:"...and when it names a single choice, exactly one guide is kept",
+     got:()=>/Commandez le choix n° 1\.|Order choice 1\./.test(txt())?1:null,
+     want:()=>kept().length, how:"rows that are not struck out",
+     cmp:(said,have)=>said===null||said===have},
+    {name:"the shortfall note counts the kept guides",
+     got:()=>num(/Seulement (\d+) guides? exploitables?|Only (\d+) usable guides?/),
+     want:()=>kept().length, how:"rows that are not struck out"},
+    {name:"...and the number it says were requested is the number requested",
+     got:()=>num(/sur les (\d+) demandés|out of the (\d+) requested/),
+     want:()=>+document.getElementById("nGuides").value, how:"the Guides-to-keep select"},
+    {name:"the rejected-guides button counts the rejected rows",
+     got:()=>{const b=document.getElementById("finalMore");
+       if(!b) return null; const m=/(\d+)/.exec(b.textContent); return m?+m[1]:null;},
+     want:()=>rejected().length, how:"rows that are struck out"}
+  ];
+  return CLAIMS.map(c=>{
+    const said=c.got(), have=c.want();
+    const okk=c.cmp?c.cmp(said,have):(said===null||said===have);
+    return {name:c.name,said,have,how:c.how,ok:okk,
+            checked:said!==null};
+  }).concat([{name:"__state",kept:kept().length,rejected:rejected().length,
+              asked:+document.getElementById("nGuides").value,ranks:ranksShown()}]);
+},ASKED);
+
+for(const [phase,list] of [["a partial paste",spacers],["a complete paste",allSpacers]]){
+/* Pressing "Calculer le classement" from the top of the page left the reader
+   looking at the ranking table with the exon verdict, the order line and the
+   shortfall note below the fold - the three blocks that say whether the table
+   should be acted on at all. The bottom of step 5 is brought into view. */
+await pg.evaluate(()=>window.scrollTo(0,0));
+await paste(mkTable(list));
+{
+  const view=await pg.evaluate(()=>{
+    const panel=document.getElementById("s5");
+    const notes=[...panel.querySelectorAll(".note")];
+    const last=notes[notes.length-1];
+    const r=last?last.getBoundingClientRect():null;
+    return {scrolled:Math.round(window.scrollY),
+            panelBottom:Math.round(panel.getBoundingClientRect().bottom),
+            h:window.innerHeight, notes:notes.length,
+            lastNoteVisible:!!r&&r.top<window.innerHeight&&r.bottom>0};
+  });
+  add(`${phase}: the conclusions are on screen after the ranking is computed`,
+      view.notes>0&&view.lastNoteVisible&&view.scrolled>0,view);
+  add(`${phase}: ...with the end of step 5 at the bottom of the window`,
+      Math.abs(view.panelBottom-view.h)<=4,view);
+}
+await revealRejected();
+const results=await claimsIn();
+const state=results.pop();
+add(`${phase}: fewer kept than asked, with rejected rows to count`,
+    state.kept>0&&state.kept<state.asked&&state.rejected>0,state);
+let checked=0;
+for(const r of results){
+  add(`${phase}: ${r.name}`,r.ok,{said:r.said,page:r.have,from:r.how});
+  if(r.checked) checked++;
+}
+/* A claim whose sentence is absent reports no number and passes vacuously.
+   That is correct - the sentence may legitimately not be on screen - but if
+   NONE of them appeared, this harness measured nothing. */
+add(`${phase}: ...and the sentences read were actually on screen`,
+    checked>=3,{claimsWithANumber:checked,of:results.length});
+}
+
+add("no uncaught exception",errs.length===0,errs.slice(0,3));
+await browser.close(); srv.close();
+console.log(`\n[${ENGINE}] ${p}/${n} passed`);
+process.exit(p===n?0:1);

@@ -186,5 +186,16 @@ export function parseCrispor(rawIn){
   let k=0; out.forEach(g=>{ if(!setAside(g)) g.finalRank=++k; });
   SORT.final=null;
   S.final=out;renderFinal();setStep(5);
+  /* Bring the END of step 5 into view, not its top. The ranking table is the
+     first thing drawn and the reader was left looking at it, with the exon
+     verdict, the order line and the shortfall note below the fold - the three
+     blocks that say whether the table should be acted on at all. Aligning the
+     bottom of the panel with the bottom of the window shows those and keeps as
+     much of the table as still fits.
+     Done HERE and not in renderFinal(): that function also runs on a column
+     sort, a language switch and the show-rejected toggle, and yanking the page
+     on every one of those would be worse than the problem. */
+  const panel=$("s5");
+  if(panel&&panel.scrollIntoView) panel.scrollIntoView({block:"end"});
   say("st4",(fr)=>locusNote?F().parsedOk(matched,locusNote):F().parsed(matched));
 }
