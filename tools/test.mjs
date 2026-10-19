@@ -2146,6 +2146,37 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
     ok(`...and says which file is missing (${fr?"fr":"en"})`,
        /Off-targets/.test(t),t.slice(0,110));
   }
+  /* ...and when the breakdown is missing, the TOTAL that the Guides file does
+     carry is stated. Measured on a real CRISPOR 5.2 export for an HMMR guide:
+     offtargetCount was 161, and the page said "the breakdown is missing"
+     while holding the 161 and never showing it. A number a reader can weigh
+     is a reason to fetch the second file; "the counts were not read" is a
+     fact about the software. */
+  for(const fr of [true,false]){
+    const w=specWords({...base,row:{cfd:83,mit:74,mm:null,offTotal:161},ot:null},fr);
+    const t=(w.html+" "+w.lead).replace(/<[^>]*>/g,"");
+    ok(`the total is stated when the breakdown is missing (${fr?"fr":"en"})`,
+       /\b161\b/.test(w.lead)&&/\b161\b/.test(w.html),
+       {lead:w.lead.slice(0,90)});
+    /* ...once per block, not twice in the same paragraph. */
+    ok(`...once in the paragraph, not twice (${fr?"fr":"en"})`,
+       (w.html.replace(/<[^>]*>/g,"").match(/\b161\b/g)||[]).length===1,
+       w.html.replace(/<[^>]*>/g,"").slice(-90));
+    ok(`...and nothing breaks when even the total is absent (${fr?"fr":"en"})`,
+       !/undefined|NaN|null/.test(
+         (x=>x.html+" "+x.lead)(specWords({...base,row:{cfd:70,mit:60},ot:null},fr))
+         .replace(/<[^>]*>/g,"")),null);
+  }
+  /* ...and once the breakdown IS there, the readout carries it rather than
+     the total, so the two never crowd each other. */
+  {
+    const w=specWords({...base,row:{cfd:83,mit:74,offTotal:161},
+                       ot:{counts:[0,0,0,15,146],total:161,exon3:0,exon3Genes:[]}},true);
+    const t=w.html.replace(/<[^>]*>/g,"");
+    ok("with both files the readout shows the breakdown, not the bare total",
+       /0 \/ 0 \/ 0 \/ 15/.test(t)&&!/161/.test(t),t.slice(-90));
+  }
+
   /* ...but an eliminating CFD still eliminates, with or without that file.
      The first version of this fix put the new branch above the gates and
      turned a below-floor CFD into a mere reservation. */

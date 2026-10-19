@@ -185,10 +185,20 @@ export function specWords(spec,fr){
   const r=spec.row||{}, ot=spec.ot||null;
   const mm=ot?ot.counts.slice(0,4):(r.mm||null);
   const cfd=r.cfd, mit=r.mit;
+  /* The TOTAL is in the Guides file - offtargetCount, one number - while the
+     breakdown by mismatch is only in the Off-targets file. Measured on a real
+     CRISPOR 5.2 export for an HMMR guide: the Guides file alone gave 161, and
+     the page said "the breakdown is missing" without ever showing the 161 it
+     was holding. A number the reader can weigh beats a statement that one
+     exists. */
+  const offTotal=ot&&ot.total!=null?ot.total:(r.offTotal!=null?r.offTotal:null);
   const bits=[];
   if(cfd!=null) bits.push(`${CFDT} (<i>Cutting Frequency Determination</i>) ${cfd}`);
   if(mit!=null) bits.push(`${MITT} ${mit}`);
   if(mm) bits.push((fr?"off-targets \u00e0 0/1/2/3 d\u00e9sappariements\u00a0: ":"off-targets at 0/1/2/3 mismatches: ")+mm.join(" / "));
+  /* NOT repeated in this readout: the branch that has no breakdown states the
+     total in its own sentence, where it carries the warning. Saying 161 twice
+     in one paragraph is noise, not emphasis. */
   const read=bits.length?" "+bits.join(" \u00b7 ")+"." : "";
 
   /* The exonic hit is a SUFFIX, not a branch. Measured on Olivier's own CASP4
@@ -241,11 +251,15 @@ export function specWords(spec,fr){
      a reader ever sees on this tab. Same defect as the CFD one below it, on a
      different field: a value that was never read is not a value that passed. */
   if(!mm) return {level:"warn",
-    lead:fr?`CRISPOR\u00a0: le fichier Off-targets n'a pas \u00e9t\u00e9 charg\u00e9, donc les sites \u00e0 z\u00e9ro, un et deux m\u00e9sappariements n'ont pas \u00e9t\u00e9 compt\u00e9s.`
-          :`CRISPOR: the Off-targets file was not loaded, so the sites at zero, one and two mismatches have not been counted.`,
+    /* The total goes here too. This line lands in the Conclusion list, a
+       different block from the paragraph below, and it is the one a reader
+       scans first - "161 off-targets" is a reason to go and fetch the second
+       file; "the counts were not read" is a fact about the software. */
+    lead:fr?`CRISPOR\u00a0: ${offTotal!=null?`${offTotal} off-target${offTotal>1?"s":""} au total, mais s`:"s"}ans le fichier Off-targets, combien tombent \u00e0 z\u00e9ro, un ou deux d\u00e9sappariements reste inconnu.`
+          :`CRISPOR: ${offTotal!=null?`${offTotal} off-target${offTotal>1?"s":""} in total, but w`:"W"}ithout the Off-targets file, how many fall at zero, one or two mismatches is unknown.`,
     html:(fr
-    ? `<b>Sp\u00e9cificit\u00e9 v\u00e9rifi\u00e9e \u00e0 moiti\u00e9.</b> Le ${CFDT} est lu${cfd!=null&&cfd>=CFD_MIN?` et passe le seuil de ${CFD_MIN}`:""}, mais le fichier Off-targets manque\u00a0: le nombre de sites \u00e0 z\u00e9ro, un et deux d\u00e9sappariements n'a pas \u00e9t\u00e9 lu. Un ${CFDT} \u00e9lev\u00e9 dit \u00ab peu d'activit\u00e9 hors cible au total \u00bb, pas \u00ab aucun site proche \u00bb\u00a0\u2014 c'est pr\u00e9cis\u00e9ment ce que ce d\u00e9compte apporte.`
-    : `<b>Specificity half checked.</b> The ${CFDT} has been read${cfd!=null&&cfd>=CFD_MIN?` and clears the ${CFD_MIN} floor`:""}, but the Off-targets file is missing: the number of sites at zero, one and two mismatches has not been read. A high ${CFDT} says "little off-target activity in total", not "no near site" \u2014 which is exactly what that count adds.`)+read};
+    ? `<b>Sp\u00e9cificit\u00e9 v\u00e9rifi\u00e9e \u00e0 moiti\u00e9.</b> Le ${CFDT} est lu${cfd!=null&&cfd>=CFD_MIN?` et passe le seuil de ${CFD_MIN}`:""}, mais le fichier Off-targets manque\u00a0: ${offTotal!=null?`CRISPOR en annonce <b>${offTotal}</b> au total et ce fichier n'en dit pas plus \u2014 combien tombent \u00e0 z\u00e9ro, un ou deux d\u00e9sappariements reste inconnu`:`le nombre de sites \u00e0 z\u00e9ro, un et deux d\u00e9sappariements n'a pas \u00e9t\u00e9 lu`}. Un ${CFDT} \u00e9lev\u00e9 dit \u00ab peu d'activit\u00e9 hors cible au total \u00bb, pas \u00ab aucun site proche \u00bb\u00a0\u2014 c'est pr\u00e9cis\u00e9ment ce que ce d\u00e9compte apporte.`
+    : `<b>Specificity half checked.</b> The ${CFDT} has been read${cfd!=null&&cfd>=CFD_MIN?` and clears the ${CFD_MIN} floor`:""}, but the Off-targets file is missing: ${offTotal!=null?`CRISPOR reports <b>${offTotal}</b> of them in total and this file says no more \u2014 how many fall at zero, one or two mismatches is unknown`:`the number of sites at zero, one and two mismatches has not been read`}. A high ${CFDT} says "little off-target activity in total", not "no near site" \u2014 which is exactly what that count adds.`)+read};
 
   if(two!=null&&two>0) return {level:"warn",
     lead:fr?`CRISPOR\u00a0: ${two} site${two>1?"s":""} \u00e0 deux d\u00e9sappariements, mais un CFD de ${cfd}. Le d\u00e9compte et le mod\u00e8le ne disent pas la m\u00eame chose \u2014 d\u00e9tail sous le tableau.`
