@@ -1,0 +1,190 @@
+/* Every tooltip is RENDERED, in both languages, in a real browser.
+ *
+ * Why this harness exists: tools/test.mjs reads js/core/tips.js as text, so it
+ * can prove a sentence is present and cannot prove it ever reaches the screen.
+ * The gap is real for a keyed entry written as a FUNCTION, evaluated at display
+ * time: showTip does `(typeof v==="function")?v():v`, so a function that throws
+ * takes the tooltip down, and one assigned where the caller expects a string
+ * prints "[object Function]" with every text assertion still green. f.cfd and
+ * f.mit became function entries when the CFD rejection threshold stopped being
+ * typed and started being read from CFD_MIN, which is the edit that prompted
+ * this file - but the failure mode belongs to every entry, so every entry is
+ * rendered here rather than those two.
+ *
+ * The keys are read out of the source rather than listed, for the reason
+ * tips.js gives about its own dictionary: a hand-kept list of what is in a
+ * file drifts away from the file.
+ *
+ *   node tools/e2e-tips.mjs           (ENGINE=chromium|firefox|webkit)
+ */
+import http from "http"; import fs from "fs"; import path from "path";
+
+async function loadPlaywright(){
+  for(const spec of ["playwright","/opt/npm-tools/node_modules/playwright/index.js"]){
+    try{ const m=await import(spec); return m.default||m; }catch(e){}
+  }
+  throw new Error("playwright not found");
+}
+const pw=await loadPlaywright();
+const ENGINE=(process.env.ENGINE||"chromium").toLowerCase();
+const ROOT=process.cwd();
+const MIME={".html":"text/html",".js":"text/javascript",".css":"text/css",".json":"application/json"};
+const srv=http.createServer((req,res)=>{
+  let f=decodeURIComponent(req.url.split("?")[0]); if(f==="/")f="/index.html";
+  const p=path.join(ROOT,f);
+  if(!p.startsWith(ROOT)||!fs.existsSync(p)){ res.writeHead(404); return res.end(); }
+  res.writeHead(200,{"content-type":MIME[path.extname(p)]||"application/octet-stream"});
+  res.end(fs.readFileSync(p));
+});
+await new Promise(r=>srv.listen(0,r));
+const PORT=srv.address().port;
+
+let n=0,p=0;
+const add=(name,c,extra="")=>{n++;console.log(`${c?"PASS":"FAIL"} [${ENGINE}] ${name}`+(c?"":"  "+JSON.stringify(extra)));if(c)p++;};
+
+/* The dictionary's keys, from the file. Entries sit at exactly one space of
+   indent; nothing else in tips.js does. */
+const SRC=fs.readFileSync("js/core/tips.js","utf8");
+const KEYS=[...SRC.matchAll(/\n "([^"]+)":\{/g)].map(m=>m[1]);
+add("the tooltip dictionary was found in the source",KEYS.length>40,{found:KEYS.length});
+/* Which of them are written as functions - the entries this harness exists
+   for. Asserted non-empty so that the day someone turns the last one back
+   into a string, this file says so instead of quietly testing nothing. */
+const FNKEYS=KEYS.filter(k=>{
+  const i=SRC.indexOf('\n "'+k+'":{');
+  const j=SRC.indexOf('\n "',i+1);
+  return /\b(?:fr|en):\(\)=>/.test(SRC.slice(i,j>0?j:undefined));
+});
+add("...and some entries are functions, which is what this harness is for",
+    FNKEYS.length>0,{functions:FNKEYS});
+
+const browser=await pw[ENGINE].launch();
+const pg=await browser.newPage();
+const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
+/* No network: the page must not reach UCSC to show a tooltip, and if it tried
+   the harness would be measuring a timeout rather than a rendering. */
+await pg.addInitScript(()=>{ window.fetch=async()=>({ok:false,status:504,json:async()=>({})}); });
+await pg.route(/cdnjs\.cloudflare\.com/i,r=>r.fulfill({status:200,contentType:"text/javascript",body:"window.XLSX={};"}));
+await pg.goto(`http://localhost:${PORT}/index.html`,{waitUntil:"load"});
+await pg.waitForFunction(()=>!!document.querySelector("#tab-guide,[data-tab],main"),null,{timeout:10000}).catch(()=>{});
+
+const render=async(lang)=>pg.evaluate(async({keys,lang})=>{
+  const tips=await import("/js/core/tips.js");
+  const st=await import("/js/core/state.js");
+  st.S.lang=lang;
+  const probe=document.createElement("span");
+  document.body.appendChild(probe);
+  const out={};
+  for(const k of keys){
+    probe.setAttribute("data-tipkey",k);
+    try{
+      tips.showTip(probe);
+      out[k]={html:tips.tipEl.innerHTML,shown:tips.tipEl.hidden===false};
+    }catch(e){ out[k]={err:String(e&&e.message||e)}; }
+  }
+  probe.remove();
+  return out;
+},{keys:KEYS,lang});
+
+const R={fr:await render("fr"),en:await render("en")};
+
+for(const lang of ["fr","en"]){
+  const r=R[lang];
+  const threw=KEYS.filter(k=>r[k].err);
+  add(`${lang}: no tooltip throws when it is displayed`,threw.length===0,
+      threw.map(k=>k+": "+r[k].err).slice(0,5));
+  const blank=KEYS.filter(k=>!r[k].err&&!(r[k].html||"").trim());
+  add(`${lang}: no tooltip renders empty`,blank.length===0,blank.slice(0,8));
+  /* The failure a text assertion cannot see: an entry handed to innerHTML
+     without being called prints its own source. */
+  const raw=KEYS.filter(k=>/\[object |\(\)\s*=>|=&gt;/.test(r[k].html||""));
+  add(`${lang}: no tooltip prints a function instead of calling it`,raw.length===0,raw.slice(0,8));
+  const unhidden=KEYS.filter(k=>!r[k].err&&!r[k].shown);
+  add(`${lang}: the tooltip element is actually revealed`,unhidden.length===0,unhidden.slice(0,8));
+}
+
+/* The two halves must differ: a dictionary entry whose en falls back to fr
+   renders the French sentence to an English reader, and every text assertion
+   that looks at the source still passes. Entries that are legitimately
+   identical in both languages - a bare formula, a gene name - are allowed by
+   measuring the proportion, not each one. */
+{
+  const same=KEYS.filter(k=>!R.fr[k].err&&R.fr[k].html===R.en[k].html);
+  add("the English dictionary is not the French one with a few exceptions",
+      same.length<=KEYS.length*0.1,{identical:same.length,of:KEYS.length,keys:same.slice(0,6)});
+}
+
+/* The edit this harness was written for, checked where it lands rather than
+   in the source: the CFD threshold on screen is the constant the gate uses. */
+{
+  const {CFD_MIN}=await import("../js/bio/score.js").catch(()=>({}));
+  const want=String(CFD_MIN);
+  for(const lang of ["fr","en"]){
+    const h=R[lang]["f.cfd"].html||"";
+    add(`${lang}: f.cfd displays the gate's own threshold`,
+        CFD_MIN!=null&&new RegExp("(?<![\\d.])"+want+"(?![\\d.])").test(h),
+        {want,tail:h.slice(-90)});
+  }
+}
+
+/* A tooltip that is positioned off the window is not displayed, whatever the
+   prose in it says. Only x was ever clamped; y chose a side and stopped,
+   which was invisible while every entry was a line or two. Measured in
+   Olivier's Chrome at 1680x949 with the new f.cfd (584 px tall): anchored
+   350 px down it lost 10 px off the bottom, anchored 500 px down it lost 160
+   - the "what the aggregate hides" paragraph, the reason the entry exists.
+   Both sides are checked at every height, including a window shorter than
+   the tooltip, where no placement fits and the box must scroll instead. */
+const place=async(h)=>{
+  await pg.setViewportSize({width:1280,height:h});
+  return pg.evaluate(async(keys)=>{
+    const tips=await import("/js/core/tips.js");
+    const probe=document.createElement("span");
+    probe.textContent="x";
+    probe.style.cssText="position:fixed;width:20px;height:16px";
+    document.body.appendChild(probe);
+    const out=[];
+    /* Both edges, not just the middle. With the anchor parked at x=600 in a
+       1280 px window no tooltip could reach either side, so the horizontal
+       assertion passed with the x clamp deleted - it was measuring nothing.
+       Caught by mutation, which is the only way a tautology shows itself. */
+    const XS=[2,600,innerWidth-24];
+    for(const k of keys){
+      probe.setAttribute("data-tipkey",k);
+      for(const top of [4,120,300,480,660,840,980]){
+        if(top>innerHeight-20) continue;
+        probe.style.left=XS[(top/60|0)%XS.length]+"px";
+        probe.style.top=top+"px";
+        tips.showTip(probe);
+        const t=tips.tipEl.getBoundingClientRect();
+        out.push({k,top,x:Math.round(probe.getBoundingClientRect().left),
+          cut:Math.round(Math.max(0,t.bottom-innerHeight)),
+          above:Math.round(Math.max(0,-t.top)),
+          left:Math.round(Math.max(0,-t.left)),
+          right:Math.round(Math.max(0,t.right-innerWidth)),
+          scrolls:tips.tipEl.scrollHeight>tips.tipEl.clientHeight+1});
+      }
+    }
+    probe.remove(); tips.hideTip();
+    return out;
+  },KEYS);
+};
+for(const h of [949,600,320]){
+  const r=await place(h);
+  const off=r.filter(o=>o.cut||o.above||o.left||o.right);
+  add(`a ${h} px window places every tooltip inside it`,off.length===0,
+      off.slice(0,4));
+  /* ...and when it cannot fit, it scrolls rather than being cut. Asserted
+     only on the short window, where something MUST overflow: requiring a
+     scrollbar at 949 px would pin a layout detail, not a behaviour. */
+  if(h===320)
+    add("...and a window too short for a tooltip makes it scroll",
+        r.some(o=>o.scrolls),{scrolling:r.filter(o=>o.scrolls).length,of:r.length});
+}
+await pg.setViewportSize({width:1280,height:949});
+
+add("no uncaught exception",errs.length===0,errs.slice(0,3));
+
+await browser.close(); srv.close();
+console.log(`\n[${ENGINE}] ${p}/${n} passed`);
+process.exit(p===n?0:1);

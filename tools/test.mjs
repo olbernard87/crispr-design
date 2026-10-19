@@ -1586,7 +1586,14 @@ G("Every score column says, first, which way it reads");
   for(const k of ["f.rs2","f.cfd","f.mit","f.S","g.oof","r.oof","f.fs","r.forecast","g.gc","r.gc"]){
     const i=tips.indexOf('"'+k+'":{');
     ok(`${k} exists`,i>=0);
-    blocks[k]=tips.slice(i,tips.indexOf("},",i));
+    /* End the entry at the NEXT top-level key, not at the first "},".
+       A tooltip that interpolates a constant before a comma - "Sous
+       ${CFD_MIN}, le guide" - contains "}," inside its own text, so the old
+       cut landed mid-sentence and the English half of f.cfd disappeared
+       entirely. The assertion then failed on correct prose. Keys sit at one
+       space of indent and nothing else in this file does. */
+    const nx=tips.indexOf('\n "',i+1);
+    blocks[k]=tips.slice(i,nx>0?nx:tips.indexOf("},",i));
   }
   /* A tooltip value may be a quoted string, a template literal, or a function
      returning one. Matching only the quoted form made this helper read "" for
@@ -1618,6 +1625,70 @@ G("Every score column says, first, which way it reads");
      opensWith("f.S",/liste|list/));
   for(const k of ["g.gc","r.gc"])
     ok(`${k} says GC is a range, not a score`,opensWith(k,/fourchette|range/));
+
+  /* ---- the two specificity tooltips say how the number is MADE ----
+     Until now f.cfd said what the score is for and nothing else: "plus il est
+     élevé, moins le guide risque de couper ailleurs", with the rejection
+     threshold typed beside it as "50". Two defects in one sentence. The
+     threshold is CFD_MIN in js/bio/score.js, so a typed copy drifts the day
+     the gate moves, and tools/prose.mjs cannot see it - that guard only
+     fires on a number carrying a unit, and a bare threshold carries none
+     (verified by mutation: typing 50 back in leaves prose.mjs green).
+     And the sentence it replaced was misleading on real data: Olivier's own
+     CRISPOR run scored CFD 93 on a guide with three off-targets at three
+     mismatches, one of them exonic. 93 did NOT mean "little risk of cutting
+     elsewhere" - it meant the aggregate 100/(100+sum) is insensitive to a
+     handful of sites. A tooltip that hides that is worse than none. */
+  const splitLang=k=>{
+    const b=blocks[k];
+    const j=b.search(/\n\s+en:/);
+    ok(`${k} has both halves inside the extracted block`,j>0,
+       {len:b.length,enAt:j});
+    return {fr:b.slice(0,j>0?j:b.length),en:b.slice(j>0?j:b.length)};
+  };
+  const cfd=splitLang("f.cfd"), mit=splitLang("f.mit");
+  const both=(o,re)=>re.test(o.fr)&&re.test(o.en);
+
+  /* The threshold is read, not typed - in BOTH halves. Checked as the
+     interpolation, and separately as the absence of the value, because a
+     tooltip could interpolate it once and type it again elsewhere. */
+  ok("f.cfd reads the rejection threshold from the gate that applies it",
+     both(cfd,/\$\{CFD_MIN\}/),{fr:/\$\{CFD_MIN\}/.test(cfd.fr),en:/\$\{CFD_MIN\}/.test(cfd.en)});
+  {
+    const v=String(CFD_MIN);
+    const typed=o=>new RegExp("(?<![\\d.])"+v+"(?![\\d.])").test(o.replace(/\$\{[^}]*\}/g,""));
+    ok(`f.cfd never types ${v} beside the constant that holds it`,
+       !typed(cfd.fr)&&!typed(cfd.en),{fr:typed(cfd.fr),en:typed(cfd.en)});
+  }
+
+  /* Where the number comes from. Two different papers, and saying so is the
+     point: CFD and MIT are not two runs of one method. */
+  ok("f.cfd attributes the score to the work that measured it, in both languages",
+     both(cfd,/Doench/)&&both(cfd,/2016/),cfd.fr.slice(0,80));
+  ok("f.mit attributes its own score to a DIFFERENT work, in both languages",
+     both(mit,/Hsu/)&&both(mit,/2013/)&&!/Doench\s+et/.test(mit.fr+mit.en),mit.fr.slice(0,80));
+
+  /* How it is made. The per-site score is positional and substitution-specific
+     - that is what separates it from counting mismatches - and the guide score
+     is an aggregate of those, not an average. */
+  ok("f.cfd says the per-site penalty depends on WHERE the mismatch sits",
+     both(cfd,/PAM/)&&both(cfd,/5\u2032/),null);
+  ok("f.cfd says the per-site penalty depends on WHICH substitution it is",
+     both(cfd,/en face d.un|opposite a/),null);
+  ok("f.cfd states the aggregation, not just the direction of the scale",
+     both(cfd,/somme|sum/)&&both(cfd,/cent divis|hundred divided/),null);
+  ok("f.mit says it shares that aggregation but not the per-site scale",
+     both(mit,/m\u00eame formule|same formula/)&&both(mit,/\u00e9chelle|scale/),null);
+
+  /* What the aggregate hides - the part that was missing when a 93 was read
+     as "safe". A high score is a statement about the TOTAL, and the gate
+     looks at the per-mismatch counts for exactly that reason. */
+  ok("f.cfd warns that a high score does not mean no dangerous site",
+     both(cfd,/pas .{0,3}aucun site dangereux|not .{0,3}no dangerous site/),null);
+  ok("f.cfd points at the per-mismatch counts as the thing the aggregate misses",
+     both(cfd,/m\u00e9sappariements|mismatches/)&&both(cfd,/z\u00e9ro, un et deux|zero, one and two/),null);
+  ok("f.mit warns that two tools can print different MIT scores for one guide",
+     both(mit,/quatre m\u00e9sappariements|four mismatches/)&&both(mit,/r\u00e9p\u00e9t|repeat/),null);
 }
 
 G("The out-of-frame column and the score agree on one number");
