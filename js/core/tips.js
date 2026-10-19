@@ -18,6 +18,8 @@ import {relabelSteps} from "../ui/steps.js";
 const nucNow=()=>NUC((S.cfg&&S.cfg.nuc)||"wt");
 
 const TIP={
+ "f.notation":{fr:"Notation de FORECasT, reprise telle quelle du d\u00e9p\u00f4t SelfTarget pour rester comparable aux r\u00e9sultats publi\u00e9s. <b>D</b> : nombre de nucl\u00e9otides d\u00e9l\u00e9t\u00e9s. <b>I</b> : nombre de nucl\u00e9otides ins\u00e9r\u00e9s. <b>L</b> et <b>R</b> : les derni\u00e8res bases rest\u00e9es intactes de part et d'autre, compt\u00e9es depuis la coupure, n\u00e9gatif en amont. <b>C</b> : de combien le m\u00eame r\u00e9sultat peut glisser le long de la s\u00e9quence, ce que produit une microhomologie. Survolez une ligne pour la lire en clair.",
+              en:"FORECasT notation, taken unchanged from the SelfTarget repository so results stay comparable with published ones. <b>D</b>: nucleotides deleted. <b>I</b>: nucleotides inserted. <b>L</b> and <b>R</b>: the last bases left intact on either side, counted from the cut, negative upstream. <b>C</b>: how far the same outcome can slide along the sequence, which is what a microhomology produces. Hover a row to read it in plain words."},
  "c.gene":{fr:"Symbole officiel du gène : HGNC pour l'humain, MGI pour la souris, RGD pour le rat. Exemples : GSDMD, IFT88, CASP4.",
            en:"Official gene symbol: HGNC for human, MGI for mouse, RGD for rat. Examples: GSDMD, IFT88, CASP4."},
  "c.species":{fr:"Génome de référence utilisé pour les coordonnées, la séquence et, plus tard, la recherche d'off-targets.",

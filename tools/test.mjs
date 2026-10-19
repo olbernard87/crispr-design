@@ -1849,6 +1849,87 @@ G("Every term exists in both languages, whichever way it is bound");
      leftFrench.map(k=>k+": "+String(T.en[k]).slice(0,60)));
 }
 
+G("A FORECasT label is readable without opening indel.cpp");
+/* The panel printed SelfTarget's internal identifiers raw - D8_L-4C2R7 and
+   nothing else. The author of the page could not read his own output, which
+   settles whether a user could. The identifier stays, because it is what
+   makes a result comparable with published FORECasT output; a tooltip says
+   it in words beside it. */
+{
+  const {explainIndel}=await import("../js/bio/forecast.js");
+  const {generateIndels}=await import("../js/bio/forecast-gen.js");
+  /* Every label the generator can emit must be explainable. A sentence that
+     only covers the shapes somebody happened to look at is the defect this
+     is meant to prevent. */
+  const mk=a0=>()=>{a0|=0;a0=a0+0x6D2B79F5|0;let t=Math.imul(a0^a0>>>15,1|a0);
+    t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
+  const R2=mk(424242), rnd=n=>Array.from({length:n},()=>"ACGT"[Math.floor(R2()*4)]).join("");
+  const seq=rnd(30)+"GGCTGGAGCTGTGCCCTGGCGG"+rnd(28);
+  const {indels}=generateIndels(seq,seq.indexOf("GGCTGGAGCTGTGCCCTGG")+20);
+  const labels=indels.map(i=>i.label).filter(l=>l&&l!=="-");
+  const mute=labels.filter(l=>!explainIndel(l,true)||!explainIndel(l,false));
+  ok(`every label the generator emits is explained, in both languages (${labels.length})`,
+     labels.length>100&&mute.length===0,mute.slice(0,5));
+  /* The notation's own arithmetic, which is also what the sentence asserts
+     when it names the two bracketing bases: R - L is the destroyed stretch
+     plus its slide, plus one for the fencepost. */
+  let rel=0,relTot=0;
+  for(const l of labels){
+    const m=/^D(\d+)_L(-?\d+)C?(\d*)R(-?\d+)$/.exec(l);
+    if(!m) continue;
+    relTot++;
+    if(+m[4]-(+m[2])===+m[1]+(m[3]?+m[3]:0)+1) rel++;
+  }
+  ok(`R - L is the deletion plus its slide plus one, on every plain deletion (${rel}/${relTot})`,
+     relTot>50&&rel===relTot,{rel,relTot});
+  /* The four fields, each read back out of the sentence. */
+  const fr1=explainIndel("D8_L-4C2R7",true), en1=explainIndel("D8_L-4C2R7",false);
+  ok("a deletion label names its size, its two bracketing bases and its slide",
+     /8 nt/.test(fr1)&&/-4/.test(fr1)&&/\+7/.test(fr1)&&/2 nt/.test(fr1)&&/microhomologie/.test(fr1),fr1);
+  ok("...and says the same thing in English",
+     /8 nt/.test(en1)&&/-4/.test(en1)&&/\+7/.test(en1)&&/microhomology/.test(en1),en1);
+  /* The symmetric check was missing: swapping the deletion wording for the
+     insertion wording left every assertion green, because they all tested
+     sizes and positions and never the WORD. A label that calls a deletion an
+     insertion is the one mistake this sentence exists to avoid. */
+  ok("a deletion is called a deletion, never an insertion",
+     /d\u00e9l\u00e9tion/i.test(fr1)&&!/insertion/i.test(fr1)
+     &&/deleted/.test(en1)&&!/inserted/.test(en1),[fr1,en1]);
+  ok("an insertion is called an insertion, not a deletion",
+     /[Ii]nsertion de 1 nt/.test(explainIndel("I1_L-2C3R2",true))
+     &&!/d\u00e9l\u00e9tion/i.test(explainIndel("I1_L-2C3R2",true))
+     &&/1 nt inserted/.test(explainIndel("I1_L-2C3R2",false))
+     &&!/deleted/.test(explainIndel("I1_L-2C3R2",false)),
+     explainIndel("I1_L-2C3R2",true));
+  ok("a label carrying both letters names both",
+     /5 nt.*2 nt/.test(explainIndel("D5_L-3I2C1R3",false)),explainIndel("D5_L-3I2C1R3",false));
+  /* C absent is not C zero dressed up: it must read as a single placement,
+     never as "slide by 0 nt". */
+  ok("no slide is stated as a single placement, in both languages",
+     /Placement unique/.test(explainIndel("D2_L-1R1",true))
+     &&/Single placement/.test(explainIndel("D2_L-1R1",false)));
+  ok("a string that is not a label explains nothing rather than inventing",
+     explainIndel("-",true)===""&&explainIndel("",true)===""&&explainIndel("D8",true)==="");
+  /* The panel has to carry them, or the sentence helps nobody. */
+  const g=readFileSync("js/tabs/guide.js","utf8");
+  ok("the panel puts the explanation on each row, computed from that row's label",
+     /data-tip="\$\{esc\(explainIndel\(t\.label,fr\)\)\}"/.test(g));
+  /* Written first as `... && !!T.fr["f.notation"]===false || true`, which is
+     true whatever the code does. A tautology in a suite is worse than a gap,
+     because it is read as cover. */
+  ok("...and the heading carries the key that explains the notation itself",
+     /data-tipkey="f\.notation"/.test(g));
+  /* TIP is not exported, so the entry is read from the source the way the
+     other tooltip assertions in this suite read it. */
+  const tips=readFileSync("js/core/tips.js","utf8");
+  const entry=/"f\.notation":\{fr:"([^"]*)",\s*\n?\s*en:"([^"]*)"\}/.exec(tips);
+  ok("...which is defined in both languages",!!entry,entry?"found":"absent");
+  ok("...and names all four fields, in both",
+     !!entry&&[entry[1],entry[2]].every(t=>
+       /<b>D<\/b>/.test(t)&&/<b>I<\/b>/.test(t)&&/<b>L<\/b>/.test(t)&&/<b>C<\/b>/.test(t)&&t.length>150),
+     entry?[entry[1].length,entry[2].length]:null);
+}
+
 G("UCSC is asked once per question, not once per click");
 /* Measured in Chrome before this cache existed, on one gene and three exon
    clicks with a revisit: 16 requests for 10 distinct URLs, six of them

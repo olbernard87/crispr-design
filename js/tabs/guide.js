@@ -2,8 +2,8 @@ import {LOCUS_PAD, bestExon, buildExonModel} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {NUC, pamRegex, tRun} from "../bio/nucleases.js";
 import {GC, RC, baeOOF} from "../bio/seq.js";
-import {appliesTo, forecastGuide} from "../bio/forecast.js";
-import {$, copy, needGene, say} from "../core/dom.js";
+import {appliesTo, explainIndel, forecastGuide} from "../bio/forecast.js";
+import {$, copy, esc, needGene, say} from "../core/dom.js";
 import {F, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
@@ -301,12 +301,12 @@ export async function revLookup(){
               : (fr?`FORECasT a été entraîné sur des coupures franches de SpCas9 à ${WT.spacer-WT.cut} nt d'un PAM NGG. ${nz.label} ne rentre pas dans ce cadre, et un chiffre produit ici serait inventé. Le score de Bae ci-dessus reste le seul signal de réparation pour cette nucléase.`
                    :`FORECasT was trained on blunt SpCas9 cuts ${WT.spacer-WT.cut} nt from an NGG PAM. ${nz.label} falls outside that, and a number produced here would be invention. The Bae score above remains the only repair signal for this nuclease.`)}</div>`
         : !fc ? "" : `<div class="panel" style="margin-top:14px;background:var(--bg)">
-            <h3 style="font-size:14px;margin-bottom:4px">${fr?"Réparation prédite — FORECasT":"Predicted repair — FORECasT"}</h3>
+            <h3 style="font-size:14px;margin-bottom:4px"><span data-tipkey="f.notation" tabindex="0">${fr?"Réparation prédite — FORECasT":"Predicted repair — FORECasT"}</span></h3>
             <div class="sorthint" style="margin-bottom:7px">${fr
               ?"Issues les plus probables, sur les réparations prédites :"
               :"Most likely outcomes, among predicted repairs:"}</div>
             <table><tbody>${fc.top.map(t=>
-              `<tr><td style="font-family:var(--font-mono)">${t.label}</td><td style="width:22%">${t.pct.toFixed(1)} %</td></tr>`).join("")}</tbody></table>
+              `<tr><td style="font-family:var(--font-mono)"><span data-tip="${esc(explainIndel(t.label,fr))}" tabindex="0">${t.label}</span></td><td style="width:22%">${t.pct.toFixed(1)} %</td></tr>`).join("")}</tbody></table>
             <div class="sorthint" style="margin-top:9px">${fr
               ?`Modèle de <a href="https://doi.org/10.1038/nbt.4317" target="_blank" rel="noopener">Allen et al. 2019</a>, porté ici tel quel — ses résultats sont reproduits à l'identique, y compris ses défauts connus. Sur données retenues il prédit la part des mutations qui conservent le cadre avec un R de Pearson de 0,81, contre 0,89 entre réplicats biologiques : il est proche de la limite fixée par la reproductibilité de la mesure elle-même.`
               :`Model from <a href="https://doi.org/10.1038/nbt.4317" target="_blank" rel="noopener">Allen et al. 2019</a>, ported here unchanged — its results are reproduced exactly, including its known defects. On held-out data it predicts the share of mutations that keep the reading frame with a Pearson R of 0.81, against 0.89 between biological replicates: close to the ceiling set by the repeatability of the measurement itself.`}</div>
