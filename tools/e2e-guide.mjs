@@ -220,7 +220,24 @@ const revBefore=await pg.evaluate(async()=>{
 });
 add("...and S.rev carries a usable verdict with no file loaded",
     !!revBefore&&!!revBefore.verdict&&!!revBefore.spacer&&revBefore.cut!=null,revBefore);
+/* Where the reader is looking must survive the redraw. Loading a file inserts
+   the table, the verdict and the FORECasT block ABOVE the zone that was just
+   used, so the page grows by several hundred pixels above the scroll position
+   and the zone drops out of view - measured in Chrome at 949 px: the
+   Off-targets zone went from 434 to 1325 while the page grew 919, which reads
+   as the page jumping to the top. */
+const zoneTopBefore=await pg.evaluate(()=>{
+  const z=document.getElementById("revDropGuides");
+  z.scrollIntoView({block:"center"});
+  return Math.round(z.getBoundingClientRect().top);
+});
 await loadSpec(dup);
+const scrollKept=await pg.evaluate(()=>({
+  top:Math.round(document.getElementById("revDropGuides").getBoundingClientRect().top),
+  h:window.innerHeight}));
+add("the zone a file was dropped on stays where it was on screen",
+    Math.abs(scrollKept.top-zoneTopBefore)<=2&&scrollKept.top>0&&scrollKept.top<scrollKept.h,
+    {before:zoneTopBefore,after:scrollKept});
 const afterSpec=await pg.evaluate(()=>{
   const o=document.getElementById("revOut"), t=o.textContent||"";
   return {table:!!o.querySelector(".well table"),

@@ -119,6 +119,8 @@ function sanger(fr){
     [fr?"Nucléase déduite":"Nuclease inferred",P.site?siteGeom(P.site,fr):""],
     [fr?"Nucléases compatibles":"Compatible nucleases",P.site?P.site.labels.join(", "):""],
     [fr?"Polymérase":"Polymerase",P.pol==="q5"?"Q5 / haute-fidélité":"Taq"],
+    [fr?"Paires exportées":"Pairs exported",
+     (Array.isArray(P.chosen)?P.chosen:P.picked.map((_,i)=>i)).map(i=>i+1).join(", ")],
     [fr?"Écart entre sites d'hybridation":"Annealing-site separation",P.sep==null?"":P.sep+" "+bp()],
     [fr?"Paires indépendantes":"Independent pairs",
      P.sep==null?"":(P.independent?(fr?"oui":"yes"):(fr?"non — variantes du même amplicon":"no — variants of one amplicon"))],
@@ -133,7 +135,13 @@ function sanger(fr){
   const hdr=fr
    ?["Paire","Sens","Séquence 5'->3'","Longueur","Tm (°C)","GC %","Amplicon (pb)","Coupure depuis F (pb)","Hybridation (°C)"]
    :["Pair","Direction","Sequence 5'->3'","Length","Tm (°C)","GC %","Amplicon (bp)","Cut from F (bp)","Annealing (°C)"];
+  /* Only the ticked pairs, and numbered as they are on screen: filtering
+     with the loop index would renumber pair 3 as pair 1 in the file, so the
+     workbook and the page would disagree about which oligo is which. */
+  const chosen=Array.isArray(P.chosen)?P.chosen:null;
+  if(chosen&&!chosen.length) return {error:"pick", status:"stP"};
   const rows=P.picked.flatMap((p,i)=>{
+    if(chosen&&chosen.indexOf(i)<0) return [];
     const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
     return [[i+1,"FORWARD",p.F.seq,p.F.seq.length,d1(p.F.tm),n1(p.F.gc),p.amp,p.toCut,ta],
             [i+1,"REVERSE",p.R.seq,p.R.seq.length,d1(p.R.tm),n1(p.R.gc),p.amp,"",ta]];

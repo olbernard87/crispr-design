@@ -3639,6 +3639,71 @@ eq("small exons keep exactly the old window",
 ok("the window only ever widens, never narrows",
    [100,500,840,841,2000].every(l=>delWindow(l).max>=900));
 
+G("Sanger pairs are exported by choice, like the RT-qPCR ones");
+/* The RT-qPCR tab let the reader tick which pairs leave in the file; this one
+   exported all of them with no say in the matter - the same errand with two
+   different answers. The ticks are kept in S.primers.chosen rather than read
+   out of the DOM by the exporter, because js/io/export.js builds this sheet
+   and a builder that reaches into one tab's markup cannot be tested without a
+   browser. */
+{
+  const {sheetFor}=await import("../js/io/export.js");
+  const {S:ST}=await import("../js/core/state.js");
+  const mk=n=>({F:{seq:"A".repeat(20+n),tm:54+n,gc:40+n},R:{seq:"T".repeat(20+n),tm:54+n,gc:42+n},
+                amp:600+n*50,toCut:180+n});
+  const base={gene:"HMMR",species:"hg38",chrom:"chr5",winA:1000,cut:50,plus:true,
+              spacer:"TGAAGCTGCAGGTCACCCAA",pol:"q5",picked:[mk(0),mk(1),mk(2)],
+              sep:91,independent:true,site:null};
+  const lang=ST.lang; ST.lang="fr";
+  const pairsIn=sh=>[...new Set(sh.aoa.filter(r=>typeof r[0]==="number").map(r=>r[0]))];
+  const ctxOf=sh=>(sh.aoa.find(r=>/Paires export/.test(String(r[0])))||[])[1];
+
+  ST.primers={...base};
+  ok("with no selection recorded, every pair is exported",
+     pairsIn(sheetFor("primers")).join()==="1,2,3");
+  ST.primers={...base,chosen:[1]};
+  {
+    const sh=sheetFor("primers");
+    /* The numbering follows the SCREEN. Filtering with the loop index would
+       renumber pair 2 as pair 1 in the file, and the workbook would disagree
+       with the page about which oligo is which - the one thing a primer sheet
+       must not do. */
+    ok("...ticking one pair exports that pair, under its own number",
+       pairsIn(sh).join()==="2",pairsIn(sh));
+    ok("...and the context block says which pairs went in",ctxOf(sh)==="2",ctxOf(sh));
+  }
+  ST.primers={...base,chosen:[0,2]};
+  ok("...a gap in the selection does not renumber what is left",
+     pairsIn(sheetFor("primers")).join()==="1,3");
+  ST.primers={...base,chosen:[]};
+  {
+    const sh=sheetFor("primers");
+    /* Refused, and the refusal carries where to say so. The shared export
+       path used to return silently on a null sheet, so the button would have
+       looked broken. */
+    ok("...and an empty selection is refused rather than exported empty",
+       !!sh&&sh.error==="pick"&&sh.status==="stP",sh);
+  }
+  ok("the shared export path answers that refusal instead of doing nothing",
+     /sh\.error==="pick"/.test(readFileSync("js/app.js","utf8")));
+  /* The ticks are rendered FROM state: renderPrimers runs again on a language
+     switch, and a hard-coded `checked` would silently re-tick every pair and
+     export what the reader had just excluded. */
+  {
+    const t=readFileSync("js/tabs/primers.js","utf8");
+    ok("the ticks are drawn from state, so a language switch keeps them",
+       /* The hard-coded form is `data-pair="${i}" checked`; the conditional
+          one writes " checked" from P.chosen. Looking for the word alone
+          found the conditional's own string and failed on correct code. */
+       /class="ppick"/.test(t)
+       &&!/data-pair="\$\{i\}"\s+checked/.test(t)
+       &&/P\.chosen\.indexOf\(i\)>=0\?" checked":""/.test(t));
+    ok("...and the tab records them where the exporter looks",
+       /S\.primers\.chosen=idx/.test(t));
+  }
+  ST.lang=lang; ST.primers=null;
+}
+
 G("Excision: the fast primer pairing returns exactly what brute force does");
 /* Hoisting primerStats out of the inner loop cut a 16.4 s search to 40 ms,
    but it also moved the dimer3 test after the score comparison. That is the

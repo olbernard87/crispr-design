@@ -99,7 +99,23 @@ function bindSpecFiles(target,specId){
       sp.forGuide=specId;
       if(kind==="guides") sp.nameGuides=file.name; else sp.nameOfft=file.name;
       say("stRev","");
+      /* Keep the zone the user just used where it is on screen. The redraw
+         inserts the table, the verdict and the FORECasT block ABOVE this
+         block, so the page grows by several hundred pixels above the current
+         scroll position and the zone drops out of view - measured in Chrome
+         on a 949 px window: the Off-targets zone went from 434 px to 1325 px
+         while the page grew 919 px, which reads as the page jumping to the
+         top. The scroll is shifted by exactly what the anchor moved, so the
+         zone stays put and the new content appears above it.
+         Measured around the redraw rather than computed from the page height:
+         the two differ whenever anything below also changes size. */
+      const anchorId=kind==="guides"?"revDropGuides":"revDropOt";
+      const a0=$(anchorId), before=a0?a0.getBoundingClientRect().top:null;
       if(S.revDraw) S.revDraw();
+      if(before!=null){
+        const a1=$(anchorId);
+        if(a1) window.scrollBy(0,Math.round(a1.getBoundingClientRect().top-before));
+      }
     }catch(e){ say("stRev",(fr)=>fr?"Fichier illisible.":"File could not be read.",true); }
   };
   const g=$("revCrisporFile"), o=$("revOtFile");

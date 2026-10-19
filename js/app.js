@@ -196,6 +196,15 @@ document.addEventListener("click",e=>{
   const fr=S.lang==="fr";
   const sh=sheetFor(b.dataset.xl);
   if(!sh){ return; }
+  /* A builder may refuse because the user has ticked nothing. Until now the
+     shared path returned silently on a null sheet, so the button would have
+     looked broken; the RT-qPCR tab, which writes its own workbook, had always
+     said so. The check comes BEFORE the scope question: being asked what to
+     export and then told you selected nothing is the wrong order. */
+  if(sh.error==="pick"){
+    say(sh.status,(fr)=>fr?"Cochez au moins une paire \u00e0 exporter.":"Tick at least one pair to export.",true);
+    return;
+  }
   if(b.dataset.xlmode==="copy"){
     copy(toTsv(sh.aoa),sh.status,b);
     return;

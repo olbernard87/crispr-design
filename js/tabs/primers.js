@@ -192,7 +192,14 @@ export function renderPrimers(){
       <td>${pr.clamp?'<span class="chip c-pass">GC clamp</span>':'<span class="chip c-mut">'+(fr?"pas de clamp":"no clamp")+'</span>'}
           ${pr.run>=END_RUN_MIN?'<span class="chip c-warn">'+(fr?`répétition ${pr.run}`:`run of ${pr.run}`)+'</span>':''}</td></tr>`;
     return `<div class="panel" style="margin-top:14px;background:var(--bg)">
-      <h3 style="font-size:14px;margin-bottom:9px">${fr?`Paire n° ${i+1}`:`Pair #${i+1}`} ${i===0?'<span class="chip c-pass">'+(fr?"recommandée":"recommended")+'</span>':''}</h3>
+      <h3 style="font-size:14px;margin-bottom:9px">
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font:inherit">
+          <input type="checkbox" class="ppick" data-pair="${i}"${
+            /* Rendered from state, not defaulted to checked: renderPrimers
+               runs again on a language switch, which would silently re-tick
+               every pair and export what the reader had just excluded. */
+            !P.chosen||P.chosen.indexOf(i)>=0?" checked":""} style="width:auto;margin:0">
+          ${fr?`Paire n° ${i+1}`:`Pair #${i+1}`}</label> ${i===0?'<span class="chip c-pass">'+(fr?"recommandée":"recommended")+'</span>':''}</h3>
       <div class="well" style="margin-top:0"><table>
         <thead><tr><th></th><th>${fr?"Séquence 5′→3′":"Sequence 5′→3′"}</th><th class="num-c">nt</th><th class="num-c">Tm °C</th><th class="num-c">GC %</th><th></th></tr></thead>
         <tbody>
@@ -244,5 +251,21 @@ export function renderPrimers(){
     <div class="sorthint">${fr
       ?"Tm calculée avec les paramètres plus proches voisins de SantaLucia 1998 (équivalent de Primer3 PRIMER_TM_FORMULA=1 avec PRIMER_SALT_CORRECTIONS=1), à 50 mM de sel monovalent et 50 nM d'oligo."
       :"Tm computed with the SantaLucia 1998 nearest-neighbour parameters (equivalent to Primer3's PRIMER_TM_FORMULA=1 with PRIMER_SALT_CORRECTIONS=1), at 50 mM monovalent salt and 50 nM oligo."}</div>
-    ${xlRow("primers",fr)}`;
+    ${xlRow("primers",fr)}
+    <div class="row" style="margin-top:-6px"><span class="sorthint" id="pPickHint"></span></div>`;
+  /* Which pairs leave in the file. The tab used to export all of them with no
+     say in the matter, while the RT-qPCR tab let you tick - the same errand
+     with two different answers. The ticks are read into S.primers.chosen
+     rather than out of the DOM by the exporter: js/io/export.js builds this
+     sheet, and a builder that reaches into one tab's markup cannot be tested
+     without a browser. */
+  const pick=()=>[...document.querySelectorAll(".ppick")].filter(c=>c.checked).map(c=>+c.dataset.pair);
+  const sync=()=>{
+    const idx=pick(); if(S.primers) S.primers.chosen=idx;
+    const h=$("pPickHint");
+    if(h) h.textContent=fr?`${idx.length} paire${idx.length>1?"s":""} s\u00e9lectionn\u00e9e${idx.length>1?"s":""} sur ${P.picked.length} pour l\u2019export`
+                         :`${idx.length} of ${P.picked.length} pair${P.picked.length>1?"s":""} selected for export`;
+  };
+  document.querySelectorAll(".ppick").forEach(c=>c.onchange=sync);
+  sync();
 }
