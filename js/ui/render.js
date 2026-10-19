@@ -504,7 +504,32 @@ export function renderFinal(){
    ${S.flat&&nOk>1?`<div class="note warn">${fr
      ?`<b>Ce classement ne sépare rien.</b> Tous les guides retenus tiennent dans moins de 4 points sur 100, soit en dessous de la résolution des prédicteurs d'efficacité. Prenez-les comme équivalents et départagez-les sur autre chose : position dans l'exon, variant commun ou répétition sous le protospacer, facilité de la PCR de validation.`
      :`<b>This ranking separates nothing.</b> Every kept guide falls within 4 points out of 100, below the resolution of the efficiency predictors. Treat them as equivalent and choose on something else: position in the exon, a common variant or repeat under the protospacer, ease of the validation PCR.`}</div>`:""}
-   <div class="note">${fr?`Commandez les choix n° 1 à ${S.cfg.n}. Les prédicteurs on-target sont faibles : la réserve existe pour ça. Un score S élevé en face d'un guide écarté montre seulement ce que vous auriez choisi sans contrôle des off-targets.`:`Order choices 1 to ${S.cfg.n}. On-target predictors are weak: that is what the backups are for. A high S beside a rejected guide only shows what you would have picked without the off-target check.`}</div>
+   ${(()=>{
+     /* How many guides there ARE to order, not how many were asked for. This
+        read "Commandez les choix n° 1 à ${S.cfg.n}" whatever survived, so an
+        exon that yielded two guides out of three requested told the reader to
+        order a choice n° 3 that is not in the table - with the note just below
+        correctly saying "Seulement 2 guides exploitables sur les 3 demandés".
+        Two sentences on one screen, disagreeing about what exists.
+        The spare-guide clause goes with it: there is no reserve in a list of
+        one, and the remark about rejected guides is for a reader who can see
+        some. Each part is now shown only when it is true. */
+     const nOrder=Math.min(S.cfg.n,nOk);
+     if(!nOrder) return "";
+     const order=nOrder>1
+       ? (fr?`Commandez les choix n° 1 à ${nOrder}.`:`Order choices 1 to ${nOrder}.`)
+       : (fr?`Commandez le choix n° 1.`:`Order choice 1.`);
+     const spare=nOrder>1
+       ? (fr?" Les prédicteurs on-target sont faibles : la réserve existe pour ça."
+            :" On-target predictors are weak: that is what the spares are for.")
+       : (fr?" C'est le seul guide retenu ici, donc sans réserve si celui-ci échoue."
+            :" It is the only guide kept here, so there is no spare if it fails.");
+     const out=outRows.length
+       ? (fr?" Un score S élevé en face d'un guide écarté montre seulement ce que vous auriez choisi sans contrôle des off-targets."
+            :" A high S next to a rejected guide shows only what you would have picked without an off-target check.")
+       : "";
+     return `<div class="note">${order}${spare}${out}</div>`;
+   })()}
    ${floor.length?`<div class="note warn">${fr
      ?`<b>Le meilleur guide de cette liste est faible dans l'absolu.</b> Le score S classe les guides les uns par rapport aux autres : le premier affiche toujours 100, même quand tout l'exon est mauvais. Ici ${floor.join(", et ")}. Essayez un autre exon avant de commander celui-ci. À noter que ce constat ne s'appuie pas sur le score d'efficacité RS2 : les prédicteurs on-target ne corrèlent que faiblement avec l'activité mesurée (r = 0,04 à 0,20 sur 430 guides, Labuhn et al. 2017), donc aucun seuil n'est appliqué dessus.`
      :`<b>The best guide in this list is weak in absolute terms.</b> The S score ranks guides against each other: the top one always reads 100, even when the whole exon is poor. Here ${floor.join(", and ")}. Try another exon before ordering this one. Note this verdict does not rest on the RS2 efficiency score: on-target predictors correlate only weakly with measured activity (r = 0.04 to 0.20 across 430 guides, Labuhn et al. 2017), so no threshold is applied to it.`}</div>`:""}

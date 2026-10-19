@@ -3677,6 +3677,29 @@ G("The exon is judged where the ordering decision is made");
   ok("...and so does the Design tab's conclusion",/exonWords\(S\.exon,fr\)/.test(rr));
   /* ...and it is said BEFORE the order is given. A blocker read after
      "Commandez les choix n° 1 à 3" is a blocker read too late. */
+  /* The order line counts what EXISTS, not what was asked for. It read
+     "Commandez les choix n° 1 à ${S.cfg.n}" whatever survived, so an exon
+     yielding two guides out of three requested told the reader to order a
+     choice n° 3 that is not in the table - with the note just below correctly
+     saying "Seulement 2 guides exploitables sur les 3 demandés". Two
+     sentences on one screen disagreeing about what exists. */
+  {
+    const code=rr.replace(/\/\*[\s\S]*?\*\//g,"");
+    ok("the order line counts the guides that are there, not the ones requested",
+       /const nOrder=Math\.min\(S\.cfg\.n,nOk\);/.test(code)
+       &&!/Commandez les choix n\u00b0 1 \u00e0 \$\{S\.cfg\.n\}/.test(code),
+       (code.match(/Commandez les choix[^`]{0,30}/)||[])[0]);
+    ok("...and says nothing to order when nothing survived",
+       /if\(!nOrder\) return "";/.test(code));
+    /* A list of one has no spare, and a remark about rejected guides is for a
+       reader who can see some. */
+    for(const [what,re] of [
+        ["the singular form",/Commandez le choix n\u00b0 1\.|Order choice 1\./],
+        ["the no-spare sentence",/seul guide retenu ici|only guide kept here/],
+        ["the rejected-guide remark, gated",/outRows\.length\s*\n?\s*\?/]])
+      ok(`...${what} is there`,re.test(code)||re.test(rr),null);
+  }
+
   /* An exon in the NMD-escape zone is not the same kind of wrong as a cut in
      an untranslated region. The last exon is a deliberate target when the aim
      is a truncated protein rather than a silenced gene, so the note states
