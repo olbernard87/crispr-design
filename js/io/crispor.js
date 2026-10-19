@@ -6,6 +6,7 @@ import {S} from "../core/state.js";
 import {CFD_MIN, scoreSet, setAside} from "../bio/score.js";
 import {renderFinal} from "../ui/render.js";
 import {SORT} from "../ui/sort.js";
+import {showClear} from "../ui/dropzone.js";
 
 export async function fileToText(file){
   const buf=await file.arrayBuffer();
@@ -50,6 +51,12 @@ export function showLoadedFiles(){
     e.hidden=!name; };
   set("guidesFileName",S.fileGuides);
   set("otFileName",S.fileOfft);
+  /* The remove control follows the name. Toggling it only inside
+     renderCrispor() meant it appeared on the next full redraw - an exon
+     change - and not when a file was actually dropped, which is the moment
+     the reader might want it back. */
+  showClear("clrGuides",!!S.fileGuides);
+  showClear("clrOt",!!S.fileOfft);
 }
 
 /* Formats what js/bio/crispor-rows.js reports. The reason travels as data

@@ -172,6 +172,58 @@ add(`${phase}: ...and the sentences read were actually on screen`,
     checked>=3,{claimsWithANumber:checked,of:results.length});
 }
 
+/* ---- a loaded file is claimed only while its data is there ----
+   Switching exon clears S.offt and S.guidesRaw - off-target data belongs to
+   one exon - but used to leave S.fileGuides and S.fileOfft set, so the zones
+   went on announcing "Chargé : guides.xls" over an empty textarea and the
+   ranking answered "aucune colonne reconnue". Reported after switching exon
+   and back. */
+{
+  /* LOADED as files, not pasted. The names this block is about are only set
+     by the file path, so a harness that only pastes into the textarea proves
+     nothing about them - which is how the first version of this check passed
+     with the defect deliberately put back. */
+  const spacers20=allSpacers.map(s=>s.slice(0,20));
+  await pg.setInputFiles("#crisporFile",{name:"guides_fix.tsv",mimeType:"text/tab-separated-values",
+    buffer:Buffer.from(mkTable(allSpacers))});
+  await pg.waitForFunction(()=>{const e=document.getElementById("guidesFileName");return e&&!e.hidden;},null,{timeout:8000});
+  await pg.setInputFiles("#otFile",{name:"offtargets_fix.tsv",mimeType:"text/tab-separated-values",
+    buffer:Buffer.from("guideId\tguideSeq\tofftargetSeq\tmismatchPos\tmismatchCount\tmitOfftargetScore\tcfdOfftargetScore\tchrom\tstart\tend\tstrand\tlocusDesc\n"
+      +spacers20.flatMap((s,i)=>[3,4].map((mm,k)=>`g${i}\t${s}AGG\tAAAA\t....\t${mm}\t0.1\t0.2\tchr9\t${100+k}\t${120+k}\t+\tintergenic`)).join("\n"))});
+  await pg.waitForFunction(()=>{const e=document.getElementById("otFileName");return e&&!e.hidden;},null,{timeout:8000});
+  const before=await pg.evaluate(()=>{
+    const S=window.__crisprDesign.S;
+    return {names:[(document.getElementById("guidesFileName")||{}).textContent||"",
+                   (document.getElementById("otFileName")||{}).textContent||""],
+            raw:(S.guidesRaw||"").length, offt:!!S.offt,
+            box:(document.getElementById("crisporIn")||{}).value.length,
+            clears:[...document.querySelectorAll(".dropclear")].filter(b=>!b.hidden).length};
+  });
+  add("both files are loaded, and both say so",
+      before.names.every(t=>/Charg|Loaded/.test(t))&&before.box>0,before);
+  /* The remove control exists exactly while there is something to remove. */
+  add("...each with a control to take it back",before.clears===2,before);
+  const after=await pg.evaluate(async()=>{
+    const S=window.__crisprDesign.S;
+    const other=(S.exons||[]).find(e=>e.n!==S.exon.n);
+    const tr=[...document.querySelectorAll("#exonWell tbody tr")]
+      .find(r=>r.dataset&&+r.dataset.exon===(other&&other.n));
+    if(tr) tr.click();
+    for(let i=0;i<200&&S.exon.n!==(other&&other.n);i++) await new Promise(r=>setTimeout(r,25));
+    await new Promise(r=>setTimeout(r,600));
+    return {exon:S.exon.n,
+            names:[(document.getElementById("guidesFileName")||{}).textContent||"",
+                   (document.getElementById("otFileName")||{}).textContent||""],
+            raw:(S.guidesRaw||"").length, offt:!!S.offt,
+            box:(document.getElementById("crisporIn")||{}).value.length,
+            clears:[...document.querySelectorAll(".dropclear")].filter(b=>!b.hidden).length};
+  });
+  add("...and changing exon drops the names with the data, not after it",
+      after.names.every(t=>!t)&&!after.raw&&!after.offt&&!after.box,after);
+  add("...leaving no remove control pointing at a file that is gone",
+      after.clears===0,after);
+}
+
 add("no uncaught exception",errs.length===0,errs.slice(0,3));
 await browser.close(); srv.close();
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);

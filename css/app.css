@@ -40,6 +40,12 @@ th[aria-sort="ascending"],th[aria-sort="descending"]{color:var(--accent)}
 .drop:hover,.drop.over{border-color:var(--accent);background:var(--accent-soft)}
 .drop b{font-size:13.5px}
 .drop span{font-size:12px;color:var(--fg-faint)}
+/* The remove control inside a drop zone. Sized for a finger as well as a
+   pointer: it sits inside the label that opens the file picker, so a miss
+   costs the user a file dialog they did not ask for. */
+.dropclear{margin-top:6px;font-size:13px;line-height:1;padding:5px 11px;border:1px solid var(--line-strong);
+  border-radius:var(--radius);background:var(--surface-2);color:var(--fg-dim);cursor:pointer}
+.dropclear:hover{border-color:var(--fail);color:var(--fail)}
 .lit{margin-top:14px;border:1px solid var(--line);border-radius:var(--radius);background:var(--bg);overflow:hidden}
 .lit>button{width:100%;display:flex;align-items:center;gap:9px;background:transparent;border:0;color:var(--fg);padding:11px 14px;font-size:13.5px;font-weight:600;cursor:pointer;text-align:left}
 .lit>button:hover{background:var(--surface-2)}

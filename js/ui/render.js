@@ -13,14 +13,14 @@ const emit=(name,detail)=>document.dispatchEvent(new CustomEvent(name,{detail}))
 import {EXON_PAD, bestExon, refHowLabel} from "../bio/model.js";
 import {NUC, GC_SEVERE, GC_COMFORT} from "../bio/nucleases.js";
 import {appliesTo, forecastScanned} from "../bio/forecast.js";
-import {$, copy, esc} from "../core/dom.js";
+import {$, copy, esc, say} from "../core/dom.js";
 import {F, L, coord, exonWords} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {SEED_NT, chips as ctxChips} from "../data/variants.js";
 import {renderMap} from "./map.js";
-import {sortHint, sortRows, th} from "./sort.js";
+import {SORT, sortHint, sortRows, th} from "./sort.js";
 import {CFD_MIN, setAside} from "../bio/score.js";
-import {dropZone, wireDrop} from "./dropzone.js";
+import {dropZone, showClear, wireClear, wireDrop} from "./dropzone.js";
 
 export function renderGateTable(){
   const fr=S.lang==="fr";
@@ -263,10 +263,10 @@ export function renderCrispor(){
     <label class="f"><span>${fr?`Séquence de l'exon ciblé (± ${EXON_PAD} pb)`:`Target exon sequence (± ${EXON_PAD} bp)`}</span>
       <textarea id="fastaOut" rows="4" readonly>${fasta}</textarea></label>
     <div class="row"><button class="btn ghost" id="cpFasta" type="button">${fr?"Copier la séquence":"Copy sequence"}</button></div>
-    ${dropZone({id:"dropZone",inputId:"crisporFile",nameId:"guidesFileName",
+    ${dropZone({id:"dropZone",inputId:"crisporFile",nameId:"guidesFileName",clearId:"clrGuides",clearLabel:fr?"\u2715 Retirer ce fichier":"\u2715 Remove this file",
       title:fr?"Déposez ici le fichier Guides de CRISPOR":"Drop the CRISPOR Guides file here",
       hint:fr?"ou cliquez pour le choisir — .xls, .xlsx, .tsv ou .txt":"or click to choose — .xls, .xlsx, .tsv or .txt"})}
-    ${dropZone({id:"dropOt",inputId:"otFile",nameId:"otFileName",hintId:"otState",style:"margin-top:10px",
+    ${dropZone({id:"dropOt",inputId:"otFile",nameId:"otFileName",hintId:"otState",clearId:"clrOt",clearLabel:fr?"\u2715 Retirer ce fichier":"\u2715 Remove this file",style:"margin-top:10px",
       title:fr?"Puis le fichier Off-targets (recommandé)":"Then the Off-targets file (recommended)",
       hint:fr?"Sans lui, le critère G1 ne vérifie que le score CFD, pas le nombre de mismatches.":"Without it, gate G1 checks only the CFD score, not the mismatch counts."})}
     <div class="orsep">${fr?"ou":"or"}</div>
@@ -286,6 +286,21 @@ export function renderCrispor(){
   $("otFile").onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)emit("crispor:file",{file:f,kind:"offtargets"});};
   wireDrop($("dropZone"),f=>emit("crispor:file",{file:f,kind:"guides"}));
   wireDrop($("dropOt"),f=>emit("crispor:file",{file:f,kind:"offtargets"}));
+  /* Removing a file takes the ranking with it. The ranking WAS that file, so
+     leaving it on screen would be the same lie as the stale name this change
+     also fixes: the page showing a result whose input is gone. */
+  const forget=(kind)=>{
+    if(kind==="guides"){ S.fileGuides=null; S.guidesRaw=null; if($("crisporIn")) $("crisporIn").value=""; }
+    else { S.fileOfft=null; S.offt=null; }
+    S.final=[]; SORT.final=null;
+    renderCrispor(); renderFinal();
+    say("st4",(fr)=>fr?"Fichier retir\u00e9. Rechargez-en un et relancez le classement."
+                      :"File removed. Load another and compute the ranking again.");
+  };
+  wireClear("clrGuides",()=>forget("guides"));
+  wireClear("clrOt",()=>forget("offtargets"));
+  showClear("clrGuides",!!S.fileGuides);
+  showClear("clrOt",!!S.fileOfft);
   if(S.offt&&$("otState")) $("otState").textContent=F().offtLoaded(Object.keys(S.offt).length);
 }
 

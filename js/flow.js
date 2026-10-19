@@ -115,7 +115,13 @@ export async function chooseExon(n){
       return {key:k,label:NUCLEASES[k].label,pam:NUCLEASES[k].pam,
               total:h2.length,passing,note:NUCLEASES[k].note};
     });
-    S.offt=null; S.guidesRaw=null;   // off-target data belongs to one exon only
+    /* The NAMES go with the data. Clearing one and not the other left the
+       zones announcing "Chargé : guides_hmmr.xls" over an empty textarea and
+       a null S.offt, so the page said the files were loaded and the ranking
+       answered "aucune colonne reconnue" - reported after switching exon and
+       back. Off-target data belongs to one exon only; so does the claim that
+       it is there. */
+    S.offt=null; S.guidesRaw=null; S.fileGuides=null; S.fileOfft=null;
     SORT.guide=null; SORT.final=null;
     const kept=hits.filter(g=>!g.fails.length).length;
     say("st2",(fr)=>F().exonSel(e.n,e.cl));

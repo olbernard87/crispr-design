@@ -3639,6 +3639,23 @@ eq("small exons keep exactly the old window",
 ok("the window only ever widens, never narrows",
    [100,500,840,841,2000].every(l=>delWindow(l).max>=900));
 
+G("Every CSS variable the stylesheet uses is one the tokens define");
+/* A var() naming a token that does not exist falls back to nothing and the
+   rule silently does not apply - no error, no warning, just a control with no
+   background. Written after styling a remove button with --bg-soft, which
+   looks exactly like the --surface-2 that exists and is not it. */
+{
+  const tokens=readFileSync("css/tokens.css","utf8");
+  const app=readFileSync("css/app.css","utf8");
+  const defined=new Set([...tokens.matchAll(/(--[a-z0-9-]+)\s*:/g)].map(m=>m[1]));
+  ok("the token file defines a palette",defined.size>10,defined.size);
+  const used=[...new Set([...app.matchAll(/var\((--[a-z0-9-]+)/g)].map(m=>m[1]))];
+  const missing=used.filter(v=>!defined.has(v));
+  ok("...and app.css names no variable the tokens do not define",
+     missing.length===0,missing);
+  ok("...checked against a real list, not an empty one",used.length>10,used.length);
+}
+
 G("The exon is judged where the ordering decision is made");
 /* The Design tab chose an exon, ranked the guides inside it, and said nothing
    about the exon. Reported on HMMR exon 18: the exon table flagged it risky at

@@ -10,7 +10,7 @@ import {$, copy, esc, needGene, say} from "../core/dom.js";
 import {F, assemblyWords, coord, exonWords, specWords} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
-import {dropZone, showName, wireDrop} from "../ui/dropzone.js";
+import {dropZone, showClear, showName, wireClear, wireDrop} from "../ui/dropzone.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 
 /* How a T run reads depends on delivery, exactly as gates() decides it on
@@ -133,6 +133,21 @@ function bindSpecFiles(target,specId){
   const fr=S.lang==="fr", sp=S.revSpec;
   showName("revGuidesName",sp&&sp.nameGuides,fr);
   showName("revOtName",sp&&sp.nameOfft,fr);
+  /* Removing a file takes what it said with it. Drop the last one and the
+     table and the conclusion go back behind the gate, because the verdict
+     they carried came from the file that is no longer there. */
+  const forget=kind=>{
+    const q=S.revSpec; if(!q) return;
+    if(kind==="guides"){ q.row=null; q.nameGuides=null; } else { q.ot=null; q.nameOfft=null; }
+    if(!q.row&&!q.ot) S.revSpec=null;
+    else q.loaded=!!(q.nameGuides||q.nameOfft);
+    if(S.revDraw) S.revDraw();
+    say("stRev",(fr)=>fr?"Fichier retir\u00e9.":"File removed.");
+  };
+  wireClear("revClrGuides",()=>forget("guides"));
+  wireClear("revClrOt",()=>forget("offt"));
+  showClear("revClrGuides",!!(sp&&sp.nameGuides));
+  showClear("revClrOt",!!(sp&&sp.nameOfft));
 }
 
 export async function revLookup(){
@@ -404,10 +419,10 @@ export async function revLookup(){
              two bare file inputs: the same errand wearing a different face,
              and the only one of the two that could not take a dragged file -
              a plain input does not look droppable, so nobody tries. */
-          return `${dropZone({id:"revDropGuides",inputId:"revCrisporFile",nameId:"revGuidesName",
+          return `${dropZone({id:"revDropGuides",inputId:"revCrisporFile",nameId:"revGuidesName",clearId:"revClrGuides",clearLabel:fr?"\u2715 Retirer ce fichier":"\u2715 Remove this file",
               title:fr?"D\u00e9posez ici le fichier Guides de CRISPOR":"Drop the CRISPOR Guides file here",
               hint:fr?"ou cliquez pour le choisir \u2014 .xls, .xlsx, .tsv ou .txt":"or click to choose \u2014 .xls, .xlsx, .tsv or .txt"})}
-          ${dropZone({id:"revDropOt",inputId:"revOtFile",nameId:"revOtName",style:"margin-top:10px",
+          ${dropZone({id:"revDropOt",inputId:"revOtFile",nameId:"revOtName",clearId:"revClrOt",clearLabel:fr?"\u2715 Retirer ce fichier":"\u2715 Remove this file",style:"margin-top:10px",
               title:fr?"Puis le fichier Off-targets (recommand\u00e9)":"Then the Off-targets file (recommended)",
               hint:fr?"Sans lui, le verdict ne pourra pas compter les sites \u00e0 z\u00e9ro, un et deux m\u00e9sappariements.":"Without it, the verdict cannot count the sites at zero, one and two mismatches."})}
           ${w?`<div class="note ${w.level}" style="margin-top:10px">${w.html}</div>`:""}`;
