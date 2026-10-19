@@ -52,6 +52,9 @@ for(const d of ["js/tabs"])
    guard would report numbers it offers no way to fix. The French is held to
    the English instead, by the number-parity assertions in tools/test.mjs. */
 FILES.push("js/core/tips.js");
+/* js/core/glossary.js holds the chip terms in both languages and the text
+   behind them; it is user-facing prose under the same rule. */
+FILES.push("js/core/glossary.js");
 /* ...and everything else that carries text a user reads. Until now this guard
    looked at js/tabs/ and tips.js only, which left the whole sentence layer
    outside it: js/core/i18n.js is 35 KB of displayed prose, js/ui/render.js

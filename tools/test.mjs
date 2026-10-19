@@ -47,6 +47,7 @@ import {gates, tRun, scanPAM, identifySite, SPACER_LENGTHS, NUCLEASES, GC_SEVERE
 import {allIdx,guideGeom,tRunCell} from "../js/tabs/guide.js";
 import {EXON_CLEAR, bestPair, delWindow, minPossibleDel, sharedPcr} from "../js/tabs/excision.js";
 import {dimer3,primerStats} from "../js/bio/primers.js";
+import {TERMS as GTERMS, XL_LEVEL, chip as gchip, legend as glegend, tipEntries as gtips} from "../js/core/glossary.js";
 import {tMax, polyRank, typeIIS, nickFromPam, RTT_MAX as RTT_MAX_LIVE, PBS_LENGTHS, PE3_MIN, PE3_MAX, PE3_GOOD_MIN} from "../js/tabs/prime.js";
 import {BE_EDITOR,BE_WINDOW} from "../js/tabs/base.js";
 import {CFD_MIN, scoreSet, WEIGHTS, setAside} from "../js/bio/score.js";
@@ -4500,6 +4501,60 @@ ok("no tooltip has an empty English string",
      " - wire it up, delete it, or add it to SEAMS with a reason");
   const stale=Object.keys(SEAMS).filter(nm=>!exps.some(([,x])=>x===nm));
   ok("...and every declared seam still exists",stale.length===0,stale.join(", "));
+}
+
+/* ===================== THE CHIP GLOSSARY ==========================
+ * The FR/EN parity checks above parse js/core/tips.js and see only what is
+ * written there, so the glossary entries merged in at runtime escaped every
+ * one of them: a term could have shipped French-only and no assertion would
+ * have noticed. These apply the same rules to js/core/glossary.js, and add
+ * the ones that are specific to it - a level that has no colour, a colour
+ * that is not 8-digit ARGB, a chip with no tooltip to open. */
+{
+  const keys=Object.keys(GTERMS);
+  ok("the glossary has terms at all",keys.length>=6,keys.length);
+  const miss=keys.filter(k=>{const t=GTERMS[k];
+    return !(t.label&&t.label.fr&&t.label.en&&t.short&&t.short.fr&&t.short.en
+             &&t.long&&t.long.fr&&t.long.en);});
+  ok("every term is written in both languages, label, legend line and tooltip",
+     miss.length===0,miss.join(", "));
+  const O={runMin:4,last5Max:3};
+  const same=keys.filter(k=>{const t=GTERMS[k];
+    return t.short.fr===t.short.en||String(t.long.fr(O))===String(t.long.en(O));});
+  ok("...and none is simply the same text twice, left untranslated",
+     same.length===0,same.join(", "));
+  /* Same rule the tooltips are held to: a translation far shorter than its
+     original is a summary, not a translation. */
+  const lop=keys.filter(k=>{const a=String(GTERMS[k].long.fr(O)).length,
+                                  b=String(GTERMS[k].long.en(O)).length;
+    return a/b>1.8||b/a>1.8;});
+  ok("...and neither language is far shorter than the other",lop.length===0,lop.join(", "));
+  const badLv=keys.filter(k=>!XL_LEVEL[GTERMS[k].level]);
+  ok("every term's level has a colour defined for the workbook",badLv.length===0,badLv.join(", "));
+  const badRgb=Object.keys(XL_LEVEL).filter(k=>
+    !/^[0-9A-F]{8}$/.test(XL_LEVEL[k].bg)||!/^[0-9A-F]{8}$/.test(XL_LEVEL[k].fg));
+  ok("...written as 8-digit ARGB, which is what Excel reads",badRgb.length===0,badRgb.join(", "));
+  const dup=new Set(Object.keys(XL_LEVEL).map(k=>XL_LEVEL[k].bg));
+  ok("...and the four levels are four different fills, not one repeated",
+     dup.size===Object.keys(XL_LEVEL).length,[...dup].join(", "));
+  /* The chip must carry the key its own tooltip is filed under, or the word is
+     on screen with nothing behind it - which is the defect being fixed. */
+  const tips=gtips(O);
+  const orphan=keys.filter(k=>{const h=gchip(k,true);
+    return h.indexOf('data-tipkey="g.'+k+'"')<0||!tips["g."+k];});
+  ok("every chip points at a tooltip that exists",orphan.length===0,orphan.join(", "));
+  ok("...and is reachable without a mouse",
+     keys.every(k=>gchip(k,true).indexOf('tabindex="0"')>=0),"");
+  /* The run label is asked for with no measurement when the legend is built. */
+  ok("the run term degrades to a generic label when no length is given",
+     /répétition N/.test(glegend(["run"],true)[0].term)
+       &&/run of N/.test(glegend(["run"],false)[0].term),
+     glegend(["run"],true)[0].term);
+  ok("...and names the measured length when there is one",
+     glegend(["run"],true,{run:7})[0].term==="répétition 7",
+     glegend(["run"],true,{run:7})[0].term);
+  ok("an unknown key yields no chip rather than an empty coloured box",
+     gchip("nope",true)==="",gchip("nope",true));
 }
 
 console.log(`\n${p}/${n} passed`);

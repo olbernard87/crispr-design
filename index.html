@@ -18,7 +18,15 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<!-- xlsx-js-style is SheetJS 0.18.5 with cell styling added on write, same
+     global, same API. SheetJS community DROPS cell styles: writing a fill with
+     it produced styles.xml with fills count="2" - the two mandatory defaults -
+     and cellXfs count="1", so the colours asked for in the glossary legend
+     never reached the file. The fork writes fills count="4" with the requested
+     ARGB present. Reading is untouched: the CRISPOR .xls/.xlsx reader in
+     js/io/crispor.js uses XLSX.read + sheet_to_csv and was checked against a
+     round-tripped workbook. -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
 
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/app.css">
@@ -159,7 +167,9 @@
 <!-- ============ GUIDE LOOKUP ============ -->
 <section id="viewGuide" hidden>
   <div class="panel">
-    <h2 id="trh">Analyser un guide existant</h2>
+    <!-- Numbered because the button below now reads "Étape 2": a step 2 with
+         no step 1 in sight is a number without a scale. -->
+    <h2 id="trh">Étape 1 — Analyser un guide existant</h2>
     <p id="trp">Collez le spacer, avec ou sans son PAM. Le site le localise dans le gène indiqué et vous dit ce qu'il cible réellement. La longueur attendue dépend de la nucléase : 20 nt pour SpCas9, 21 pour SaCas9, 23 pour Cas12a.</p>
     <div class="grid">
       <label class="f"><span id="l-rgene" data-tipkey="c.gene" tabindex="0">Gène</span>
@@ -193,7 +203,7 @@
       <label class="f"><span id="l-rev" data-tipkey="c.rev" tabindex="0">Séquence du guide</span>
         <input id="revSeq" placeholder="GAACTTGGTCTAATGCCATT" autocomplete="off" spellcheck="false" style="font-family:var(--font-mono);letter-spacing:.05em"></label>
     </div>
-    <div class="row"><button class="btn" id="goRev" type="button">Localiser ce guide</button></div>
+    <div class="row"><button class="btn" id="goRev" type="button">Étape 2</button></div>
     <div class="status" id="stRev"></div>
     <div id="revOut"></div>
   </div>

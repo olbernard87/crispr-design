@@ -8,9 +8,10 @@ import {NUC} from "../bio/nucleases.js";
 import {$, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
-import {fitCols, sheetFor, versionLabel} from "./export.js";
+import {fitCols, glossaryBlock, paintSheet, sheetFor, versionLabel} from "./export.js";
+import {legend as glLegend} from "../core/glossary.js";
 import {thanks} from "../ui/thanks.js";
-import {taBoost} from "../bio/primers.js";
+import {END_RUN_MIN, taBoost} from "../bio/primers.js";
 
 /* The sheets the whole-session workbook would contain, built but not written.
    Separated from the download so the export button can SAY what it is about to
@@ -22,7 +23,10 @@ export function projectSheets(){
   const out=[];
   /* `off` marks a sheet the question offers UNTICKED. The knowledge belongs
      here, with the sheet, not in the panel that draws the list. */
-  const add=(name,aoa,off)=>{ if(aoa&&aoa.length>1) out.push({name:name.slice(0,31),aoa,off:!!off}); };
+  /* `paint` is the 4th argument, not the 3rd: passing a paint list where `off`
+     belongs would have silently offered those sheets UNTICKED in the scope
+     question, which is a data-loss bug wearing the costume of a styling one. */
+  const add=(name,aoa,off,paint)=>{ if(aoa&&aoa.length>1) out.push({name:name.slice(0,31),aoa,off:!!off,paint}); };
   const gene=(S.cfg&&S.cfg.gene)||($("gene")&&$("gene").value)||"projet";
   const now=new Date().toISOString().slice(0,16).replace("T"," ");
 
@@ -84,13 +88,34 @@ export function projectSheets(){
      because it is one fact about the whole sheet, not a value per row. */
   const forGuide=sp=>sp?[[fr?"Guide validé":"Guide validated",sp]]:[];
 
-  if(S.primers&&S.primers.picked) add(fr?"Primers Sanger":"Sanger primers",
-    forGuide(S.primers.spacer).concat([[fr?"Paire":"Pair",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Amplicon":"Amplicon",fr?"Coupure depuis F":"Cut from F",fr?"Hybridation":"Annealing"]]
-    .concat(S.primers.picked.flatMap((p,i)=>{
-      const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(S.primers.pol));
-      return [[i+1,"FORWARD",p.F.seq,+p.F.tm.toFixed(1),Math.round(p.F.gc),p.amp,p.toCut,ta+" C"],
-              [i+1,"REVERSE",p.R.seq,+p.R.tm.toFixed(1),Math.round(p.R.gc),p.amp,"",""]];
-    }))));
+  /* This workbook builds its own, shorter Sanger sheet rather than calling the
+     sanger() builder, because the builder honours the pair ticks and a project
+     file wants every pair. It still has to carry the same three judgements as
+     the per-tab export - which pair this is, and each primer's 3' end - or the
+     two files disagree about the only non-measurement on the page. */
+  if(S.primers&&S.primers.picked){
+    const P=S.primers, term=(k,a)=>glLegend([k],fr,a?{[k]:a}:null)[0].term;
+    const used=[], note=k=>{ if(used.indexOf(k)<0) used.push(k); return k; };
+    const head=[fr?"Paire":"Pair",fr?"Statut":"Status",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Extrémité 3'":"3' end",fr?"Plus longue répétition":"Longest run",fr?"Amplicon":"Amplicon",fr?"Coupure depuis F":"Cut from F",fr?"Hybridation":"Annealing"];
+    const lead=forGuide(P.spacer), body=[], paint=[];
+    let r=lead.length+1;
+    P.picked.forEach((p,i)=>{
+      const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
+      const sk=i===0?"reco":(P.independent?"fallback":"variant");
+      [["FORWARD",p.F,p.toCut,ta+" C"],["REVERSE",p.R,"",""]].forEach(([lab,pr,cut,an])=>{
+        const hot=pr.run>=END_RUN_MIN;
+        body.push([i+1,term(note(sk)),lab,pr.seq,+pr.tm.toFixed(1),Math.round(pr.gc),
+                   term(note(pr.clamp?"clamp":"noclamp")),hot?term(note("run"),pr.run):pr.run,p.amp,cut,an]);
+        paint.push({r,c:1,level:sk==="reco"?"pass":(sk==="fallback"?"mut":"warn")},
+                   {r,c:6,level:pr.clamp?"pass":"mut"});
+        if(hot) paint.push({r,c:7,level:"warn"});
+        r++;
+      });
+    });
+    const aoa=lead.concat([head],body);
+    const gl=glossaryBlock(used,fr,aoa.length);
+    add(fr?"Primers Sanger":"Sanger primers",aoa.concat(gl.rows),false,paint.concat(gl.paint));
+  }
 
   if(S.qpcr&&S.qpcr.picked&&S.qpcr.chem!=="probe") add(fr?"Amorces qPCR":"qPCR primers",
     forGuide(S.qpcr.spacer).concat([[fr?"Paire":"Pair",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Amplicon ADNc":"cDNA amplicon",fr?"Jonction":"Junction",fr?"Appariement 3′ nt":"3′ match nt",fr?"Produit ADNg":"gDNA product",fr?"Discrimination ADNg":"gDNA discrimination"]]
@@ -114,7 +139,7 @@ export function projectSheets(){
      whole-project workbook: their tabs produced results that the Export
      button silently dropped. Same builders as the per-tab download, so the
      columns cannot drift apart. */
-  ["base","prime","guide"].forEach(k=>{ const sh=sheetFor(k); if(sh) add(sh.sheet,sh.aoa); });
+  ["base","prime","guide"].forEach(k=>{ const sh=sheetFor(k); if(sh) add(sh.sheet,sh.aoa,false,sh.paint); });
 
   return out;
 }
@@ -133,6 +158,10 @@ export function exportProject(pick,anchor){
   sheets.forEach(s=>{
     const ws=XLSX.utils.aoa_to_sheet(s.aoa);
     ws["!cols"]=fitCols(s.aoa);
+    /* The project workbook shows the same colours as the single-sheet export:
+       one sheet exported alone and the same sheet inside the project file must
+       not disagree about what is flagged. */
+    paintSheet(ws,s.paint);
     XLSX.utils.book_append_sheet(wb,ws,s.name);
   });
   try{

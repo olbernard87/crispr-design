@@ -64,7 +64,12 @@ const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
 /* No network: the page must not reach UCSC to show a tooltip, and if it tried
    the harness would be measuring a timeout rather than a rendering. */
 await pg.addInitScript(()=>{ window.fetch=async()=>({ok:false,status:504,json:async()=>({})}); });
-await pg.route(/cdnjs\.cloudflare\.com/i,r=>r.fulfill({status:200,contentType:"text/javascript",body:"window.XLSX={};"}));
+/* Host-agnostic: index.html's spreadsheet library moved from cdnjs to
+   jsdelivr and three harnesses pinned the old HOST, so the route stopped
+   matching, the page got no XLSX at all and twelve assertions failed for a
+   reason that had nothing to do with what they test. Match any OFF-SITE
+   request for an xlsx bundle instead - the local server is 127.0.0.1. */
+await pg.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)[^ ]*xlsx[^ ]*\.js/i,r=>r.fulfill({status:200,contentType:"text/javascript",body:"window.XLSX={};"}));
 await pg.goto(`http://localhost:${PORT}/index.html`,{waitUntil:"load"});
 await pg.waitForFunction(()=>!!document.querySelector("#tab-guide,[data-tab],main"),null,{timeout:10000}).catch(()=>{});
 

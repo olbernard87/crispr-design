@@ -8,6 +8,7 @@ import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {jget, locateGene} from "../data/ucsc.js";
 import {SANGER_PAD} from "../bio/model.js";
+import {chip} from "../core/glossary.js";
 
 export async function designPrimers(){
   const fr=S.lang==="fr";
@@ -180,6 +181,35 @@ export async function designPrimers(){
 export function renderPrimers(){
   const P=S.primers; if(!P) return;
   const fr=S.lang==="fr";
+  /* What distinguishes THIS pair from the other two, measured rather than
+     asserted. The chips say whether a primer ends well; they cannot say which
+     of three sound pairs to prefer, which is the question actually being asked
+     when someone reads three nearly identical panels. Only properties where
+     this pair is the single best are listed - a tie names nobody, because
+     "shortest amplicon" printed under two pairs tells the reader nothing. */
+  const sole=(f,low)=>{
+    const v=P.picked.map(f), x=low?Math.min(...v):Math.max(...v);
+    return (q)=>v.filter(w=>w===x).length===1&&f(q)===x;
+  };
+  const shortest=sole(x=>x.amp,true), longestRead=sole(x=>x.after,false),
+        closestTm=sole(x=>x.dTm,true), nearestCut=sole(x=>Math.abs(x.toCut-x.amp/2),true);
+  const merits=(p,i)=>{
+    if(P.picked.length<2) return "";
+    const m=[];
+    if(shortest(p))    m.push(fr?"l'amplicon le plus court":"the shortest amplicon");
+    if(longestRead(p)) m.push(fr?"la plus longue lecture après la coupure":"the longest read after the cut");
+    if(closestTm(p))   m.push(fr?"les deux Tm les plus proches":"the closest pair of Tm");
+    if(nearestCut(p))  m.push(fr?"la coupure la mieux centrée dans l'amplicon":"the most centred cut");
+    const ends=[p.F,p.R], noRun=ends.every(e=>e.run<END_RUN_MIN), clamped=ends.every(e=>e.clamp);
+    if(clamped&&noRun) m.push(fr?"deux extrémités 3′ sans réserve":"two 3′ ends with no reservation");
+    if(!m.length) return `<div class="sorthint" style="margin-top:-4px">${fr
+      ?`Aucun critère mesuré ici ne la distingue des autres paires — départagez-la sur vos propres contraintes.`
+      :`No criterion measured here sets it apart from the other pairs — choose on your own constraints.`}</div>`;
+    const list=m.length>1?m.slice(0,-1).join(", ")+(fr?" et ":" and ")+m[m.length-1]:m[0];
+    return `<div class="sorthint" style="margin-top:-4px">${fr
+      ?`Parmi les ${P.picked.length} paires, c'est elle qui a ${list}.`
+      :`Of the ${P.picked.length} pairs, this one has ${list}.`}</div>`;
+  };
   const blocks=P.picked.map((p,i)=>{
     const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
     const ext=Math.max(15,Math.round(p.amp/1000*30));
@@ -189,8 +219,8 @@ export function renderPrimers(){
       <td class="num-c">${pr.seq.length}</td>
       <td class="num-c">${pr.tm.toFixed(1)}</td>
       <td class="num-c">${pr.gc.toFixed(0)}</td>
-      <td>${pr.clamp?'<span class="chip c-pass">GC clamp</span>':'<span class="chip c-mut">'+(fr?"pas de clamp":"no clamp")+'</span>'}
-          ${pr.run>=END_RUN_MIN?'<span class="chip c-warn">'+(fr?`répétition ${pr.run}`:`run of ${pr.run}`)+'</span>':''}</td></tr>`;
+      <td>${chip(pr.clamp?"clamp":"noclamp",fr)}
+          ${pr.run>=END_RUN_MIN?chip("run",fr,pr.run):""}</td></tr>`;
     return `<div class="panel" style="margin-top:14px;background:var(--bg)">
       <h3 style="font-size:14px;margin-bottom:9px">
         <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font:inherit">
@@ -199,7 +229,9 @@ export function renderPrimers(){
                runs again on a language switch, which would silently re-tick
                every pair and export what the reader had just excluded. */
             !P.chosen||P.chosen.indexOf(i)>=0?" checked":""} style="width:auto;margin:0">
-          ${fr?`Paire n° ${i+1}`:`Pair #${i+1}`}</label> ${i===0?'<span class="chip c-pass">'+(fr?"recommandée":"recommended")+'</span>':''}</h3>
+          ${fr?`Paire n° ${i+1}`:`Pair #${i+1}`}</label>
+        ${i===0?chip("reco",fr):(P.picked.length>1?chip(P.independent?"fallback":"variant",fr):"")}</h3>
+      ${merits(p,i)}
       <div class="well" style="margin-top:0"><table>
         <thead><tr><th></th><th>${fr?"Séquence 5′→3′":"Sequence 5′→3′"}</th><th class="num-c">nt</th><th class="num-c">Tm °C</th><th class="num-c">GC %</th><th></th></tr></thead>
         <tbody>
@@ -218,8 +250,15 @@ export function renderPrimers(){
         :`${P.pol==="q5"?"Q5":"Phusion"} cycling: 98 °C 30 s → 35× [98 °C 10 s, ${ta} °C 20 s, 72 °C ${ext} s] → 72 °C 2 min. Sequence with the FORWARD primer.`}</div>
     </div>`;
   }).join("");
-  const p1=P.picked[0];
-  const ucsc=`https://genome.ucsc.edu/cgi-bin/hgPcr?db=${P.species}&wp_target=genome&wp_f=${p1.F.seq}&wp_r=${p1.R.seq}&wp_size=4000&wp_perfect=15&wp_good=15`;
+  /* The advice used to name pair 1 and link pair 1's sequences whatever was
+     ticked: Olivier had pair 2 selected and was told to check pair 1 at UCSC -
+     a specificity check on an oligo he was not going to order. Both notes now
+     follow the first TICKED pair, and sync() keeps them in step as the ticks
+     change, so the sentence and the link always describe the same oligos. */
+  const ucscFor=q=>`https://genome.ucsc.edu/cgi-bin/hgPcr?db=${P.species}&wp_target=genome&wp_f=${q.F.seq}&wp_r=${q.R.seq}&wp_size=4000&wp_perfect=15&wp_good=15`;
+  const leadIdx=()=>{const c=Array.isArray(P.chosen)?P.chosen:null; return c&&c.length?c[0]:0;};
+  const pairName=(i,f)=>f?`paire n° ${i+1}`:`pair #${i+1}`;
+  const lead0=leadIdx(), ucsc=ucscFor(P.picked[lead0]);
   $("pOut").innerHTML=`
     <div class="kv" style="margin-top:4px">
       <div>${fr?"Coupure":"Cut"} <b>${P.chrom}:${coord(P.winA+P.cut+1)}</b></div>
@@ -238,11 +277,11 @@ export function renderPrimers(){
            :`<b>These are variants, not fallbacks.</b> The Sanger read window fixes where the primers can sit, and only <b>${P.sep} bp</b> separate the annealing sites: all three pairs cover nearly the same amplicon. If pair 1 fails for a reason tied to the region — a repeat, a GC block, a donor SNP — the other two will very likely fail too. For a real fallback, target another cut site or move to an external primer.`)}</div>`}
     ${blocks}
     <div class="note">${fr
-      ?`<b>Avant de commander.</b> Vérifiez la spécificité de la paire n° 1 avec <a href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a> : une seule bande attendue. Commandez en dessalé standard, échelle 25 nmol. Après PCR, contrôle sur gel 1–1,5 %, purification ExoSAP-IT ou colonne, puis Sanger avec le FORWARD. Analysez les deux traces, éditée et contrôle, dans ICE ou TIDE avec le sgRNA. Pour un knock-out par indels, une trace Sanger suffit ; pour l'édition de base ou prime, elle ne suffit pas et il faut un séquençage d'amplicon analysé par <a href="https://crispresso.pinellolab.partners.org/" target="_blank" rel="noopener">CRISPResso2</a>.`
-      :`<b>Before ordering.</b> Check pair #1 specificity with <a href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a>: a single band is expected. Order standard desalted, 25 nmol scale. After PCR, check on a 1–1.5% gel, purify with ExoSAP-IT or a column, then Sanger with the FORWARD primer. Analyse both traces, edited and control, in ICE or TIDE with the sgRNA. For an indel knockout a Sanger trace is enough; for base or prime editing it is not, and you need amplicon sequencing analysed with <a href="https://crispresso.pinellolab.partners.org/" target="_blank" rel="noopener">CRISPResso2</a>.`}</div>
+      ?`<b>Avant de commander.</b> Vérifiez la spécificité de la <span id="pRefA">${pairName(lead0,true)}</span> avec <a id="pUcscA" href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a> : une seule bande attendue. Commandez en dessalé standard, échelle 25 nmol. Après PCR, contrôle sur gel 1–1,5 %, purification ExoSAP-IT ou colonne, puis Sanger avec le FORWARD. Analysez les deux traces, éditée et contrôle, dans ICE ou TIDE avec le sgRNA. Pour un knock-out par indels, une trace Sanger suffit ; pour l'édition de base ou prime, elle ne suffit pas et il faut un séquençage d'amplicon analysé par <a href="https://crispresso2.pinellolab.org/" target="_blank" rel="noopener">CRISPResso2</a>.`
+      :`<b>Before ordering.</b> Check <span id="pRefA">${pairName(lead0,false)}</span> specificity with <a id="pUcscA" href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a>: a single band is expected. Order standard desalted, 25 nmol scale. After PCR, check on a 1–1.5% gel, purify with ExoSAP-IT or a column, then Sanger with the FORWARD primer. Analyse both traces, edited and control, in ICE or TIDE with the sgRNA. For an indel knockout a Sanger trace is enough; for base or prime editing it is not, and you need amplicon sequencing analysed with <a href="https://crispresso2.pinellolab.org/" target="_blank" rel="noopener">CRISPResso2</a>.`}</div>
     <div class="note warn" style="margin-top:12px">${fr
-      ?`<b>La spécificité de ces amorces n'est pas vérifiée.</b> Le site contrôle la géométrie et les Tm, pas le fait que la paire n'amplifie qu'un seul endroit du génome. Une paire parfaite sur tous les critères listés ici peut tomber dans une duplication segmentaire ou un paralogue et donner une trace mixte, qui se lit exactement comme un indel hétérozygote — c'est-à-dire comme le résultat que vous cherchez. Le contrôle ne peut pas être automatisé depuis le navigateur : BLAT et In-Silico PCR sont servis par un hôte UCSC qui n'autorise pas les requêtes inter-origines, contrairement à l'API utilisée pour les séquences. Passez la paire n° 1 par <a href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a> : une seule bande attendue.`
-      :`<b>The specificity of these primers is not checked.</b> The site controls geometry and Tm, not whether the pair amplifies a single place in the genome. A pair that satisfies every criterion listed here can still sit in a segmental duplication or a paralogue and give a mixed trace, which reads exactly like a heterozygous indel — that is, like the result you are looking for. The check cannot be automated from the browser: BLAT and In-Silico PCR are served by a UCSC host that does not allow cross-origin requests, unlike the API used for sequences. Run pair 1 through <a href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a>: a single band is expected.`}</div>
+      ?`<b>La spécificité de ces amorces n'est pas vérifiée.</b> Le site contrôle la géométrie et les Tm, pas le fait que la paire n'amplifie qu'un seul endroit du génome. Une paire parfaite sur tous les critères listés ici peut tomber dans une duplication segmentaire ou un paralogue et donner une trace mixte, qui se lit exactement comme un indel hétérozygote — c'est-à-dire comme le résultat que vous cherchez. Le contrôle ne peut pas être automatisé depuis le navigateur : BLAT et In-Silico PCR sont servis par un hôte UCSC qui n'autorise pas les requêtes inter-origines, contrairement à l'API utilisée pour les séquences. Passez la <span id="pRefB">${pairName(lead0,true)}</span> par <a id="pUcscB" href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a> : une seule bande attendue.`
+      :`<b>The specificity of these primers is not checked.</b> The site controls geometry and Tm, not whether the pair amplifies a single place in the genome. A pair that satisfies every criterion listed here can still sit in a segmental duplication or a paralogue and give a mixed trace, which reads exactly like a heterozygous indel — that is, like the result you are looking for. The check cannot be automated from the browser: BLAT and In-Silico PCR are served by a UCSC host that does not allow cross-origin requests, unlike the API used for sequences. Run <span id="pRefB">${pairName(lead0,false)}</span> through <a id="pUcscB" href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a>: a single band is expected.`}</div>
     <!-- This credited Breslauer 1986 with a Schildkraut salt correction long
          after the file stopped using either: those are Primer3's tp=0 / sc=0
          defaults, while the nearest-neighbour table in bio/primers.js is
@@ -262,6 +301,9 @@ export function renderPrimers(){
   const pick=()=>[...document.querySelectorAll(".ppick")].filter(c=>c.checked).map(c=>+c.dataset.pair);
   const sync=()=>{
     const idx=pick(); if(S.primers) S.primers.chosen=idx;
+    const lead=idx.length?idx[0]:0, q=P.picked[lead], href=ucscFor(q);
+    ["pRefA","pRefB"].forEach(id=>{const e=$(id); if(e) e.textContent=pairName(lead,fr);});
+    ["pUcscA","pUcscB"].forEach(id=>{const e=$(id); if(e) e.href=href;});
     const h=$("pPickHint");
     if(h) h.textContent=fr?`${idx.length} paire${idx.length>1?"s":""} s\u00e9lectionn\u00e9e${idx.length>1?"s":""} sur ${P.picked.length} pour l\u2019export`
                          :`${idx.length} of ${P.picked.length} pair${P.picked.length>1?"s":""} selected for export`;

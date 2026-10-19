@@ -2,7 +2,8 @@ import {NUC} from "../bio/nucleases.js";
 import {bp, siteGeom} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {VERSION} from "../version.js";
-import {taBoost} from "../bio/primers.js";
+import {END_RUN_MIN, taBoost} from "../bio/primers.js";
+import {XL_LEVEL, legend} from "../core/glossary.js";
 import {refHowLabel} from "../bio/model.js";
 
 export function tableRows(){
@@ -132,21 +133,43 @@ function sanger(fr){
     [fr?"Version du site":"Site version",versionLabel()],
     [fr?"Date d'export":"Exported on",new Date().toISOString().slice(0,10)],[]
   ];
+  /* Three columns the sheet did not carry: which pair this is (recommended,
+     independent fallback or variant), and the two 3'-end verdicts the screen
+     shows as chips. Those are the only judgements on the page - everything
+     else in the file is a measurement - and they were precisely what the file
+     dropped. Each lands beside the primer it describes and is filled in its
+     chip colour, with a legend at the foot saying what the words mean. */
   const hdr=fr
-   ?["Paire","Sens","Séquence 5'->3'","Longueur","Tm (°C)","GC %","Amplicon (pb)","Coupure depuis F (pb)","Hybridation (°C)"]
-   :["Pair","Direction","Sequence 5'->3'","Length","Tm (°C)","GC %","Amplicon (bp)","Cut from F (bp)","Annealing (°C)"];
+   ?["Paire","Statut","Sens","Séquence 5'->3'","Longueur","Tm (°C)","GC %","Extrémité 3'","Plus longue répétition","Amplicon (pb)","Coupure depuis F (pb)","Hybridation (°C)"]
+   :["Pair","Status","Direction","Sequence 5'->3'","Length","Tm (°C)","GC %","3' end","Longest run","Amplicon (bp)","Cut from F (bp)","Annealing (°C)"];
   /* Only the ticked pairs, and numbered as they are on screen: filtering
      with the loop index would renumber pair 3 as pair 1 in the file, so the
      workbook and the page would disagree about which oligo is which. */
   const chosen=Array.isArray(P.chosen)?P.chosen:null;
   if(chosen&&!chosen.length) return {error:"pick", status:"stP"};
-  const rows=P.picked.flatMap((p,i)=>{
-    if(chosen&&chosen.indexOf(i)<0) return [];
+  const term=(k,arg)=>legend([k],fr,arg?{[k]:arg}:null)[0].term;
+  const used=[], note=k=>{ if(used.indexOf(k)<0) used.push(k); return k; };
+  const paint=[], rows=[];
+  /* The header row sits at ctx.length; the first data row one below it. */
+  let r=ctx.length+1;
+  P.picked.forEach((p,i)=>{
+    if(chosen&&chosen.indexOf(i)<0) return;
     const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
-    return [[i+1,"FORWARD",p.F.seq,p.F.seq.length,d1(p.F.tm),n1(p.F.gc),p.amp,p.toCut,ta],
-            [i+1,"REVERSE",p.R.seq,p.R.seq.length,d1(p.R.tm),n1(p.R.gc),p.amp,"",ta]];
+    const sk=i===0?"reco":(P.independent?"fallback":"variant");
+    [["FORWARD",p.F,p.toCut],["REVERSE",p.R,""]].forEach(([lab,pr,cut])=>{
+      const ck=pr.clamp?"clamp":"noclamp", hot=pr.run>=END_RUN_MIN;
+      rows.push([i+1,term(note(sk)),lab,pr.seq,pr.seq.length,d1(pr.tm),n1(pr.gc),
+                 term(note(ck)),hot?term(note("run"),pr.run):pr.run,p.amp,cut,ta]);
+      paint.push({r,c:1,level:sk==="reco"?"pass":(sk==="fallback"?"mut":"warn")},
+                 {r,c:7,level:pr.clamp?"pass":"mut"});
+      if(hot) paint.push({r,c:8,level:"warn"});
+      r++;
+    });
   });
-  return {aoa:ctx.concat([hdr],rows), sheet:fr?"Primers Sanger":"Sanger primers",
+  const aoa=ctx.concat([hdr],rows);
+  const gl=glossaryBlock(used,fr,aoa.length,{run:null});
+  return {aoa:aoa.concat(gl.rows), paint:paint.concat(gl.paint),
+          sheet:fr?"Primers Sanger":"Sanger primers",
           file:`${P.gene}_sanger_primers_${P.species}.xlsx`, status:"stP"};
 }
 
@@ -318,6 +341,46 @@ function guideCheck(fr){
   push(fr?"À noter":"Notes",R.nt);
   return {aoa, sheet:fr?"Vérification":"Guide check",
           file:`${R.gene}_guide_check_${R.species}.xlsx`, status:"stRev"};
+}
+
+/* The coloured words on screen, carried into the workbook.
+   Olivier asked for the chip terms in the Excel file "with associated colors".
+   Two pieces are needed: a style per level, matching the chips, and a legend
+   that says what each term means - a fill with nothing to explain it is
+   decoration, and a reader six months later has only the file.
+   XLSX here is the xlsx-js-style build loaded by index.html; the plain SheetJS
+   community build silently discards every `.s` it is given. */
+const xlStyle=lv=>({fill:{patternType:"solid",fgColor:{rgb:XL_LEVEL[lv].bg}},
+                    font:{color:{rgb:XL_LEVEL[lv].fg},bold:true}});
+
+/** Apply the fills a builder asked for. Cells are addressed by row and column
+ *  index into the sheet's own aoa, so a builder never has to know where its
+ *  block landed once a context block was prepended. */
+export function paintSheet(ws,paint){
+  /* The fills are decoration on top of a file that must be written either way.
+     A missing encode_cell - an older cached build of the library - threw here,
+     the rejection travelled up through the scope runner's preparer, and the
+     workbook was written WITHOUT the sheet the reader had just asked it to
+     compute. Losing a sheet to a styling failure is the wrong trade, so the
+     colours are skipped and the file still goes out. The e2e harness asserts
+     the fills are present, which is where a real regression is caught. */
+  if(!ws||!paint||typeof XLSX==="undefined") return;
+  if(!XLSX.utils||typeof XLSX.utils.encode_cell!=="function") return;
+  paint.forEach(q=>{
+    const a=XLSX.utils.encode_cell({r:q.r,c:q.c});
+    /* An empty cell has no object at all, and a style on a missing cell is
+       dropped on write - so create it rather than skip it. */
+    if(!ws[a]) ws[a]={t:"s",v:""};
+    ws[a].s=xlStyle(q.level);
+  });
+}
+
+/** The legend block: a title row then one row per term, the term cell filled
+ *  in its own colour. `at` is the aoa row index the block will start on. */
+export function glossaryBlock(keys,fr,at,arg){
+  const L=legend(keys,fr,arg), rows=[[],[fr?"Légende des pastilles":"Chip glossary"]], paint=[];
+  L.forEach((e,i)=>{ rows.push([e.term,e.means]); paint.push({r:at+2+i,c:0,level:e.level}); });
+  return {rows,paint};
 }
 
 const BUILDERS={primers:sanger, excision, base:baseEdit, prime:primeEdit, guide:guideCheck};

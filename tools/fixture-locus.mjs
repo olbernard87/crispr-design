@@ -47,11 +47,17 @@ export function stubUcsc(pg,{CHR,EX,T}){
    request is answered locally with a stand-in that replaces window.XLSX the way
    the real script tag does. */
 export function stubXlsx(pg){
-  return pg.route(/cdnjs\.cloudflare\.com.*xlsx/i,route=>route.fulfill({
+/* Host-agnostic: index.html's spreadsheet library moved from cdnjs to
+   jsdelivr and three harnesses pinned the old HOST, so the route stopped
+   matching, the page got no XLSX at all and twelve assertions failed for a
+   reason that had nothing to do with what they test. Match any OFF-SITE
+   request for an xlsx bundle instead - the local server is 127.0.0.1. */
+  return pg.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)[^ ]*xlsx[^ ]*\.js/i,route=>route.fulfill({
     status:200, contentType:"text/javascript",
     body:`window.XLSX={utils:{book_new:()=>({SheetNames:[],Sheets:{}}),
       aoa_to_sheet:a=>({__aoa:a}),
       book_append_sheet:(wb,ws,n)=>{wb.SheetNames.push(n);wb.Sheets[n]=ws;},
+      encode_cell:({r,c})=>{let s="",n=c;for(;;){s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26)-1;if(n<0)break;}return s+(r+1);},
       sheet_to_csv:()=>""},read:()=>({SheetNames:[],Sheets:{}}),
       writeFile:()=>{}};`}));
 }

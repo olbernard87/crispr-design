@@ -9,13 +9,15 @@ import {ARM_5P_MIN, ARM_BLOCK, ARM_PRIMES, TA_QPCR, TM_MARGIN,
 export {ARM_5P_MIN, ARM_BLOCK, ARM_PRIMES, TA_QPCR, TM_MARGIN,
         badGdna, gVerdict, gWords, gdnaCall};
 import {RC} from "../bio/seq.js";
+import {chip, legend as glLegend} from "../core/glossary.js";
+import {END_RUN_MIN} from "../bio/primers.js";
 import {identifySite} from "../bio/nucleases.js";
 import {$, copy, needGene, say} from "../core/dom.js";
 import {F, L, T, bp, coord, qty, siteCompat, siteGeom, siteWhy} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 import {askScope} from "../io/scope.js";
-import {fitCols} from "../io/export.js";
+import {fitCols, glossaryBlock, paintSheet} from "../io/export.js";
 
 /* Exported so the junction model can be MEASURED rather than mirrored.
    tools/synth-gene.mjs carries a spliceMine() that reproduces this function,
@@ -491,19 +493,20 @@ export function renderQpcr(){
   const fr=S.lang==="fr";
   if(Q.chem==="probe"){ renderQpcrCatalogue(Q,fr); return; }
   const blocks=Q.picked.map((p,i)=>{
+    /* The Sanger tab has shown the 3' end verdict since it existed; this one
+       computed the very same primerStats and threw the clamp and the run away.
+       Same measurement, same chips, same tooltips. */
     const row=(lab,pr)=>`<tr><td><b>${lab}</b></td><td class="seq" style="white-space:normal">${pr.seq}</td>
-      <td class="num-c">${pr.seq.length}</td><td class="num-c">${pr.tm.toFixed(1)}</td><td class="num-c">${pr.gc.toFixed(0)}</td></tr>`;
+      <td class="num-c">${pr.seq.length}</td><td class="num-c">${pr.tm.toFixed(1)}</td><td class="num-c">${pr.gc.toFixed(0)}</td>
+      <td>${chip(pr.clamp?"clamp":"noclamp",fr)} ${pr.run>=END_RUN_MIN?chip("run",fr,pr.run):""}</td></tr>`;
     return `<div class="panel" style="margin-top:14px;background:var(--bg)">
       <h3 style="font-size:14px;margin-bottom:9px;display:flex;align-items:center;gap:8px">
         <label style="display:inline-flex;align-items:center;gap:6px;font-weight:600;cursor:pointer">
           <input type="checkbox" class="qpick" data-pair="${i}" checked style="width:auto;margin:0">
           ${fr?`Paire n° ${i+1}`:`Pair #${i+1}`}</label>
-        ${i===0?'<span class="chip c-pass">'+(fr?"recommandée":"recommended")+'</span>':''}
-        ${i>0?(p.independent
-          ?`<span class="chip c-mut">${fr?"repli indépendant":"independent fallback"}</span>`
-          :`<span class="chip c-warn">${fr?"variante":"variant"}</span>`):''}</h3>
+        ${i===0?chip("reco",fr):chip(p.independent?"fallback":"variant",fr)}</h3>
       <div class="well" style="margin-top:0"><table>
-        <thead><tr><th></th><th>${fr?"Séquence 5′→3′":"Sequence 5′→3′"}</th><th class="num-c">nt</th><th class="num-c">Tm °C</th><th class="num-c">GC %</th></tr></thead>
+        <thead><tr><th></th><th>${fr?"Séquence 5′→3′":"Sequence 5′→3′"}</th><th class="num-c">nt</th><th class="num-c">Tm °C</th><th class="num-c">GC %</th><th></th></tr></thead>
         <tbody>${row("FORWARD",p.F)}${row("REVERSE",p.R)}</tbody></table></div>
       <div class="kv" style="margin-top:10px">
         <div>${fr?"Amplicon ADNc":"cDNA amplicon"} <b>${p.amp} ${bp()}</b></div>
@@ -511,7 +514,7 @@ export function renderQpcr(){
           ?`<span class="chip ${p.gBlock?"c-pass":p.gPartial?"c-warn":"c-fail"}" data-tipkey="q.arm3" tabindex="0">${fr
               ?`amorce à cheval — appariement 3′ de ${p.run3} nt${p.gTm?` mais Tm ${p.tmRun.toFixed(0)} °C, trop stable`:""}`
               :`primer spans — ${p.run3} nt 3′ match${p.gTm?`, but Tm ${p.tmRun.toFixed(0)} °C, too stable`:""}`}</span>`
-          :`<span class="chip c-warn">${fr?"amplicon à cheval":"amplicon spans"}</span>`}</div>
+          :chip("spans",fr)}</div>
         <div><span data-tipkey="q.gdna" tabindex="0">${fr?"Produit sur ADN génomique":"Product on gDNA"}</span> <b>${
             p.gBlock?(fr?"aucun":"none"):(p.gSize>5000?"> 5 kb":p.gSize+" "+bp())}</b> ${gChip(p,fr)}</div>
         <div>${fr?"En aval de la coupure de":"Downstream of cut by"} <b>${p.dCut==null?"—":p.dCut+" nt"}</b></div>
@@ -574,27 +577,42 @@ export function renderQpcr(){
        disagree about whether a pair discriminates genomic DNA. */
     const verdict=p=>gWords(p,fr);
     const head=fr
-      ?["Paire","Amorce","Nom à commander","Séquence 5′→3′","Longueur nt","Tm °C","GC %","ΔTm °C",
+      ?["Paire","Statut","Amorce","Nom à commander","Séquence 5′→3′","Longueur nt","Tm °C","GC %","Extrémité 3′","Plus longue répétition","ΔTm °C",
         "Amplicon ADNc pb","Jonction exons","Type de chevauchement","Bras 3′ au-delà de la jonction nt",
         "Appariement 3′ mesuré sur le génome nt","Tm de l'appariement 3′ °C","Produit ADN génomique pb","Verdict ADN génomique",
         "En aval de la coupure nt","Échelle","Purification"]
-      :["Pair","Primer","Name to order","Sequence 5′→3′","Length nt","Tm °C","GC %","ΔTm °C",
+      :["Pair","Status","Primer","Name to order","Sequence 5′→3′","Length nt","Tm °C","GC %","3′ end","Longest run","ΔTm °C",
         "cDNA amplicon bp","Exon junction","Spanning type","3′ arm past the junction nt",
         "measured 3′ match on the genome nt","3′ match Tm °C","gDNA product bp","gDNA verdict",
         "Downstream of cut nt","Scale","Purification"];
-    const rows=[head];
+    /* The three judgements the screen shows as chips - which pair this is, and
+       each primer's 3' end - travel into the file beside the measurements, and
+       are filled in the chip colours. Without them the workbook recorded every
+       number and none of the verdicts. */
+    const term=(k,a)=>glLegend([k],fr,a?{[k]:a}:null)[0].term;
+    const used=[], note=k=>{ if(used.indexOf(k)<0) used.push(k); return k; };
+    const rows=[head], paint=[];
+    let r=1;
     idx.forEach(i=>{
       const p=Q.picked[i], dTm=Math.abs(p.F.tm-p.R.tm).toFixed(1);
       const span=p.spanning?(fr?"amorce à cheval":"primer spans"):(fr?"amplicon à cheval":"amplicon spans");
       const gp=p.gBlock?(fr?"aucun":"none"):p.gSize;
+      const sk=i===0?"reco":(p.independent?"fallback":"variant");
       [["FORWARD",p.F,"F"],["REVERSE",p.R,"R"]].forEach(([lab,pr,sfx])=>{
-        rows.push([i+1,lab,`${Q.gene}_qPCR${i+1}_${sfx}`,pr.seq,pr.seq.length,
-          +pr.tm.toFixed(1),+pr.gc.toFixed(0),+dTm,p.amp,
+        const hot=pr.run>=END_RUN_MIN;
+        rows.push([i+1,term(note(sk)),lab,`${Q.gene}_qPCR${i+1}_${sfx}`,pr.seq,pr.seq.length,
+          +pr.tm.toFixed(1),+pr.gc.toFixed(0),
+          term(note(pr.clamp?"clamp":"noclamp")),hot?term(note("run"),pr.run):pr.run,+dTm,p.amp,
           `${p.J.leftExon}-${p.J.rightExon}`,span,p.arm3==null?"":p.arm3,
           p.run3==null?"":p.run3,p.tmRun==null?"":+p.tmRun.toFixed(1),gp,verdict(p),
           p.dCut==null?"":p.dCut,"25 nmol",fr?"Dessalé standard":"Standard desalting"]);
+        paint.push({r,c:1,level:sk==="reco"?"pass":(sk==="fallback"?"mut":"warn")},
+                   {r,c:8,level:pr.clamp?"pass":"mut"});
+        if(hot) paint.push({r,c:9,level:"warn"});
+        r++;
       });
     });
+    if(Q.picked.some(p=>!p.spanning)) note("spans");
     const ctx=[[],
       [fr?"Gène":"Gene",Q.gene],[fr?"Espèce":"Species",Q.species],
       [fr?"Transcrit de référence":"Reference transcript",Q.ref],
@@ -607,8 +625,12 @@ export function renderQpcr(){
       [fr?"Source":"Source","crispr-design.fr"],
       [fr?"Date":"Date",new Date().toISOString().slice(0,10)]];
     const wb=XLSX.utils.book_new();
-    const ws=XLSX.utils.aoa_to_sheet(rows.concat(ctx));
-    ws["!cols"]=fitCols(rows.concat(ctx));
+    const body=rows.concat(ctx);
+    const gl=glossaryBlock(used,fr,body.length);
+    const aoa=body.concat(gl.rows);
+    const ws=XLSX.utils.aoa_to_sheet(aoa);
+    ws["!cols"]=fitCols(aoa);
+    paintSheet(ws,paint.concat(gl.paint));
     XLSX.utils.book_append_sheet(wb,ws,"qPCR");
     try{ XLSX.writeFile(wb,`${Q.gene}_qPCR_primers_${Q.species}.xlsx`); say("stQ","");}
     catch(e){ say("stQ",(fr)=>F().dlBlocked,true); }
@@ -784,7 +806,7 @@ export function renderVerify(){
           :(p.spanning?`<span class="chip ${p.gBlock?"c-pass":p.gPartial?"c-warn":"c-fail"}" data-tipkey="q.arm3" tabindex="0">${fr
               ?`amorce à cheval — appariement 3′ de ${p.run3} nt${p.tmRun==null?"":`, Tm ${p.tmRun.toFixed(0)} °C`}`
               :`primer spans — ${p.run3} nt 3′ match${p.tmRun==null?"":`, Tm ${p.tmRun.toFixed(0)} °C`}`}</span>`
-            :`<span class="chip c-warn">${fr?"amplicon à cheval":"amplicon spans"}</span>`)}</div>
+            :chip("spans",fr))}</div>
       <div><span data-tipkey="q.gdna" tabindex="0">${fr?"Produit sur ADN génomique":"Product on gDNA"}</span> <b>${
           p.gBlock?(fr?"aucun":"none"):(p.gSize>5000?"> 5 kb":p.gSize+" "+bp())}</b> ${gChip(p,fr)}</div>
       <div>ΔTm <b>${dTm.toFixed(1)} °C</b> ${dTm>Q_DTM_MAX?`<span class="chip c-warn">${fr?`écart supérieur à ${String(Q_DTM_MAX).replace(".",",")} °C`:`over ${Q_DTM_MAX} °C apart`}</span>`:""}</div>

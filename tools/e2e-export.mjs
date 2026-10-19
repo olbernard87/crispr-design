@@ -69,11 +69,17 @@ await pg.addInitScript(({CHR,T,lo,hi})=>{
    file came to pass here and fail on Olivier's. The request is answered locally
    with a stand-in that behaves like the real script tag: it REPLACES
    window.XLSX at load time. Both environments now run the same test. */
-await pg.route(/cdnjs\.cloudflare\.com.*xlsx/i,route=>route.fulfill({
+/* Host-agnostic: index.html's spreadsheet library moved from cdnjs to
+   jsdelivr and three harnesses pinned the old HOST, so the route stopped
+   matching, the page got no XLSX at all and twelve assertions failed for a
+   reason that had nothing to do with what they test. Match any OFF-SITE
+   request for an xlsx bundle instead - the local server is 127.0.0.1. */
+await pg.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)[^ ]*xlsx[^ ]*\.js/i,route=>route.fulfill({
   status:200, contentType:"text/javascript",
   body:`window.XLSX={utils:{book_new:()=>({SheetNames:[],Sheets:{}}),
     aoa_to_sheet:a=>({__aoa:a}),
     book_append_sheet:(wb,ws,n)=>{wb.SheetNames.push(n);wb.Sheets[n]=ws;},
+    encode_cell:({r,c})=>{let s="",n=c;for(;;){s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26)-1;if(n<0)break;}return s+(r+1);},
     sheet_to_csv:()=>""},read:()=>({SheetNames:[],Sheets:{}}),
     writeFile:()=>{}};`
 }));
@@ -96,6 +102,7 @@ const rec=await pg.evaluate(()=>{
     book_new:()=>({SheetNames:[],Sheets:{}}),
     aoa_to_sheet:a=>({__aoa:a}),
     book_append_sheet:(wb,ws,name)=>{ wb.SheetNames.push(name); wb.Sheets[name]=ws; },
+    encode_cell:({r,c})=>{let s="",n=c;for(;;){s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26)-1;if(n<0)break;}return s+(r+1);},
     sheet_to_csv:()=>""}};
   window.XLSX.writeFile=(wb,file)=>{ window.__written.push({file,sheets:wb.SheetNames.slice(),
     cols:wb.SheetNames.map(n=>{const c=wb.Sheets[n]&&wb.Sheets[n]["!cols"];return c?c.map(x=>x.wch):null;}),
@@ -108,7 +115,17 @@ const rec=await pg.evaluate(()=>{
     /* The first twelve rows too: a single-tab sheet names its guide inside a
        context block, not on row 0, so two rows are not enough to see it. */
     rows:wb.SheetNames.map(n=>{const a=wb.Sheets[n]&&wb.Sheets[n].__aoa;
-      return a?a.slice(0,12).map(r=>(r||[]).map(v=>v==null?"":String(v))):null;})}); };
+      return a?a.slice(0,12).map(r=>(r||[]).map(v=>v==null?"":String(v))):null;}),
+    /* The fills. paintSheet writes a cell object keyed by address with a .s,
+       so a sheet that asked for colour has addressable keys carrying one.
+       Recorded as the list of fill colours per sheet: a count alone would be
+       satisfied by painting everything the same, which is not a legend. */
+    fills:wb.SheetNames.map(n=>{const ws=wb.Sheets[n]; if(!ws) return null;
+      return Object.keys(ws).filter(k=>ws[k]&&ws[k].s&&ws[k].s.fill)
+                    .map(k=>ws[k].s.fill.fgColor.rgb);}),
+    /* Every row, flattened, so the legend block at the foot can be found. */
+    all:wb.SheetNames.map(n=>{const a=wb.Sheets[n]&&wb.Sheets[n].__aoa;
+      return a?a.map(r=>(r||[]).map(v=>v==null?"":String(v))):null;})}); };
   return {had, recording:window.XLSX.writeFile.toString().includes("__written")};
 });
 add("the workbook writer is recorded, not run"+(rec.had?" (real SheetJS)":" (stand-in, offline)"),
@@ -184,6 +201,31 @@ add("...with its widths set too",
     one.written.length===1&&Array.isArray(one.written[0].cols[0])&&one.written[0].cols[0].length>0,
     one.written[0]&&one.written[0].cols);
 add("...and the question is gone",!one.panel,one);
+/* The per-tab download and the project workbook build their Sanger sheet from
+   DIFFERENT code - js/io/export.js's sanger() and js/io/project.js's own block
+   - because one honours the pair ticks and the other wants every pair. Removing
+   the legend from sanger() left the project assertions below green, which is
+   how this gap was found: each sheet has to be checked where it is built. */
+{
+  const w=one.written[0]||{}, rows=w.all?w.all[0]:null;
+  const li=rows?rows.findIndex(r=>/Légende des pastilles|Chip glossary/.test(r.join(""))):-1;
+  const hi=rows?rows.findIndex(r=>r.indexOf("Statut")>=0||r.indexOf("Status")>=0):-1;
+  const col=n2=>hi>=0?rows[hi].indexOf(n2):-1;
+  const cS=Math.max(col("Statut"),col("Status")),
+        cE=Math.max(col("Extrémité 3\'"),col("3\' end"));
+  const explained=li>=0?rows.slice(li+1).map(r=>r[0]).filter(Boolean):[];
+  const judged=rows&&li>hi&&hi>=0
+    ?[...new Set(rows.slice(hi+1,li).flatMap(r=>[r[cS],r[cE]]).filter(Boolean))]:[];
+  add("the single-sheet download carries the pair standing and the 3′ end too",
+      hi>=0&&cS>=0&&cE>=0,hi>=0?rows[hi]:null);
+  add("...with its own legend, not only the project workbook's",
+      li>=0&&explained.length>0,(rows||[]).slice(-6).map(r=>r.join(" | ")));
+  add("...covering every term it printed",
+      judged.length>0&&judged.every(t=>explained.indexOf(t)>=0),{judged,explained});
+  const fills=w.fills?w.fills[0]:null;
+  add("...and its cells are filled in more than one colour",
+      Array.isArray(fills)&&new Set(fills).size>1,fills&&[...new Set(fills||[])]);
+}
 
 const all=await pg.evaluate(async()=>{
   window.__written=[];
@@ -212,6 +254,60 @@ add("...wide enough for a 20 nt spacer",
 add("...and the file is named for the gene, not for a tab",
     all.written.length===1&&/^SYNTH_crispr-design_/.test(all.written[0].file),
     all.written[0]&&all.written[0].file);
+
+/* The chip terms and their colours. Olivier could read "GC clamp" and
+   "répétition 5" on screen and found neither word in the workbook - the file
+   recorded every measurement and none of the judgements. Three things have to
+   hold for that to be fixed, and each is asserted separately because they fail
+   separately: the words are in the rows, a legend says what they mean, and the
+   cells carrying them are filled in more than one colour. */
+{
+  const w=all.written[0]||{};
+  const i=(w.sheets||[]).findIndex(n=>/Sanger|[Pp]rimers/.test(n));
+  const rows=i>=0&&w.all?w.all[i]:null;
+  const flat=rows?rows.map(r=>r.join("|")).join("\n"):"";
+  const hdr=rows?(rows.find(r=>r.indexOf("Statut")>=0||r.indexOf("Status")>=0)||[]):[];
+  add("the Sanger sheet names each pair's standing",
+      hdr.indexOf("Statut")>=0||hdr.indexOf("Status")>=0,hdr);
+  add("...and carries the 3′-end verdict the chips show",
+      /GC clamp|pas de clamp|no clamp/.test(flat),flat.slice(0,200));
+  /* The legend lists the terms the sheet actually used, so pinning a specific
+     word - "répétition N" - asserted the fixture, not the feature: this locus
+     yields no homopolymer run and the row rightly never appears. The property
+     is coverage: every term printed in a judgement column is explained below. */
+  const li=rows?rows.findIndex(r=>/Légende des pastilles|Chip glossary/.test(r.join(""))):-1;
+  const explained=li>=0?rows.slice(li+1).map(r=>r[0]).filter(Boolean):[];
+  /* Read the judgement columns BY THEIR HEADER, not by a fixed index: this
+     sheet is preceded by a "guide validated" row, and the per-tab export by a
+     whole context block, so the same columns sit at different offsets in the
+     two files. Taking r[1] and r[6] blindly swept up the header labels and the
+     spacer itself. */
+  const hi=rows?rows.findIndex(r=>r.indexOf("Statut")>=0||r.indexOf("Status")>=0):-1;
+  const col=n=>hi>=0?rows[hi].indexOf(n):-1;
+  const cS=Math.max(col("Statut"),col("Status")),
+        cE=Math.max(col("Extrémité 3'"),col("3' end"));
+  const judged=rows&&li>hi&&hi>=0
+    ?[...new Set(rows.slice(hi+1,li).flatMap(r=>[r[cS],r[cE]]).filter(Boolean))]
+    :[];
+  add("...and ends with a legend saying what those words mean",
+      li>=0&&explained.length>0,(rows||[]).slice(-6).map(r=>r.join(" | ")));
+  add("...covering every term the sheet actually printed, none left unexplained",
+      judged.length>0&&judged.every(t=>explained.indexOf(t)>=0),
+      {judged,explained});
+  const fills=i>=0&&w.fills?w.fills[i]:null;
+  add("...and the cells carrying them are filled",
+      Array.isArray(fills)&&fills.length>0,fills&&fills.length);
+  /* More than one colour: painting every cell the same would satisfy a count
+     while telling the reader nothing. */
+  add("...in more than one colour, so the fill is a verdict and not decoration",
+      Array.isArray(fills)&&new Set(fills).size>1,fills&&[...new Set(fills||[])]);
+  /* Every colour written must be one the glossary defines - a typo in an ARGB
+     string is invisible until someone opens the file. */
+  const OK=["FFE4F3E9","FFFCF0D4","FFFBE3E3","FFF1F2F4"];
+  add("...and every colour is one the glossary defines",
+      Array.isArray(fills)&&fills.every(c=>OK.indexOf(c)>=0),
+      fills&&[...new Set(fills||[])]);
+}
 
 /* The point of ticks rather than a yes/no: a reader can take two of three. */
 const subset=await pg.evaluate(async()=>{

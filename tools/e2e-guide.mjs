@@ -251,6 +251,44 @@ add("...without the conclusion still calling specificity unassessed",
     !afterSpec.stillSaysNotAssessed,afterSpec);
 add("...and CFD is spelled out somewhere the reader can see it",
     afterSpec.cfdSpelledOut,afterSpec);
+
+/* The SECOND file is the other half of the verdict - the Guides file carries
+   CFD and MIT, the Off-targets file the per-mismatch breakdown - so once both
+   are in there is nothing left to drop on, and holding the reader at an empty
+   drop zone keeps them away from the answer. Olivier: "when the two files are
+   uploaded, go up to the conclusion table".
+   Measured as a real position on screen, not as a call being made: the first
+   version of the neighbouring assertion counted scrollBy calls and a pair of
+   no-ops satisfied it. */
+{
+  const before=await pg.evaluate(()=>{
+    const z=document.getElementById("revDropOt");
+    if(z) z.scrollIntoView({block:"center"});
+    const t=document.getElementById("revTable");
+    return {table:t?Math.round(t.getBoundingClientRect().top):null, h:window.innerHeight};
+  });
+  add("with one file in, the conclusion table is above the fold, out of sight",
+      before.table!=null&&before.table<0,before);
+  await pg.setInputFiles("#revOtFile",{
+    name:"offtargets_synth.tsv", mimeType:"text/tab-separated-values",
+    buffer:Buffer.from("guideId\tguideSeq\tofftargetSeq\tmismatchPos\tmismatchCount\t"+
+      "mitOfftargetScore\tcfdOfftargetScore\tchrom\tstart\tend\tstrand\tlocusDesc\n"+
+      [3,3,4].map((mm,i)=>"1\t"+dup+"AGG\tAAAACCCCGGGGTTTTACGT\t....\t"+mm+
+        "\t0.1\t0.2\tchrS\t"+(1000+i)+"\t"+(1020+i)+"\t+\tintergenic").join("\n")+"\n")});
+  await pg.waitForFunction(()=>{const e=document.getElementById("otFileNameRev")||
+    document.getElementById("revOtFileName"); return e&&!e.hidden;},null,{timeout:8000})
+    .catch(()=>{});
+  await pg.waitForTimeout(250);
+  const after=await pg.evaluate(()=>{
+    const t=document.getElementById("revTable");
+    return {table:t?Math.round(t.getBoundingClientRect().top):null,
+            h:window.innerHeight, y:Math.round(window.scrollY)};
+  });
+  add("...and once the second file is in, the page goes to the conclusion table",
+      after.table!=null&&after.table>=-4&&after.table<=4,{before,after});
+  add("...which is a move, not the page already happening to be there",
+      before.table!=null&&after.table!=null&&after.table-before.table>40,{before,after});
+}
 /* Gating the table took the export buttons with it on the first attempt:
    xlRow() IS the two [data-xl] controls, and it sat inside the gated branch,
    so S.rev was fully built and had no way out. Measured on the DOM, in the

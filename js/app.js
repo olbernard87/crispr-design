@@ -22,7 +22,7 @@ import {wireGeneMemory} from "./ui/genes.js";
 import {METHOD_FR, METHOD_IDS, applyLang, hideTip, showTip, tipEl} from "./core/tips.js";
 import {chooseExon, runGene} from "./flow.js";
 import {loadCrisporFile, loadOfftargetFile, parseCrispor} from "./io/crispor.js";
-import {fitCols, sheetFor, tableRows} from "./io/export.js";
+import {fitCols, paintSheet, sheetFor, tableRows} from "./io/export.js";
 import {thanks} from "./ui/thanks.js";
 import {askScope, setPreparer} from "./io/scope.js";
 import {designBase} from "./tabs/base.js";
@@ -218,6 +218,9 @@ function writeOneSheet(b,sh){
     const wb=XLSX.utils.book_new();
     const ws=XLSX.utils.aoa_to_sheet(sh.aoa);
     ws["!cols"]=fitCols(sh.aoa);
+    /* The chip colours a builder asked for. A sheet with no paint list is
+       unaffected, so this is safe for every builder that does not use it. */
+    paintSheet(ws,sh.paint);
     XLSX.utils.book_append_sheet(wb,ws,sh.sheet.slice(0,31));
     XLSX.writeFile(wb,sh.file);
     say(sh.status,"");

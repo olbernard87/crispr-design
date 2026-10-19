@@ -109,10 +109,22 @@ function bindSpecFiles(target,specId){
          zone stays put and the new content appears above it.
          Measured around the redraw rather than computed from the page height:
          the two differ whenever anything below also changes size. */
+      /* ...until the SECOND file lands. With both files in, the verdict is
+         complete - the Guides file carries CFD and MIT, the Off-targets file
+         the per-mismatch breakdown and the exonic hits - and there is nothing
+         left to drop on, so holding the reader at an empty drop zone keeps
+         them away from the answer they just finished asking for. Olivier:
+         "when the two files are uploaded, go up to the conclusion table".
+         Judged on the FILE NAMES, not on sp.row/sp.ot: a file that parsed but
+         matched no row is still a file the reader has finished supplying. */
+      const both=!!(sp.nameGuides&&sp.nameOfft);
       const anchorId=kind==="guides"?"revDropGuides":"revDropOt";
-      const a0=$(anchorId), before=a0?a0.getBoundingClientRect().top:null;
+      const a0=$(anchorId), before=(!both&&a0)?a0.getBoundingClientRect().top:null;
       if(S.revDraw) S.revDraw();
-      if(before!=null){
+      if(both){
+        const t=$("revTable");
+        if(t&&t.scrollIntoView) t.scrollIntoView({block:"start"});
+      }else if(before!=null){
         const a1=$(anchorId);
         if(a1) window.scrollBy(0,Math.round(a1.getBoundingClientRect().top-before));
       }
@@ -394,14 +406,14 @@ export async function revLookup(){
       const target=spacer+pam;
       const locus=`${loc.chrom}:${coord(gStart+1)}–${coord(gEnd+1)}`;
       const crisporBlock=`<div class="panel" style="margin-top:14px;background:var(--bg)">
-        <h3 style="font-size:14px;margin-bottom:4px">${fr?"Vérifier la spécificité sur CRISPOR":"Check specificity with CRISPOR"}</h3>
+        <h3 style="font-size:14px;margin-bottom:4px">${fr?"Étape 2 — Vérifier la spécificité sur CRISPOR":"Step 2 — Check specificity with CRISPOR"}</h3>
         <div class="sorthint" style="margin-bottom:9px">${fr
           ?"Cette page n'a regardé que le locus de ce gène. Un spacer parfait ici peut couper ailleurs dans le génome, et seul un alignement génome entier le dira."
           :"This page looked only at this gene's locus. A spacer that is perfect here can cut elsewhere in the genome, and only a genome-wide alignment will say so."}</div>
         <ol style="padding-left:19px;margin:0 0 10px;color:var(--fg-dim)">
           <li>${fr?"Copiez le protospacer avec son PAM ci-dessous.":"Copy the protospacer with its PAM below."}</li>
-          <li>${fr?'Ouvrez <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> et collez-le dans l\'étape 1.':'Open <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> and paste it into step 1.'}</li>
-          <li>${fr?"Étape 2, génome : ":"Step 2, genome: "}<b>${species}</b>. ${fr?"Étape 3, PAM : ":"Step 3, PAM: "}<b>${nz.crispor}</b>.</li>
+          <li>${fr?'Ouvrez <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> et collez-le dans son étape 1, à lui.':'Open <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> and paste it into CRISPOR\'s own step 1.'}</li>
+          <li>${fr?"Toujours dans CRISPOR, étape 2, génome : ":"Still in CRISPOR, step 2, genome: "}<b>${species}</b>. ${fr?"Étape 3, PAM : ":"Step 3, PAM: "}<b>${nz.crispor}</b>.</li>
           <li>${fr?"Sur la page de résultats, lisez le nombre d'off-targets à 0, 1, 2 et 3 mésappariements, et les scores MIT et CFD (<i>Cutting Frequency Determination</i>).":"On the results page, read the off-target counts at 0, 1, 2 and 3 mismatches, and the MIT and CFD (<i>Cutting Frequency Determination</i>) scores."}</li>
         </ol>
         <label class="f"><span>${fr?"Protospacer + PAM à coller":"Protospacer + PAM to paste"}</span>
@@ -454,8 +466,8 @@ export async function revLookup(){
               ?`Modèle de <a href="https://doi.org/10.1038/nbt.4317" target="_blank" rel="noopener">Allen et al. 2019</a>, porté ici tel quel — ses résultats sont reproduits à l'identique, y compris ses défauts connus. Sur données retenues il prédit la part des mutations qui conservent le cadre avec un R de Pearson de 0,81, contre 0,89 entre réplicats biologiques : il est proche de la limite fixée par la reproductibilité de la mesure elle-même.`
               :`Model from <a href="https://doi.org/10.1038/nbt.4317" target="_blank" rel="noopener">Allen et al. 2019</a>, ported here unchanged — its results are reproduced exactly, including its known defects. On held-out data it predicts the share of mutations that keep the reading frame with a Pearson R of 0.81, against 0.89 between biological replicates: close to the ceiling set by the repeatability of the measurement itself.`}</div>
             <div class="note warn" style="margin-top:10px">${fr
-              ?`<b>Entraîné sur des lignées cellulaires.</b> K562 pour l'essentiel, avec une divergence médiane allant de 0,79 dans les cellules CHO à 1,25 dans les cellules ES de souris. L'équilibre entre jonction d'extrémités classique et jonction médiée par microhomologie dépend du type cellulaire et de son état de différenciation : aucune mesure n'existe pour un épithélium primaire différencié en interface air-liquide. Lisez ce chiffre comme un ordre de grandeur dans vos cellules, pas comme une prédiction calibrée.`
-              :`<b>Trained on cell lines.</b> K562 for the most part, with median divergence ranging from 0.79 in CHO cells to 1.25 in mouse ES cells. The balance between classical end joining and microhomology-mediated end joining depends on cell type and differentiation state, and no measurement exists for a primary epithelium differentiated at air-liquid interface. Read this figure as an order of magnitude in your cells, not as a calibrated prediction.`}</div>
+              ?`<b>Entraîné sur des lignées cellulaires.</b> K562 pour l'essentiel, avec une divergence médiane allant de 0,79 dans les cellules CHO à 1,25 dans les cellules ES de souris. L'équilibre entre jonction d'extrémités classique et jonction médiée par microhomologie dépend du type cellulaire et de son état de différenciation : aucune mesure n'existe pour des cellules primaires différenciées. Lisez ce chiffre comme un ordre de grandeur dans vos cellules, pas comme une prédiction calibrée.`
+              :`<b>Trained on cell lines.</b> K562 for the most part, with median divergence ranging from 0.79 in CHO cells to 1.25 in mouse ES cells. The balance between classical end joining and microhomology-mediated end joining depends on cell type and differentiation state, and no measurement exists for primary differentiated cells. Read this figure as an order of magnitude in your cells, not as a calibrated prediction.`}</div>
           </div>`;
       /* Until a CRISPOR file has been read, the CRISPOR block is the WHOLE
          page. Asked for directly: the table and the conclusion rest on the
@@ -473,7 +485,7 @@ export async function revLookup(){
         ? "<b>Le tableau et la conclusion s\u2019afficheront d\u00e8s qu\u2019un fichier sera charg\u00e9.</b> Ce site n\u2019a regard\u00e9 que le locus de ce g\u00e8ne. Un verdict rendu avant la recherche g\u00e9nome entier porterait sur la moiti\u00e9 des donn\u00e9es\u00a0: le g\u00e8ne, pas le g\u00e9nome."
         : "<b>The table and the conclusion appear as soon as a file is loaded.</b> This page has looked only at this gene\u2019s locus. A verdict given before the genome-wide search would rest on half the data: the gene, not the genome."}</div>`;
       $("revOut").innerHTML = !loaded ? `${crisporBlock}${waiting}${xlRow("guide",fr)}` : `
-        <div class="well" style="margin-top:14px"><table><tbody>
+        <div class="well" id="revTable" style="margin-top:14px"><table><tbody>
           ${rows.map(([k,v,tip])=>`<tr><td style="color:var(--fg-dim);width:34%"><span data-tipkey="${tip}" tabindex="0">${k}</span></td><td style="white-space:normal">${v}</td></tr>`).join("")}
         </tbody></table></div>
         ${verdict}
