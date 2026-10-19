@@ -23,6 +23,19 @@
  * interface has to say so, and `spread` below is what lets it.
  */
 
+/* "This guide is set aside" - one predicate, because the rule was spelled out
+   eight times across five files: js/ui/render.js twice, js/ui/sort.js,
+   js/io/crispor.js three times, js/io/project.js. Six of those say exactly
+   this and now call it. The other two deliberately DISTINGUISH the two flags -
+   the comparator orders notScored after gateFail, and the workbook prints a
+   different label for each - so they keep reading the fields, and that is not
+   drift.
+
+   This is the same four-consumer drift js/bio/gdna.js was written to end: a
+   decision restated at each consumer is a decision that will disagree with
+   itself. */
+export const setAside=g=>!!(g.gateFail||g.notScored);
+
 export const WEIGHTS={rs2:47,cfd:29,oof:24};   // 40/25/20 renormalised to 100
 
 const finite=v=>v!=null&&isFinite(v);
@@ -71,18 +84,19 @@ export function scoreSet(rows,w){
           terms:Object.fromEntries(keys.map(k=>[k,rg[k]]))};
 }
 
-/**
- * Guides whose scores sit within `eps` of each other cannot be honestly
- * ordered, so they share a rank. Returns a tier number per row (1 = best).
- * Input must be the scores in the same order as the rows.
- */
-export function tiers(scores,eps=4){
-  const idx=scores.map((s,i)=>[s,i]).sort((a,b)=>b[0]-a[0]);
-  const out=new Array(scores.length);
-  let tier=0, anchor=null;
-  for(const [s,i] of idx){
-    if(anchor===null||anchor-s>eps){ tier++; anchor=s; }
-    out[i]=tier;
-  }
-  return out;
-}
+/* There was an exported tiers(scores,eps) here. It was called by NOTHING in
+   js/ - verified by grep - while carrying two live assertions, so the repo
+   shipped a tier function that looked tested and was never used.
+
+   Worse than merely dead: it is the SCORE-ONLY rule, with no risk-class term.
+   The tier rule the app actually applies is in js/io/crispor.js, and the
+   comment there records the bug this one has - tiers computed from score alone
+   put tier 1 on a guide demoted to rank 5 and tier 2 on rank 1, so the two
+   labels on screen contradicted each other. Leaving a plausible-looking
+   tiers() in bio/ is an invitation to wire it back up and reintroduce that.
+
+   Removed with its two assertions rather than kept and labelled: a function
+   nothing calls cannot be kept honest by a comment. The live rule is still a
+   mirror in tools/test.mjs (see the inventory at the top of that file); the
+   fix for that is extraction, not a second tier function here. */
+

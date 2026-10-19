@@ -1,8 +1,8 @@
-import {buildCds, buildExonModel} from "../bio/model.js";
+import {LOCUS_PAD, buildCds, buildExonModel} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {gates} from "../bio/nucleases.js";
 import {GC, RC} from "../bio/seq.js";
-import {$, say} from "../core/dom.js";
+import {$, needGene, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
@@ -71,20 +71,20 @@ export async function designBase(){
      state. applyLang re-renders every tab that holds one, so a language switch
      after a failed run used to paint the old success back over the error. */
   S.base=null;
-  if(!gene){ say("stB",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
+  if(!gene){ needGene("stB"); return; }
   if(strat==="istop"&&editor!=="cbe"){
-    say("stB",fr?"iSTOP exige un CBE : seule la conversion C vers T crée un codon stop."
+    say("stB",(fr)=>fr?"iSTOP exige un CBE : seule la conversion C vers T crée un codon stop."
                 :"iSTOP requires a CBE: only C to T creates a stop codon.",true); return;
   }
   $("goBase").disabled=true;
   try{
-    say("stB",fr?"Analyse du gène…":"Analysing the gene…");
+    say("stB",(fr)=>fr?"Analyse du gène…":"Analysing the gene…");
     const loc=await locateGene(gene,species);
     if(!loc){ noGeneFound("stB","bGene"); return; }
-    const a=Math.max(0,loc.start-8000), b=loc.end+8000;
+    const a=Math.max(0,loc.start-LOCUS_PAD), b=loc.end+LOCUS_PAD;
     let tx=await gencodeTx(gene,species,loc.chrom,a,b);
     if(!tx.length) tx=await refseqTx(gene,species,loc.chrom,a,b);
-    if(!tx.length){ say("stB",F().noCoding,true); return; }
+    if(!tx.length){ say("stB",(fr)=>F().noCoding,true); return; }
     gene=canonSymbol(tx,gene);
     /* Remembered only once the annotation has confirmed it, in the spelling
        the annotation uses - so the suggestion list never teaches a typo. */
@@ -92,7 +92,7 @@ export async function designBase(){
     const m=buildExonModel(tx), ref=m.ref;
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:a,end:b});
     const dna=String(j.dna||"").toUpperCase();
-    say("stB",fr?"Recherche des cibles éditables…":"Searching editable targets…");
+    say("stB",(fr)=>fr?"Recherche des cibles éditables…":"Searching editable targets…");
 
     // Candidate bases to convert: {g (genomic), strand of the edited base, label}
     const cands=[];
@@ -163,12 +163,13 @@ export async function designBase(){
         if(!spacer||spacer.length!==BE_SPACER||/[^ACGT]/.test(spacer)) continue;
         if(!pamOk(pam,pamKind)) continue;
         if(spacer[pos-1]!==tgtBase) continue;
-        const win=spacer.slice(w1-1,w2);
-        const bys=[];
-        for(let k=0;k<win.length;k++){
-          const p=w1+k;
-          if(win[k]===tgtBase&&p!==pos) bys.push(p);
-        }
+        /* bystandersIn, not a second copy of its loop. The exported function
+           above had the same six lines and was called by NOTHING in js/ while
+           carrying eight live assertions - so the version under test was not
+           the version that decided which guides got demoted for bystanders.
+           Verified identical before the swap: both read spacer[p-1] over
+           BE_WINDOW[editor] and skip p===pos. */
+        const bys=bystandersIn(spacer,pos,editor);
         const g={spacer,pam,strand:c.strand,cut:c.g,gc:GC(spacer),fails:[]};
         gates(g,{deliv});
         hits.push({...c,spacer,pam,pos,bystanders:bys,gc:g.gc,fails:g.fails,warns:g.warns||[],needG:!!g.needG,
@@ -203,7 +204,7 @@ export async function designBase(){
             nCand:cands.length,hits:clean.slice(0,12)};
     say("stB","");
     renderBase();
-  }catch(e){ say("stB",F().net+" ("+e.message+")",true); }
+  }catch(e){ say("stB",(fr)=>F().net+" ("+e.message+")",true); }
   finally{ $("goBase").disabled=false; }
 }
 

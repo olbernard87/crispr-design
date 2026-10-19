@@ -1,11 +1,12 @@
+import {cachedJson} from "./cache.js";
 const UCSC="https://api.genome.ucsc.edu";
 
 export async function jget(path,params){
   const u=new URL(UCSC+path);
-  Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,v));
-  const r=await fetch(u.toString());
-  if(!r.ok) throw new Error("HTTP "+r.status);
-  return r.json();
+  /* Sorted, so two callers spelling the same query in a different order hit
+     one cache entry instead of each paying for it. */
+  for(const [k,v] of Object.entries(params).sort((a,b)=>a[0]<b[0]?-1:1)) u.searchParams.set(k,v);
+  return cachedJson(u.toString());
 }
 
 const TRACKS=["ncbiRefSeqCurated","ncbiRefSeq","refGene"];

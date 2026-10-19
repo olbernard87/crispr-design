@@ -1,9 +1,9 @@
-import {bestExon, buildExonModel} from "../bio/model.js";
+import {LOCUS_PAD, bestExon, buildExonModel} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {NUC, pamRegex, tRun} from "../bio/nucleases.js";
 import {GC, RC, baeOOF} from "../bio/seq.js";
 import {appliesTo, forecastGuide} from "../bio/forecast.js";
-import {$, copy, say} from "../core/dom.js";
+import {$, copy, needGene, say} from "../core/dom.js";
 import {F, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
@@ -67,14 +67,18 @@ export async function revLookup(){
   const SL=nz.spacer, PL=nz.pam.length, pamRe=pamRegex(nz.pam);
   const raw=$("revSeq").value.toUpperCase().replace(/[^ACGT]/g,"");
   $("revOut").innerHTML="";
-  if(!gene){ say("stRev",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
-  if(raw.length<SL){ say("stRev",fr?`Séquence trop courte : ${raw.length} nt utilisables, ${SL} minimum pour ${nz.label}.`:`Sequence too short: ${raw.length} usable nt, ${SL} required for ${nz.label}.`,true); return; }
+  /* Cleared with the pane: a stale closure would redraw the PREVIOUS guide
+     on the next language switch, which is the same stale-state defect the
+     five other tabs were fixed for. */
+  S.revDraw=null; S.rev=null;
+  if(!gene){ needGene("stRev"); return; }
+  if(raw.length<SL){ say("stRev",(fr)=>fr?`Séquence trop courte : ${raw.length} nt utilisables, ${SL} minimum pour ${nz.label}.`:`Sequence too short: ${raw.length} usable nt, ${SL} required for ${nz.label}.`,true); return; }
   $("goRev").disabled=true;
   try{
-    say("stRev",fr?`Recherche dans ${gene}…`:`Searching ${gene}…`);
+    say("stRev",(fr)=>fr?`Recherche dans ${gene}…`:`Searching ${gene}…`);
     const loc=await locateGene(gene,species);
     if(!loc){ noGeneFound("stRev","revGene"); return; }
-    const a=Math.max(0,loc.start-8000), b=loc.end+8000;
+    const a=Math.max(0,loc.start-LOCUS_PAD), b=loc.end+LOCUS_PAD;
     const useRefseq=annot==="refseq";
     const tx=useRefseq
       ? (await refseqTx(gene,species,loc.chrom,a,b))
@@ -82,7 +86,7 @@ export async function revLookup(){
     // Only fall back if the first source was GENCODE; re-issuing the same
     // RefSeq query that just came back empty cannot return anything else.
     const tx2=tx.length?tx:(useRefseq?tx:await refseqTx(gene,species,loc.chrom,a,b));
-    if(!tx2.length){ say("stRev",F().noCoding,true); return; }
+    if(!tx2.length){ say("stRev",(fr)=>F().noCoding,true); return; }
     gene=canonSymbol(tx2,gene);
     /* Remembered only once the annotation has confirmed it, in the spelling
        the annotation uses - so the suggestion list never teaches a typo. */
@@ -123,7 +127,6 @@ export async function revLookup(){
     const exon=m.rows.find(e=>cut>=e.start&&cut<e.end)||null;
     const best=bestExon(m.rows);
     const chip=(cls,txt)=>`<span class="chip ${cls}">${txt}</span>`;
-    const yn=(ok,good,bad)=>ok?chip("c-pass",good):chip("c-fail",bad);
     const tr=tRun(spacer), u6=deliv==="u6";
     /* FORECasT, awaited rather than patched in after the verdict.
        It costs about a quarter of a second plus a one-off weight fetch, on a
@@ -133,177 +136,198 @@ export async function revLookup(){
     let fc=null, fcWhy=appliesTo(nz);
     if(!fcWhy){ try{ fc=await forecastGuide(dna,pos,plus,nz); }catch(e){ fcWhy="unavailable"; } }
 
-    const rows=[
-      [fr?"Nucléase":"Nuclease", `${nz.label} · ${fr?"spacer":"spacer"} ${SL} nt · PAM ${nz.pam} ${nz.side===3?(fr?"en 3′":"at the 3′ end"):(fr?"en 5′":"at the 5′ end")}`,"c.nuc"],
-      [fr?"Gène et brin":"Gene and strand", `<b>${gene}</b> · ${fr?"brin":"strand"} <b>${plus?"+":"−"}</b> · ${m.ref.strand===(plus?"+":"−")?(fr?"sens du gène":"gene sense"):(fr?"antisens du gène":"gene antisense")}`,"r.gene"],
-      [fr?"Position":"Position", `<span class="seq">${loc.chrom}:${coord(gStart+1)}–${coord(gEnd+1)}</span>${nHits>1?` ${chip("c-warn",fr?`${nHits} occurrences dans ce locus`:`${nHits} occurrences in this locus`)}`:""}`,"r.pos"],
-      ["PAM", validPam
-        ? `<span class="seq pam">${pam}</span> ${chip("c-pass",nz.pam+" ok")}${givenPam&&givenPam!==pam?` ${chip("c-warn",fr?`vous aviez écrit ${givenPam}`:`you wrote ${givenPam}`)}`:""}`
-        : `<span class="seq">${pam||"—"}</span> ${chip("c-fail",fr?`pas de ${nz.pam} — inutilisable avec ${nz.label}`:`not ${nz.pam} — unusable with ${nz.label}`)}`,"r.pam"],
-      [fr?"Site de coupure":"Cut site", `<span class="seq">${loc.chrom}:${coord(cut+1)}</span>`,"r.cut"],
-      [fr?"Exon touché":"Exon hit", exon
-        ? `${fr?"exon":"exon"} <b>${exon.n}</b>${best&&best.n===exon.n?' <span class="star">★</span>':""} · ${exon.cl>0?`${exon.nTx}/${exon.nTot} ${fr?"transcrits":"transcripts"} · ${Math.round(100*exon.pos)}% ${fr?"de la CDS":"of CDS"}`:(fr?"région non traduite":"untranslated region")} · ${exon.cl>0?(exon.mod3?chip("c-pass",fr?"≢ 3 ok":"≢ 3 ok"):chip("c-warn",fr?"longueur multiple de 3":"length multiple of 3")):""} ${exon.nmdRisk?chip("c-fail",fr?"zone NMD":"NMD zone"):""}`
-        : chip("c-warn",fr?"intronique ou hors exon — pas de knock-out par frameshift":"intronic or outside an exon — no frameshift knockout"),"r.exon"],
-      // Same two bands as gates() on the Design tab, and like there GC is a
-      // warning, never a verdict: no published threshold eliminates on it.
-      ["GC", `${gc.toFixed(0)} % ${(gc>=35&&gc<=75)?chip("c-pass","35–75")
-        :((gc<25||gc>85)?chip("c-warn",fr?"très hors bornes":"far out of range"):chip("c-warn",fr?"hors 35–75":"outside 35–75"))}`,"r.gc"],
-      [fr?"Répétition de T":"T run", tRunCell(tr,u6,fr,chip),"r.tttt"],
-      ...(nz.u6G&&u6
-        ? [[fr?"Première base":"First base", spacer[0]==="G"?chip("c-pass","G"):`${spacer[0]} ${chip("c-warn",fr?"ajouter un G en 5′":"prepend a G")}`,"r.first"]]
-        : []),
-      /* FORECasT first, Bae under it. The order follows the evidence: Allen
-         2019 reports R=0.81 against measured repair with a replicate ceiling
-         of 0.89, and the 2014 microhomology heuristic has no comparable
-         published figure. Where FORECasT does not apply it says so rather
-         than leaving a blank the reader fills in with the number below. */
-      [fr?"Décalage de cadre — FORECasT":"Frame shift — FORECasT",
-        fc ? `${fc.frameshift.toFixed(0)} % ${fc.frameshift>=70?chip("c-pass",fr?"majoritaire":"majority"):fc.frameshift>=50?chip("c-warn",fr?"partagé":"split"):chip("c-warn",fr?"minoritaire":"minority")}`
-           : `— <span class="sorthint">${fr?"ne s'applique pas à cette nucléase":"does not apply to this nuclease"}</span>`,
-        "r.forecast"],
-      // c-warn, not c-fail: a 2014 heuristic should not render like a blocker.
-      [fr?"Score out-of-frame (Bae 2014)":"Out-of-frame score (Bae 2014)", oof==null?"—":`${oof.toFixed(0)} / 100 ${oof<40?chip("c-warn",fr?"faible":"low"):oof<60?chip("c-warn",fr?"moyen":"moderate"):chip("c-pass",fr?"bon":"good")}`,"r.oof"]
-    ];
+    /* Everything below is REDRAWN on a language switch, so it is stored as a
+       closure rather than run once. The alternative was to lift these 171
+       lines into an exported renderRev() and hand it its inputs - but that
+       means enumerating some twenty-five bindings by hand, and a binding
+       missed there fails silently at the only moment it matters. A closure
+       captures the scope it already has, exactly, with nothing to enumerate.
 
+       Two things are fixed by the same line. The result pane stopped
+       following the language: js/core/tips.js applyLang redraws six tabs that
+       hold a result and this one was not among them, because guide.js
+       exported no render function. And S.rev is reassigned at the bottom of
+       this closure, so the Excel sheet - which reads R.sense, R.verdict,
+       R.bl/iss/nt - stops carrying the language the check was RUN in and
+       carries the one it is EXPORTED in.
 
-    // Verdict: blockers make the guide unusable, issues make it a compromise.
-    const bl=[], iss=[], nt=[];
-    if(!validPam) bl.push(fr?`Aucun PAM ${nz.pam} ${nz.side===3?"en 3′":"en 5′"} : ${nz.label} ne peut pas couper ici.`:`No ${nz.pam} PAM at the ${nz.side===3?"3′":"5′"} end: ${nz.label} cannot cut here.`);
-    if(nHits>1) iss.push(fr?`Ce spacer apparaît ${nHits} fois dans le locus de ${gene} (± 2 kb). Tout ce qui suit décrit la première occurrence ; les autres ne sont pas analysées, et une telle répétition annonce en général beaucoup d'off-targets.`:`This spacer occurs ${nHits} times in the ${gene} locus (± 2 kb). Everything below describes the first occurrence; the others are not analysed, and that kind of repetition usually means many off-targets.`);
-    if(!exon) bl.push(fr?"La coupure tombe hors exon : un indel intronique ne décale aucun cadre de lecture.":"The cut falls outside any exon: an intronic indel shifts no reading frame.");
-    else{
-      if(exon.cl===0) bl.push(fr?"La coupure tombe en région non traduite : la protéine n'est pas affectée.":"The cut falls in an untranslated region: the protein is unaffected.");
-      if(exon.nmdRisk) bl.push(fr?"Exon en zone d'échappement au NMD : le transcrit muté reste stable malgré le codon stop prématuré.":"Exon in the NMD-escape zone: the mutant transcript stays stable despite the premature stop.");
-      if(exon.cl>0&&!exon.mod3) iss.push(fr?`Longueur codante de l'exon multiple de 3 : si l'exon est sauté, la délétion reste en phase et la protéine peut rester fonctionnelle.`:`Exon coding length is a multiple of 3: if the exon is skipped, the deletion stays in frame and the protein may remain functional.`);
-      if(exon.cl>0&&exon.frac<0.7) iss.push(fr?`Exon présent dans seulement ${exon.nTx}/${exon.nTot} transcrits : une partie des isoformes échappe à l'édition.`:`Exon present in only ${exon.nTx}/${exon.nTot} transcripts: some isoforms escape editing.`);
-      if(exon.cl>0&&exon.pos<0.10) iss.push(fr?`Coupure à ${Math.round(100*exon.pos)} % de la CDS : un ATG alternatif en aval peut relancer la traduction.`:`Cut at ${Math.round(100*exon.pos)}% of the CDS: a downstream alternative ATG may restart translation.`);
-      if(exon.cl>0&&exon.pos>0.65) iss.push(fr?`Coupure à ${Math.round(100*exon.pos)} % de la CDS : la protéine tronquée conserve l'essentiel de ses domaines.`:`Cut at ${Math.round(100*exon.pos)}% of the CDS: the truncated protein keeps most of its domains.`);
-    }
-    /* GC was a blocker here and a mere warning in gates() on the Design tab,
-       so the same spacer could be offered as a ranked candidate on one tab
-       and declared "unusable as is" on the other. No published work supports
-       a hard 35-75 % cut, and GC is already a graded term inside the Doench
-       model the final score weights; it warns, in two bands, and never
-       eliminates. */
-    if(gc<25||gc>85) iss.push(fr?`GC de ${gc.toFixed(0)} %, très loin de la fourchette 35–75 : à ce point l'hybridation du spacer est réellement compromise.`:`GC of ${gc.toFixed(0)}%, far outside the 35–75 range: spacer hybridisation really is compromised at this point.`);
-    else if(gc<35||gc>75) iss.push(fr?`GC de ${gc.toFixed(0)} %, hors de la fourchette de confort 35–75. Aucun seuil publié n'élimine sur ce seul critère.`:`GC of ${gc.toFixed(0)}%, outside the 35–75 comfort range. No published threshold eliminates on this criterion alone.`);
-    else if(gc>65||gc<40) nt.push(fr?`GC de ${gc.toFixed(0)} %, en limite de fourchette.`:`GC of ${gc.toFixed(0)}%, at the edge of the range.`);
-    if(u6&&tr>=6) bl.push(fr?`T${tr} dans le spacer : sous promoteur U6 la Pol-III termine la transcription dans le guide, qui n'est jamais produit en entier.`:`T${tr} in the spacer: under a U6 promoter Pol-III terminates transcription inside the guide, which is never made full length.`);
-    else if(u6&&tr>=4) iss.push(fr?`T${tr} dans le spacer : terminateur Pol-III partiel. Gao 2017 mesure T4 comme terminateur minimal, l'efficacité complète n'étant atteinte qu'à partir de T6 — une partie des transcrits sera tronquée.`:`T${tr} in the spacer: a partial Pol-III terminator. Gao 2017 measures T4 as a minimal terminator, with full efficiency only from T6 — some transcripts will be truncated.`);
-    else if(tr>=4) nt.push(fr?`T${tr} dans le spacer : sans objet ici, puisque le sgRNA est synthétique et n'est pas transcrit. Ce guide serait à éviter sous promoteur U6.`:`T${tr} in the spacer: irrelevant here, since the sgRNA is synthetic and not transcribed. This guide would be one to avoid under a U6 promoter.`);
-    /* Demoted from a reservation to something worth knowing. The score is
-       Bae 2014's microhomology heuristic, and inDelphi (Shen 2018) and
-       FORECasT (Allen 2019) both predict repair outcomes substantially
-       better, from measured editing rather than a formula. A verdict of
-       "usable with reservations" was giving a 2014 heuristic the same weight
-       as a missing PAM. It is reported, with its provenance and with where to
-       settle the question properly. */
-    /* Which model gets to raise the flag.
-       It used to be Bae's, unconditionally - so a guide could be flagged by
-       the 2014 heuristic while a trained model sat lower down the page saying
-       something else. FORECasT speaks when it applies; Bae speaks when it is
-       the only one that can. */
-    if(fc && fc.frameshift<70) nt.push(fr
-      ?`Décalage du cadre prédit chez ${fc.frameshift.toFixed(0)} % des réparations : coupure efficace n'est pas knock-out, et une part des allèles restera en phase. Le score de Bae 2014 sous cette ligne, ${oof==null?"non calculable":oof.toFixed(0)+"/100"}, est une heuristique de microhomologie et n'a pas la même valeur probante.`
-      :`Frame shift predicted in ${fc.frameshift.toFixed(0)} % of repairs: efficient cutting is not knockout, and a share of alleles will stay in frame. The Bae 2014 score on the line below, ${oof==null?"not computable":oof.toFixed(0)+"/100"}, is a microhomology heuristic and does not carry the same weight.`);
-    else if(!fc && oof!=null && oof<60) nt.push(fr
-      ?`Score out-of-frame de ${oof.toFixed(0)}/100 : environ ${(100-oof).toFixed(0)} % des délétions prédites conserveraient le cadre de lecture — coupure efficace n'est pas knock-out. C'est le modèle de microhomologie de Bae 2014, une heuristique, et le seul signal de réparation disponible pour cette nucléase : <a href="https://indelphi.giffordlab.mit.edu/" target="_blank" rel="noopener">inDelphi</a> et <a href="https://partslab.sanger.ac.uk/FORECasT" target="_blank" rel="noopener">FORECasT</a> prédisent mieux, à partir d'éditions mesurées, mais aucun des deux ne tourne dans un navigateur pour ce cas. Si vous comparez avec CRISPOR : il applique le même modèle mais place la cassure au premier nucléotide du PAM, en aval de la coupure réelle, et son chiffre diffère donc de quelques points.`
-      :`Out-of-frame score of ${oof.toFixed(0)}/100: roughly ${(100-oof).toFixed(0)}% of predicted deletions would keep the reading frame — efficient cutting is not knockout. This is Bae 2014's microhomology model, a heuristic, and the only repair signal available for this nuclease: <a href="https://indelphi.giffordlab.mit.edu/" target="_blank" rel="noopener">inDelphi</a> and <a href="https://partslab.sanger.ac.uk/FORECasT" target="_blank" rel="noopener">FORECasT</a> predict better, from measured editing, but neither runs in a browser for this case. If you compare with CRISPOR: it uses the same model but places the break at the first base of the PAM, downstream of the actual cut, so its figure runs a few points different.`);
-    // The U6 5'-G rule applies to an sgRNA, whose spacer is the transcript's
-    // 5' end. A Cas12a crRNA starts with its direct repeat, so its spacer is
-    // unconstrained (NUC.u6G is false) and the advice would be wrong.
-    if(nz.u6G&&u6&&spacer[0]!=="G") nt.push(fr?"Première base différente de G : ajoutez un G en 5′ pour une expression sous U6.":"First base is not G: prepend a G for U6 expression.");
-    if(nz.stagger) nt.push(fr?`${nz.label} coupe en quinconce, loin du PAM, et laisse des extrémités cohésives. Le site de coupure affiché est la position du premier brin coupé, et le score out-of-frame — bâti sur un modèle de microhomologie pour coupure franche — n'est ici qu'indicatif.`:`${nz.label} cuts in a staggered fashion, far from the PAM, leaving sticky ends. The cut site shown is the position of the first strand cut, and the out-of-frame score — built on a blunt-cut microhomology model — is only indicative here.`);
-    nt.push(fr?"Spécificité non évaluée : seule une recherche génome entier par CRISPOR dira si ce guide coupe ailleurs.":"Specificity not assessed: only a genome-wide CRISPOR search will tell whether this guide cuts elsewhere.");
-
-    const vClass=bl.length?"c-fail":(iss.length>=2?"c-warn":(iss.length?"c-warn":"c-pass"));
-    const vText=bl.length?(fr?"Inutilisable tel quel":"Unusable as is")
-      :(iss.length>=2?(fr?"Utilisable avec réserves":"Usable with reservations")
-      :(iss.length?(fr?"Utilisable avec une réserve":"Usable with one reservation")
-      :(fr?"Bon guide":"Good guide")));
-    const li=arr=>arr.map(x=>`<li>${x}</li>`).join("");
-    const verdict=`<div class="note ${bl.length||iss.length?"warn":""}" style="margin-top:14px">
-      <div style="font-size:14px;margin-bottom:6px"><b>${fr?"Conclusion":"Conclusion"} :</b> <span class="chip ${vClass}">${vText}</span></div>
-      ${bl.length?`<div style="margin-bottom:5px"><b>${fr?"Bloquant":"Blocking"}</b><ul style="margin:3px 0 0;padding-left:19px">${li(bl)}</ul></div>`:""}
-      ${iss.length?`<div style="margin-bottom:5px"><b>${fr?"Réserves":"Reservations"}</b><ul style="margin:3px 0 0;padding-left:19px">${li(iss)}</ul></div>`:""}
-      ${nt.length?`<div><b>${fr?"À savoir":"Worth knowing"}</b><ul style="margin:3px 0 0;padding-left:19px">${li(nt)}</ul></div>`:""}
-    </div>`;
-    say("stRev","");
-    // Kept as plain facts, not markup: the Excel sheet needs the values, and
-    // the on-screen table above renders the same ones with chips around them.
-    S.rev={gene,species,spacer,chrom:loc.chrom,gStart,gEnd,cut,
-           nuc:nucKey,nucLabel:nz.label,deliv,annot,hits:nHits,tRun:tr,
-           strand:plus?"+":"-",
-           sense:m.ref.strand===(plus?"+":"-")?(fr?"sens du gène":"gene sense"):(fr?"antisens du gène":"gene antisense"),
-           pam,validPam,pamSpec:nz.pam,
-           exon:exon?exon.n:null, exonTx:exon?`${exon.nTx}/${exon.nTot}`:"",
-           cdsPct:(exon&&exon.cl>0)?Math.round(100*exon.pos):null,
-           nmd:!!(exon&&exon.nmdRisk),
-           gc,first:spacer[0],oof,
-           verdict:vText,bl,iss,nt};
-    /* The Design tab walks the user into CRISPOR step by step; this tab only
-       said "specificity not assessed" and left them to work it out. One
-       spacer is a simpler errand than a whole exon - paste the protospacer
-       with its PAM, pick the assembly, read the off-target counts - but it is
-       the same errand, and the assembly warning matters as much here: an
-       hg19 result for an hg38 design is not a check, it is a different gene. */
-    const target=spacer+pam;
-    const locus=`${loc.chrom}:${coord(gStart+1)}–${coord(gEnd+1)}`;
-    const crisporBlock=`<div class="panel" style="margin-top:14px;background:var(--bg)">
-      <h3 style="font-size:14px;margin-bottom:4px">${fr?"Vérifier la spécificité sur CRISPOR":"Check specificity with CRISPOR"}</h3>
-      <div class="sorthint" style="margin-bottom:9px">${fr
-        ?"Cette page n'a regardé que le locus de ce gène. Un spacer parfait ici peut couper ailleurs dans le génome, et seul un alignement génome entier le dira."
-        :"This page looked only at this gene's locus. A spacer that is perfect here can cut elsewhere in the genome, and only a genome-wide alignment will say so."}</div>
-      <ol style="padding-left:19px;margin:0 0 10px;color:var(--fg-dim)">
-        <li>${fr?"Copiez le protospacer avec son PAM ci-dessous.":"Copy the protospacer with its PAM below."}</li>
-        <li>${fr?'Ouvrez <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> et collez-le dans l\'étape 1.':'Open <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> and paste it into step 1.'}</li>
-        <li>${fr?"Étape 2, génome : ":"Step 2, genome: "}<b>${species}</b>. ${fr?"Étape 3, PAM : ":"Step 3, PAM: "}<b>${nz.crispor}</b>.</li>
-        <li>${fr?"Sur la page de résultats, lisez le nombre d'off-targets à 0, 1, 2 et 3 mésappariements, et le score MIT/CFD.":"On the results page, read the off-target counts at 0, 1, 2 and 3 mismatches, and the MIT/CFD score."}</li>
-      </ol>
-      <label class="f"><span>${fr?"Protospacer + PAM à coller":"Protospacer + PAM to paste"}</span>
-        <input id="revCrispor" readonly value="${target}" style="font-family:var(--font-mono);letter-spacing:.05em"></label>
-      <div class="row" style="margin-top:9px"><button class="btn ghost" id="cpRevSpacer" type="button">${fr?"Copier":"Copy"}</button></div>
-      <div class="note warn" style="margin-top:10px">${fr
-        ?`<b>Vérifiez l'assemblage sur la page CRISPOR.</b> Il doit indiquer <b>${species}</b> et un locus proche de <b>${locus}</b>. Un résultat calculé sur un autre assemblage ne concerne pas ce guide : les coordonnées diffèrent de plusieurs centaines de milliers de bases.`
-        :`<b>Check the assembly on the CRISPOR page.</b> It must show <b>${species}</b> and a locus close to <b>${locus}</b>. A result computed on another assembly does not describe this guide: coordinates differ by hundreds of thousands of bases.`}</div>
-    </div>`;
-    /* Predicted repair, from FORECasT. Rendered from the value awaited above,
-       so the page arrives in one piece instead of growing a block after the
-       reader has already drawn a conclusion. */
-    const WT=NUC("wt");
-    const forecastBlock = fcWhy
-      ? `<div class="note" style="margin-top:14px"><b>${fr?"Réparation prédite":"Predicted repair"}</b> — ${
-          fcWhy==="unavailable"
-            ? (fr?"le modèle n'a pas pu être chargé. Rien d'autre sur cette page n'en dépend."
-                 :"the model could not be loaded. Nothing else on this page depends on it.")
-            : (fr?`FORECasT a été entraîné sur des coupures franches de SpCas9 à ${WT.spacer-WT.cut} nt d'un PAM NGG. ${nz.label} ne rentre pas dans ce cadre, et un chiffre produit ici serait inventé. Le score de Bae ci-dessus reste le seul signal de réparation pour cette nucléase.`
-                 :`FORECasT was trained on blunt SpCas9 cuts ${WT.spacer-WT.cut} nt from an NGG PAM. ${nz.label} falls outside that, and a number produced here would be invention. The Bae score above remains the only repair signal for this nuclease.`)}</div>`
-      : !fc ? "" : `<div class="panel" style="margin-top:14px;background:var(--bg)">
-          <h3 style="font-size:14px;margin-bottom:4px">${fr?"Réparation prédite — FORECasT":"Predicted repair — FORECasT"}</h3>
-          <div class="sorthint" style="margin-bottom:7px">${fr
-            ?"Issues les plus probables, sur les réparations prédites :"
-            :"Most likely outcomes, among predicted repairs:"}</div>
-          <table><tbody>${fc.top.map(t=>
-            `<tr><td style="font-family:var(--font-mono)">${t.label}</td><td style="width:22%">${t.pct.toFixed(1)} %</td></tr>`).join("")}</tbody></table>
-          <div class="sorthint" style="margin-top:9px">${fr
-            ?`Modèle de <a href="https://doi.org/10.1038/nbt.4317" target="_blank" rel="noopener">Allen et al. 2019</a>, porté ici tel quel — ses résultats sont reproduits à l'identique, y compris ses défauts connus. Sur données retenues il prédit la part des mutations qui conservent le cadre avec un R de Pearson de 0,81, contre 0,89 entre réplicats biologiques : il est proche de la limite fixée par la reproductibilité de la mesure elle-même.`
-            :`Model from <a href="https://doi.org/10.1038/nbt.4317" target="_blank" rel="noopener">Allen et al. 2019</a>, ported here unchanged — its results are reproduced exactly, including its known defects. On held-out data it predicts the share of mutations that keep the reading frame with a Pearson R of 0.81, against 0.89 between biological replicates: close to the ceiling set by the repeatability of the measurement itself.`}</div>
-          <div class="note warn" style="margin-top:10px">${fr
-            ?`<b>Entraîné sur des lignées cellulaires.</b> K562 pour l'essentiel, avec une divergence médiane allant de 0,79 dans les cellules CHO à 1,25 dans les cellules ES de souris. L'équilibre entre jonction d'extrémités classique et jonction médiée par microhomologie dépend du type cellulaire et de son état de différenciation : aucune mesure n'existe pour un épithélium primaire différencié en interface air-liquide. Lisez ce chiffre comme un ordre de grandeur dans vos cellules, pas comme une prédiction calibrée.`
-            :`<b>Trained on cell lines.</b> K562 for the most part, with median divergence ranging from 0.79 in CHO cells to 1.25 in mouse ES cells. The balance between classical end joining and microhomology-mediated end joining depends on cell type and differentiation state, and no measurement exists for a primary epithelium differentiated at air-liquid interface. Read this figure as an order of magnitude in your cells, not as a calibrated prediction.`}</div>
-        </div>`;
-    $("revOut").innerHTML=`
-      <div class="well" style="margin-top:14px"><table><tbody>
-        ${rows.map(([k,v,tip])=>`<tr><td style="color:var(--fg-dim);width:34%"><span data-tipkey="${tip}" tabindex="0">${k}</span></td><td style="white-space:normal">${v}</td></tr>`).join("")}
-      </tbody></table></div>
-      ${verdict}
-      ${forecastBlock}
-      ${crisporBlock}
-      ${xlRow("guide",fr)}`;
-
-    // Rebuilt on every render, so bound here rather than once at startup.
-    const cp=$("cpRevSpacer");
-    if(cp) cp.onclick=ev=>copy(target,"stRev",ev.currentTarget);
-  }catch(e){ say("stRev",F().net+" ("+e.message+")",true); }
+       `fr` is re-read here, not captured from revLookup: capturing it is what
+       froze the language in the first place. */
+    S.revDraw=()=>{
+    const fr=S.lang==="fr";
+      const rows=[
+        [fr?"Nucléase":"Nuclease", `${nz.label} · ${fr?"spacer":"spacer"} ${SL} nt · PAM ${nz.pam} ${nz.side===3?(fr?"en 3′":"at the 3′ end"):(fr?"en 5′":"at the 5′ end")}`,"c.nuc"],
+        [fr?"Gène et brin":"Gene and strand", `<b>${gene}</b> · ${fr?"brin":"strand"} <b>${plus?"+":"−"}</b> · ${m.ref.strand===(plus?"+":"−")?(fr?"sens du gène":"gene sense"):(fr?"antisens du gène":"gene antisense")}`,"r.gene"],
+        [fr?"Position":"Position", `<span class="seq">${loc.chrom}:${coord(gStart+1)}–${coord(gEnd+1)}</span>${nHits>1?` ${chip("c-warn",fr?`${nHits} occurrences dans ce locus`:`${nHits} occurrences in this locus`)}`:""}`,"r.pos"],
+        ["PAM", validPam
+          ? `<span class="seq pam">${pam}</span> ${chip("c-pass",nz.pam+" ok")}${givenPam&&givenPam!==pam?` ${chip("c-warn",fr?`vous aviez écrit ${givenPam}`:`you wrote ${givenPam}`)}`:""}`
+          : `<span class="seq">${pam||"—"}</span> ${chip("c-fail",fr?`pas de ${nz.pam} — inutilisable avec ${nz.label}`:`not ${nz.pam} — unusable with ${nz.label}`)}`,"r.pam"],
+        [fr?"Site de coupure":"Cut site", `<span class="seq">${loc.chrom}:${coord(cut+1)}</span>`,"r.cut"],
+        [fr?"Exon touché":"Exon hit", exon
+          ? `${fr?"exon":"exon"} <b>${exon.n}</b>${best&&best.n===exon.n?' <span class="star">★</span>':""} · ${exon.cl>0?`${exon.nTx}/${exon.nTot} ${fr?"transcrits":"transcripts"} · ${Math.round(100*exon.pos)}% ${fr?"de la CDS":"of CDS"}`:(fr?"région non traduite":"untranslated region")} · ${exon.cl>0?(exon.mod3?chip("c-pass",fr?"≢ 3 ok":"≢ 3 ok"):chip("c-warn",fr?"longueur multiple de 3":"length multiple of 3")):""} ${exon.nmdRisk?chip("c-fail",fr?"zone NMD":"NMD zone"):""}`
+          : chip("c-warn",fr?"intronique ou hors exon — pas de knock-out par frameshift":"intronic or outside an exon — no frameshift knockout"),"r.exon"],
+        // Same two bands as gates() on the Design tab, and like there GC is a
+        // warning, never a verdict: no published threshold eliminates on it.
+        ["GC", `${gc.toFixed(0)} % ${(gc>=35&&gc<=75)?chip("c-pass","35–75")
+          :((gc<25||gc>85)?chip("c-warn",fr?"très hors bornes":"far out of range"):chip("c-warn",fr?"hors 35–75":"outside 35–75"))}`,"r.gc"],
+        [fr?"Répétition de T":"T run", tRunCell(tr,u6,fr,chip),"r.tttt"],
+        ...(nz.u6G&&u6
+          ? [[fr?"Première base":"First base", spacer[0]==="G"?chip("c-pass","G"):`${spacer[0]} ${chip("c-warn",fr?"ajouter un G en 5′":"prepend a G")}`,"r.first"]]
+          : []),
+        /* FORECasT first, Bae under it. The order follows the evidence: Allen
+           2019 reports R=0.81 against measured repair with a replicate ceiling
+           of 0.89, and the 2014 microhomology heuristic has no comparable
+           published figure. Where FORECasT does not apply it says so rather
+           than leaving a blank the reader fills in with the number below. */
+        [fr?"Décalage de cadre — FORECasT":"Frame shift — FORECasT",
+          fc ? `${fc.frameshift.toFixed(0)} % ${fc.frameshift>=70?chip("c-pass",fr?"majoritaire":"majority"):fc.frameshift>=50?chip("c-warn",fr?"partagé":"split"):chip("c-warn",fr?"minoritaire":"minority")}`
+             : `— <span class="sorthint">${fr?"ne s'applique pas à cette nucléase":"does not apply to this nuclease"}</span>`,
+          "r.forecast"],
+        // c-warn, not c-fail: a 2014 heuristic should not render like a blocker.
+        [fr?"Score out-of-frame (Bae 2014)":"Out-of-frame score (Bae 2014)", oof==null?"—":`${oof.toFixed(0)} / 100 ${oof<40?chip("c-warn",fr?"faible":"low"):oof<60?chip("c-warn",fr?"moyen":"moderate"):chip("c-pass",fr?"bon":"good")}`,"r.oof"]
+      ];
+  
+  
+      // Verdict: blockers make the guide unusable, issues make it a compromise.
+      const bl=[], iss=[], nt=[];
+      if(!validPam) bl.push(fr?`Aucun PAM ${nz.pam} ${nz.side===3?"en 3′":"en 5′"} : ${nz.label} ne peut pas couper ici.`:`No ${nz.pam} PAM at the ${nz.side===3?"3′":"5′"} end: ${nz.label} cannot cut here.`);
+      if(nHits>1) iss.push(fr?`Ce spacer apparaît ${nHits} fois dans le locus de ${gene} (± 2 kb). Tout ce qui suit décrit la première occurrence ; les autres ne sont pas analysées, et une telle répétition annonce en général beaucoup d'off-targets.`:`This spacer occurs ${nHits} times in the ${gene} locus (± 2 kb). Everything below describes the first occurrence; the others are not analysed, and that kind of repetition usually means many off-targets.`);
+      if(!exon) bl.push(fr?"La coupure tombe hors exon : un indel intronique ne décale aucun cadre de lecture.":"The cut falls outside any exon: an intronic indel shifts no reading frame.");
+      else{
+        if(exon.cl===0) bl.push(fr?"La coupure tombe en région non traduite : la protéine n'est pas affectée.":"The cut falls in an untranslated region: the protein is unaffected.");
+        if(exon.nmdRisk) bl.push(fr?"Exon en zone d'échappement au NMD : le transcrit muté reste stable malgré le codon stop prématuré.":"Exon in the NMD-escape zone: the mutant transcript stays stable despite the premature stop.");
+        if(exon.cl>0&&!exon.mod3) iss.push(fr?`Longueur codante de l'exon multiple de 3 : si l'exon est sauté, la délétion reste en phase et la protéine peut rester fonctionnelle.`:`Exon coding length is a multiple of 3: if the exon is skipped, the deletion stays in frame and the protein may remain functional.`);
+        if(exon.cl>0&&exon.frac<0.7) iss.push(fr?`Exon présent dans seulement ${exon.nTx}/${exon.nTot} transcrits : une partie des isoformes échappe à l'édition.`:`Exon present in only ${exon.nTx}/${exon.nTot} transcripts: some isoforms escape editing.`);
+        if(exon.cl>0&&exon.pos<0.10) iss.push(fr?`Coupure à ${Math.round(100*exon.pos)} % de la CDS : un ATG alternatif en aval peut relancer la traduction.`:`Cut at ${Math.round(100*exon.pos)}% of the CDS: a downstream alternative ATG may restart translation.`);
+        if(exon.cl>0&&exon.pos>0.65) iss.push(fr?`Coupure à ${Math.round(100*exon.pos)} % de la CDS : la protéine tronquée conserve l'essentiel de ses domaines.`:`Cut at ${Math.round(100*exon.pos)}% of the CDS: the truncated protein keeps most of its domains.`);
+      }
+      /* GC was a blocker here and a mere warning in gates() on the Design tab,
+         so the same spacer could be offered as a ranked candidate on one tab
+         and declared "unusable as is" on the other. No published work supports
+         a hard 35-75 % cut, and GC is already a graded term inside the Doench
+         model the final score weights; it warns, in two bands, and never
+         eliminates. */
+      if(gc<25||gc>85) iss.push(fr?`GC de ${gc.toFixed(0)} %, très loin de la fourchette 35–75 : à ce point l'hybridation du spacer est réellement compromise.`:`GC of ${gc.toFixed(0)}%, far outside the 35–75 range: spacer hybridisation really is compromised at this point.`);
+      else if(gc<35||gc>75) iss.push(fr?`GC de ${gc.toFixed(0)} %, hors de la fourchette de confort 35–75. Aucun seuil publié n'élimine sur ce seul critère.`:`GC of ${gc.toFixed(0)}%, outside the 35–75 comfort range. No published threshold eliminates on this criterion alone.`);
+      else if(gc>65||gc<40) nt.push(fr?`GC de ${gc.toFixed(0)} %, en limite de fourchette.`:`GC of ${gc.toFixed(0)}%, at the edge of the range.`);
+      if(u6&&tr>=6) bl.push(fr?`T${tr} dans le spacer : sous promoteur U6 la Pol-III termine la transcription dans le guide, qui n'est jamais produit en entier.`:`T${tr} in the spacer: under a U6 promoter Pol-III terminates transcription inside the guide, which is never made full length.`);
+      else if(u6&&tr>=4) iss.push(fr?`T${tr} dans le spacer : terminateur Pol-III partiel. Gao 2017 mesure T4 comme terminateur minimal, l'efficacité complète n'étant atteinte qu'à partir de T6 — une partie des transcrits sera tronquée.`:`T${tr} in the spacer: a partial Pol-III terminator. Gao 2017 measures T4 as a minimal terminator, with full efficiency only from T6 — some transcripts will be truncated.`);
+      else if(tr>=4) nt.push(fr?`T${tr} dans le spacer : sans objet ici, puisque le sgRNA est synthétique et n'est pas transcrit. Ce guide serait à éviter sous promoteur U6.`:`T${tr} in the spacer: irrelevant here, since the sgRNA is synthetic and not transcribed. This guide would be one to avoid under a U6 promoter.`);
+      /* Demoted from a reservation to something worth knowing. The score is
+         Bae 2014's microhomology heuristic, and inDelphi (Shen 2018) and
+         FORECasT (Allen 2019) both predict repair outcomes substantially
+         better, from measured editing rather than a formula. A verdict of
+         "usable with reservations" was giving a 2014 heuristic the same weight
+         as a missing PAM. It is reported, with its provenance and with where to
+         settle the question properly. */
+      /* Which model gets to raise the flag.
+         It used to be Bae's, unconditionally - so a guide could be flagged by
+         the 2014 heuristic while a trained model sat lower down the page saying
+         something else. FORECasT speaks when it applies; Bae speaks when it is
+         the only one that can. */
+      if(fc && fc.frameshift<70) nt.push(fr
+        ?`Décalage du cadre prédit chez ${fc.frameshift.toFixed(0)} % des réparations : coupure efficace n'est pas knock-out, et une part des allèles restera en phase. Le score de Bae 2014 sous cette ligne, ${oof==null?"non calculable":oof.toFixed(0)+"/100"}, est une heuristique de microhomologie et n'a pas la même valeur probante.`
+        :`Frame shift predicted in ${fc.frameshift.toFixed(0)} % of repairs: efficient cutting is not knockout, and a share of alleles will stay in frame. The Bae 2014 score on the line below, ${oof==null?"not computable":oof.toFixed(0)+"/100"}, is a microhomology heuristic and does not carry the same weight.`);
+      else if(!fc && oof!=null && oof<60) nt.push(fr
+        ?`Score out-of-frame de ${oof.toFixed(0)}/100 : environ ${(100-oof).toFixed(0)} % des délétions prédites conserveraient le cadre de lecture — coupure efficace n'est pas knock-out. C'est le modèle de microhomologie de Bae 2014, une heuristique, et le seul signal de réparation disponible pour cette nucléase : <a href="https://indelphi.giffordlab.mit.edu/" target="_blank" rel="noopener">inDelphi</a> et <a href="https://partslab.sanger.ac.uk/FORECasT" target="_blank" rel="noopener">FORECasT</a> prédisent mieux, à partir d'éditions mesurées, mais aucun des deux ne tourne dans un navigateur pour ce cas. Si vous comparez avec CRISPOR : il applique le même modèle mais place la cassure au premier nucléotide du PAM, en aval de la coupure réelle, et son chiffre diffère donc de quelques points.`
+        :`Out-of-frame score of ${oof.toFixed(0)}/100: roughly ${(100-oof).toFixed(0)}% of predicted deletions would keep the reading frame — efficient cutting is not knockout. This is Bae 2014's microhomology model, a heuristic, and the only repair signal available for this nuclease: <a href="https://indelphi.giffordlab.mit.edu/" target="_blank" rel="noopener">inDelphi</a> and <a href="https://partslab.sanger.ac.uk/FORECasT" target="_blank" rel="noopener">FORECasT</a> predict better, from measured editing, but neither runs in a browser for this case. If you compare with CRISPOR: it uses the same model but places the break at the first base of the PAM, downstream of the actual cut, so its figure runs a few points different.`);
+      // The U6 5'-G rule applies to an sgRNA, whose spacer is the transcript's
+      // 5' end. A Cas12a crRNA starts with its direct repeat, so its spacer is
+      // unconstrained (NUC.u6G is false) and the advice would be wrong.
+      if(nz.u6G&&u6&&spacer[0]!=="G") nt.push(fr?"Première base différente de G : ajoutez un G en 5′ pour une expression sous U6.":"First base is not G: prepend a G for U6 expression.");
+      if(nz.stagger) nt.push(fr?`${nz.label} coupe en quinconce, loin du PAM, et laisse des extrémités cohésives. Le site de coupure affiché est la position du premier brin coupé, et le score out-of-frame — bâti sur un modèle de microhomologie pour coupure franche — n'est ici qu'indicatif.`:`${nz.label} cuts in a staggered fashion, far from the PAM, leaving sticky ends. The cut site shown is the position of the first strand cut, and the out-of-frame score — built on a blunt-cut microhomology model — is only indicative here.`);
+      nt.push(fr?"Spécificité non évaluée : seule une recherche génome entier par CRISPOR dira si ce guide coupe ailleurs.":"Specificity not assessed: only a genome-wide CRISPOR search will tell whether this guide cuts elsewhere.");
+  
+      const vClass=bl.length?"c-fail":(iss.length>=2?"c-warn":(iss.length?"c-warn":"c-pass"));
+      const vText=bl.length?(fr?"Inutilisable tel quel":"Unusable as is")
+        :(iss.length>=2?(fr?"Utilisable avec réserves":"Usable with reservations")
+        :(iss.length?(fr?"Utilisable avec une réserve":"Usable with one reservation")
+        :(fr?"Bon guide":"Good guide")));
+      const li=arr=>arr.map(x=>`<li>${x}</li>`).join("");
+      const verdict=`<div class="note ${bl.length||iss.length?"warn":""}" style="margin-top:14px">
+        <div style="font-size:14px;margin-bottom:6px"><b>${fr?"Conclusion":"Conclusion"} :</b> <span class="chip ${vClass}">${vText}</span></div>
+        ${bl.length?`<div style="margin-bottom:5px"><b>${fr?"Bloquant":"Blocking"}</b><ul style="margin:3px 0 0;padding-left:19px">${li(bl)}</ul></div>`:""}
+        ${iss.length?`<div style="margin-bottom:5px"><b>${fr?"Réserves":"Reservations"}</b><ul style="margin:3px 0 0;padding-left:19px">${li(iss)}</ul></div>`:""}
+        ${nt.length?`<div><b>${fr?"À savoir":"Worth knowing"}</b><ul style="margin:3px 0 0;padding-left:19px">${li(nt)}</ul></div>`:""}
+      </div>`;
+      say("stRev","");
+      // Kept as plain facts, not markup: the Excel sheet needs the values, and
+      // the on-screen table above renders the same ones with chips around them.
+      S.rev={gene,species,spacer,chrom:loc.chrom,gStart,gEnd,cut,
+             nuc:nucKey,nucLabel:nz.label,deliv,annot,hits:nHits,tRun:tr,
+             strand:plus?"+":"-",
+             sense:m.ref.strand===(plus?"+":"-")?(fr?"sens du gène":"gene sense"):(fr?"antisens du gène":"gene antisense"),
+             pam,validPam,pamSpec:nz.pam,
+             exon:exon?exon.n:null, exonTx:exon?`${exon.nTx}/${exon.nTot}`:"",
+             cdsPct:(exon&&exon.cl>0)?Math.round(100*exon.pos):null,
+             nmd:!!(exon&&exon.nmdRisk),
+             gc,first:spacer[0],oof,
+             verdict:vText,bl,iss,nt};
+      /* The Design tab walks the user into CRISPOR step by step; this tab only
+         said "specificity not assessed" and left them to work it out. One
+         spacer is a simpler errand than a whole exon - paste the protospacer
+         with its PAM, pick the assembly, read the off-target counts - but it is
+         the same errand, and the assembly warning matters as much here: an
+         hg19 result for an hg38 design is not a check, it is a different gene. */
+      const target=spacer+pam;
+      const locus=`${loc.chrom}:${coord(gStart+1)}–${coord(gEnd+1)}`;
+      const crisporBlock=`<div class="panel" style="margin-top:14px;background:var(--bg)">
+        <h3 style="font-size:14px;margin-bottom:4px">${fr?"Vérifier la spécificité sur CRISPOR":"Check specificity with CRISPOR"}</h3>
+        <div class="sorthint" style="margin-bottom:9px">${fr
+          ?"Cette page n'a regardé que le locus de ce gène. Un spacer parfait ici peut couper ailleurs dans le génome, et seul un alignement génome entier le dira."
+          :"This page looked only at this gene's locus. A spacer that is perfect here can cut elsewhere in the genome, and only a genome-wide alignment will say so."}</div>
+        <ol style="padding-left:19px;margin:0 0 10px;color:var(--fg-dim)">
+          <li>${fr?"Copiez le protospacer avec son PAM ci-dessous.":"Copy the protospacer with its PAM below."}</li>
+          <li>${fr?'Ouvrez <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> et collez-le dans l\'étape 1.':'Open <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> and paste it into step 1.'}</li>
+          <li>${fr?"Étape 2, génome : ":"Step 2, genome: "}<b>${species}</b>. ${fr?"Étape 3, PAM : ":"Step 3, PAM: "}<b>${nz.crispor}</b>.</li>
+          <li>${fr?"Sur la page de résultats, lisez le nombre d'off-targets à 0, 1, 2 et 3 mésappariements, et le score MIT/CFD.":"On the results page, read the off-target counts at 0, 1, 2 and 3 mismatches, and the MIT/CFD score."}</li>
+        </ol>
+        <label class="f"><span>${fr?"Protospacer + PAM à coller":"Protospacer + PAM to paste"}</span>
+          <input id="revCrispor" readonly value="${target}" style="font-family:var(--font-mono);letter-spacing:.05em"></label>
+        <div class="row" style="margin-top:9px"><button class="btn ghost" id="cpRevSpacer" type="button">${fr?"Copier":"Copy"}</button></div>
+        <div class="note warn" style="margin-top:10px">${fr
+          ?`<b>Vérifiez l'assemblage sur la page CRISPOR.</b> Il doit indiquer <b>${species}</b> et un locus proche de <b>${locus}</b>. Un résultat calculé sur un autre assemblage ne concerne pas ce guide : les coordonnées diffèrent de plusieurs centaines de milliers de bases.`
+          :`<b>Check the assembly on the CRISPOR page.</b> It must show <b>${species}</b> and a locus close to <b>${locus}</b>. A result computed on another assembly does not describe this guide: coordinates differ by hundreds of thousands of bases.`}</div>
+      </div>`;
+      /* Predicted repair, from FORECasT. Rendered from the value awaited above,
+         so the page arrives in one piece instead of growing a block after the
+         reader has already drawn a conclusion. */
+      const WT=NUC("wt");
+      const forecastBlock = fcWhy
+        ? `<div class="note" style="margin-top:14px"><b>${fr?"Réparation prédite":"Predicted repair"}</b> — ${
+            fcWhy==="unavailable"
+              ? (fr?"le modèle n'a pas pu être chargé. Rien d'autre sur cette page n'en dépend."
+                   :"the model could not be loaded. Nothing else on this page depends on it.")
+              : (fr?`FORECasT a été entraîné sur des coupures franches de SpCas9 à ${WT.spacer-WT.cut} nt d'un PAM NGG. ${nz.label} ne rentre pas dans ce cadre, et un chiffre produit ici serait inventé. Le score de Bae ci-dessus reste le seul signal de réparation pour cette nucléase.`
+                   :`FORECasT was trained on blunt SpCas9 cuts ${WT.spacer-WT.cut} nt from an NGG PAM. ${nz.label} falls outside that, and a number produced here would be invention. The Bae score above remains the only repair signal for this nuclease.`)}</div>`
+        : !fc ? "" : `<div class="panel" style="margin-top:14px;background:var(--bg)">
+            <h3 style="font-size:14px;margin-bottom:4px">${fr?"Réparation prédite — FORECasT":"Predicted repair — FORECasT"}</h3>
+            <div class="sorthint" style="margin-bottom:7px">${fr
+              ?"Issues les plus probables, sur les réparations prédites :"
+              :"Most likely outcomes, among predicted repairs:"}</div>
+            <table><tbody>${fc.top.map(t=>
+              `<tr><td style="font-family:var(--font-mono)">${t.label}</td><td style="width:22%">${t.pct.toFixed(1)} %</td></tr>`).join("")}</tbody></table>
+            <div class="sorthint" style="margin-top:9px">${fr
+              ?`Modèle de <a href="https://doi.org/10.1038/nbt.4317" target="_blank" rel="noopener">Allen et al. 2019</a>, porté ici tel quel — ses résultats sont reproduits à l'identique, y compris ses défauts connus. Sur données retenues il prédit la part des mutations qui conservent le cadre avec un R de Pearson de 0,81, contre 0,89 entre réplicats biologiques : il est proche de la limite fixée par la reproductibilité de la mesure elle-même.`
+              :`Model from <a href="https://doi.org/10.1038/nbt.4317" target="_blank" rel="noopener">Allen et al. 2019</a>, ported here unchanged — its results are reproduced exactly, including its known defects. On held-out data it predicts the share of mutations that keep the reading frame with a Pearson R of 0.81, against 0.89 between biological replicates: close to the ceiling set by the repeatability of the measurement itself.`}</div>
+            <div class="note warn" style="margin-top:10px">${fr
+              ?`<b>Entraîné sur des lignées cellulaires.</b> K562 pour l'essentiel, avec une divergence médiane allant de 0,79 dans les cellules CHO à 1,25 dans les cellules ES de souris. L'équilibre entre jonction d'extrémités classique et jonction médiée par microhomologie dépend du type cellulaire et de son état de différenciation : aucune mesure n'existe pour un épithélium primaire différencié en interface air-liquide. Lisez ce chiffre comme un ordre de grandeur dans vos cellules, pas comme une prédiction calibrée.`
+              :`<b>Trained on cell lines.</b> K562 for the most part, with median divergence ranging from 0.79 in CHO cells to 1.25 in mouse ES cells. The balance between classical end joining and microhomology-mediated end joining depends on cell type and differentiation state, and no measurement exists for a primary epithelium differentiated at air-liquid interface. Read this figure as an order of magnitude in your cells, not as a calibrated prediction.`}</div>
+          </div>`;
+      $("revOut").innerHTML=`
+        <div class="well" style="margin-top:14px"><table><tbody>
+          ${rows.map(([k,v,tip])=>`<tr><td style="color:var(--fg-dim);width:34%"><span data-tipkey="${tip}" tabindex="0">${k}</span></td><td style="white-space:normal">${v}</td></tr>`).join("")}
+        </tbody></table></div>
+        ${verdict}
+        ${forecastBlock}
+        ${crisporBlock}
+        ${xlRow("guide",fr)}`;
+  
+      // Rebuilt on every render, so bound here rather than once at startup.
+      const cp=$("cpRevSpacer");
+      if(cp) cp.onclick=ev=>copy(target,"stRev",ev.currentTarget);
+    };
+    S.revDraw();
+  }catch(e){ say("stRev",(fr)=>F().net+" ("+e.message+")",true); }
   finally{ $("goRev").disabled=false; }
 }

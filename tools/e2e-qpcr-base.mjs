@@ -300,6 +300,37 @@ async function staleStateCase(){
 }
 
 await staleStateCase();
+/* ---------------- a status line must follow the language too ------------
+ * say() writes textContent and forgets. 103 call sites, 79 of which leave a
+ * message on screen - every error, and every "done" line. applyLang redraws
+ * ten things and six tab results, and not one status among them, so the line
+ * that tells you WHY nothing happened stays in the language it was written
+ * in while the interface around it changes. Written before the fix. */
+async function statusLanguageCase(){
+  await boot(false);
+  const R=await pg.evaluate(async()=>{
+    const $=i=>document.getElementById(i);
+    document.querySelector('[data-tab="qpcr"]').click();
+    $("qGene").value="SYNTH"; $("qSeq").value="ACGT";     // too short: fails
+    $("goQpcr").click();
+    for(let i=0;i<600&&$("goQpcr").disabled;i++) await new Promise(r=>setTimeout(r,20));
+    await new Promise(r=>setTimeout(r,80));
+    const fr=($("stQ").textContent||"").trim();
+    document.querySelector('[data-lang="en"]').click();
+    await new Promise(r=>setTimeout(r,250));
+    const en=($("stQ").textContent||"").trim();
+    document.querySelector('[data-lang="fr"]').click();
+    await new Promise(r=>setTimeout(r,150));
+    return {fr,en,back:($("stQ").textContent||"").trim()};
+  });
+  add("the failed run really left a French status on screen",
+      /trop court/.test(R.fr),R.fr);
+  add("...and switching language translates it, like the rest of the page",
+      R.en.length>0&&!/trop court/.test(R.en),R.en);
+  add("...and switching back restores the French one",R.back===R.fr,R.back);
+}
+
+await statusLanguageCase();
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
 await browser.close(); srv.close();
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);

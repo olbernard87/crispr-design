@@ -48,6 +48,13 @@ export function relabelSteps(){
 }
 
 export function initSteps(){
+  /* Registered HERE and not at module scope: a listener at module scope makes
+     this file throw "document is not defined" the moment node imports it,
+     which is how js/io/scope.js broke the suite once already. */
+  document.addEventListener("step:activate",e=>{
+    const n=e&&e.detail&&e.detail.n;
+    if(n!=null) expandStep(n);
+  });
   document.querySelectorAll(".step").forEach(step=>{
     const panel=step.querySelector(":scope > .panel");
     const h=panel&&panel.querySelector(":scope > h2");

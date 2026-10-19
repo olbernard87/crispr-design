@@ -23,6 +23,20 @@ const NN={AA:[-7.9,-22.2],AT:[-7.2,-20.4],TA:[-7.2,-21.3],CA:[-8.5,-22.7],GT:[-8
    base pair. Breslauer had a single DS term and no DH term, which is most of
    the discrepancy on short oligos. */
 const INIT_GC=[0.1,-2.8], INIT_AT=[2.3,4.1];
+
+/* The ten parameters above cover one of each complementary pair; the other
+   six were reached through RC() at lookup time, INSIDE primerTm's per-base
+   loop. RC splits, reverses, maps and joins - four allocations per
+   dinucleotide, per primer - and primerTm is the hottest function here: the
+   RT-qPCR tab calls primerStats eight times per mRNA position, which is
+   ~49k calls on a 6 kb transcript and ~800k on a 100 kb one.
+   Expanded once, at module load. The values are the SAME parameters, reached
+   by the same rule; only the moment changes. */
+const NN2=(()=>{
+  const t=Object.create(null);
+  for(const k of Object.keys(NN)){ t[k]=NN[k]; const r=RC(k); if(!(r in t)) t[r]=NN[k]; }
+  return t;
+})();
 const GAS_R=1.987, NA_M=0.05, OLIGO_M=50e-9;
 
 /** Duplex melting temperature in C, for a non-self-complementary oligo. */
@@ -30,7 +44,7 @@ export function primerTm(s){
   if(!s||s.length<2) return NaN;
   let dH=0,dS=0;
   for(let i=0;i<s.length-1;i++){
-    const d=s.slice(i,i+2), v=NN[d]||NN[RC(d)];
+    const v=NN2[s.slice(i,i+2)];
     if(!v) return NaN;
     dH+=v[0]; dS+=v[1];
   }
@@ -54,7 +68,14 @@ const gcLast5=s=>(s.slice(-5).match(/[GC]/g)||[]).length;
 
 export function dimer3(a,b){
   const t=a.slice(-5), u=RC(b.slice(-5));
-  for(let k=4;k>=4;k--) for(let i=0;i+k<=5;i++) if(u.includes(t.slice(i,i+k))) return true;
+  /* Four-mers only. This was written for(let k=4;k>=4;k--), which runs
+     exactly one iteration and reads as if some other floor were intended -
+     verified equivalent on 50 000 random pairs. The threshold is 4 because
+     that is the shortest 3-prime overlap that primes measurably; if it ever
+     needs to span a range, make the range explicit rather than hiding it in
+     a loop bound. */
+  const K=4;
+  for(let i=0;i+K<=5;i++) if(u.includes(t.slice(i,i+K))) return true;
   return false;
 }
 
@@ -74,6 +95,29 @@ export function dimer3(a,b){
    inside it - the same treatment this codebase gives out-of-band GC and a
    cytosine-leading 3' extension. */
 export const TM_PREF=[57,66], TM_OK=[52,68];
+
+/* How far above the lower primer Tm the annealing temperature is set, by
+   polymerase. Written out as (pol==="q5"?3:1) in THREE files - the Sanger
+   tab, the Excel export and the project workbook - and stated a fourth time
+   in prose by the c.pol tooltip, which is four places to keep in step for one
+   number. Q5 tolerates a hotter anneal than Taq; that is a property of the
+   enzyme, so it lives here with the thermodynamics. */
+/* The 3-prime end penalty for a PAIR of primers: a missing GC clamp, a
+   homopolymer run of 4 or more, and a GC-heavy last five bases are what makes
+   a primer misprime. Written out identically in THREE tabs - Sanger, RT-qPCR
+   and Excision - two of which carried a comment promising they matched, with
+   nothing enforcing it. One function now, so they cannot disagree about what
+   a good primer end looks like.
+   Returns a penalty, so higher is worse, and the caller adds it to its own
+   terms (Tm spread, amplicon size) which legitimately differ per tab. */
+export const END_RUN_MIN=4, END_LAST5_MAX=3;
+export function endPenalty(a,b){
+  const one=p=>(p.clamp?0:1)+(p.run>=END_RUN_MIN?1.5:0)+(p.last5>END_LAST5_MAX?1:0);
+  return one(a)+one(b);
+}
+
+export const TA_BOOST={q5:3, taq:1};
+export const taBoost=pol=>TA_BOOST[pol==="q5"?"q5":"taq"];
 
 export function primerStats(s){
   const tm=primerTm(s), gc=GC(s), run=maxRun(s);

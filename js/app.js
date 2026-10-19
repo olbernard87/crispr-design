@@ -1,3 +1,12 @@
+/* crispr-design - guide-RNA design for CRISPR experiments.
+   Copyright 2026 Olivier Bernard. Licensed under the Apache License,
+   Version 2.0; see LICENSE at the root of this repository, and NOTICE for
+   the third-party components. The FORECasT ports under js/bio/ stay under
+   their own MIT licence (LICENSE-FORECasT.txt).
+
+   One header, on the entry point, rather than forty: this page is served as
+   source to every browser that opens it, so the first file a reader lands on
+   is the one that has to say the terms. */
 /* app.js — composition root.
    Every other module is a leaf or a layer; this is the only file that wires
    them together. It owns three things: the event subscriptions that let the
@@ -24,7 +33,7 @@ import {designPrimers} from "./tabs/primers.js";
 import {designQpcr, verifyPrimers} from "./tabs/qpcr.js";
 import {renderExons, renderFinal, renderGateTable, renderGuides} from "./ui/render.js";
 import {SORT} from "./ui/sort.js";
-import {initSteps, relabelSteps} from "./ui/steps.js";
+import {initSteps} from "./ui/steps.js";
 
 async function handOff(kind,spacer){
   const fr=S.lang==="fr";
@@ -37,14 +46,14 @@ async function handOff(kind,spacer){
     if($("pAnnot")) $("pAnnot").value=an;
     document.querySelector('[data-tab="primers"]').click();
     $("viewPrimers").scrollIntoView({block:"start"});
-    say("stP",fr?`Depuis le guide ${spacer} — conception en cours…`
+    say("stP",(fr)=>fr?`Depuis le guide ${spacer} — conception en cours…`
                 :`From guide ${spacer} — designing…`);
     await designPrimers();
   }else{
     $("qGene").value=gene; $("qSpecies").value=sp; $("qSeq").value=spacer;
     document.querySelector('[data-tab="qpcr"]').click();
     $("viewQpcr").scrollIntoView({block:"start"});
-    say("stQ",fr?`Depuis le guide ${spacer} — conception en cours…`
+    say("stQ",(fr)=>fr?`Depuis le guide ${spacer} — conception en cours…`
                 :`From guide ${spacer} — designing…`);
     await designQpcr();
   }
@@ -155,7 +164,7 @@ function writeDesignSheet(){
     XLSX.writeFile(wb,`${S.cfg.gene}_crispr-design_${S.cfg.species}.xlsx`);
     const dlb=document.getElementById("dlXlsx"); thanks(dlb.closest(".row")||dlb);
     say("st5","");
-  }catch(e){ say("st5",F().dlBlocked,true); }
+  }catch(e){ say("st5",(fr)=>F().dlBlocked,true); }
 }
 /* toTsv, not join("\t"), on BOTH copy buttons.
    The clipboard is text, and Excel parses text with the decimal separator of
@@ -204,7 +213,7 @@ function writeOneSheet(b,sh){
     XLSX.writeFile(wb,sh.file);
     say(sh.status,"");
     thanks(b.closest(".row")||b);
-  }catch(err){ say(sh.status,F().dlBlocked,true); }
+  }catch(err){ say(sh.status,(fr)=>F().dlBlocked,true); }
 }
 
 /* Redesign with a different synonymous codon. The parser defaults to the
@@ -317,5 +326,8 @@ window.__crisprDesign = { S, chooseExon, runGene, designPrime, designPrimers, de
 
 /* ---------- boot ---------- */
 renderGateTable();
-setStep(1);
+/* initSteps BEFORE setStep: setStep now announces step:activate, and the
+   listener that re-opens a folded step is registered by initSteps. In the
+   other order the very first announcement had nobody listening. */
 initSteps();
+setStep(1);

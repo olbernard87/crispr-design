@@ -43,7 +43,6 @@ th[aria-sort="ascending"],th[aria-sort="descending"]{color:var(--accent)}
 .lit{margin-top:14px;border:1px solid var(--line);border-radius:var(--radius);background:var(--bg);overflow:hidden}
 .lit>button{width:100%;display:flex;align-items:center;gap:9px;background:transparent;border:0;color:var(--fg);padding:11px 14px;font-size:13.5px;font-weight:600;cursor:pointer;text-align:left}
 .lit>button:hover{background:var(--surface-2)}
-.lit>button .caret{margin-left:auto;color:var(--fg-faint);font-size:11px}
 .lit ol{margin:0;padding:0 16px 14px 32px;display:flex;flex-direction:column;gap:9px}
 .lit li{font-size:13px;color:var(--fg-dim);line-height:1.45}
 .lit li a{font-weight:500}

@@ -1,7 +1,9 @@
 import {NUC} from "../bio/nucleases.js";
-import {bp} from "../core/i18n.js";
+import {bp, siteGeom} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {VERSION} from "../version.js";
+import {taBoost} from "../bio/primers.js";
+import {refHowLabel} from "../bio/model.js";
 
 export function tableRows(){
   const fr=S.lang==="fr";
@@ -105,8 +107,17 @@ function sanger(fr){
   const ctx=[
     [fr?"Gène":"Gene",P.gene],[fr?"Espèce":"Species",SPECIES[P.species]||P.species],
     [fr?"Génome":"Genome",P.species],[fr?"Chromosome":"Chromosome",P.chrom],
-    [fr?"Coupure (1-based)":"Cut (1-based)",P.cut+1],
+    /* P.cut is an index inside the fetched window, not a coordinate. This
+       cell used to export it raw, under the same label the Design sheet uses
+       for a real genomic coordinate, two rows below the chromosome - so the
+       workbook named chr12 and then gave a position a few thousand bases in,
+       off by winA, which is loc.start - SANGER_PAD. On SCNN1A that is 3 447
+       written where 6 363 447 belongs. The screen has always shown
+       winA+cut+1; the workbook now shows the same number. */
+    [fr?"Coupure (1-based)":"Cut (1-based)",P.winA+P.cut+1],
     [fr?"Spacer encadré":"Bracketed spacer",P.spacer],
+    [fr?"Nucléase déduite":"Nuclease inferred",P.site?siteGeom(P.site,fr):""],
+    [fr?"Nucléases compatibles":"Compatible nucleases",P.site?P.site.labels.join(", "):""],
     [fr?"Polymérase":"Polymerase",P.pol==="q5"?"Q5 / haute-fidélité":"Taq"],
     [fr?"Écart entre sites d'hybridation":"Annealing-site separation",P.sep==null?"":P.sep+" "+bp()],
     [fr?"Paires indépendantes":"Independent pairs",
@@ -123,7 +134,7 @@ function sanger(fr){
    ?["Paire","Sens","Séquence 5'->3'","Longueur","Tm (°C)","GC %","Amplicon (pb)","Coupure depuis F (pb)","Hybridation (°C)"]
    :["Pair","Direction","Sequence 5'->3'","Length","Tm (°C)","GC %","Amplicon (bp)","Cut from F (bp)","Annealing (°C)"];
   const rows=P.picked.flatMap((p,i)=>{
-    const ta=Math.round(Math.min(p.F.tm,p.R.tm)+(P.pol==="q5"?3:1));
+    const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
     return [[i+1,"FORWARD",p.F.seq,p.F.seq.length,d1(p.F.tm),n1(p.F.gc),p.amp,p.toCut,ta],
             [i+1,"REVERSE",p.R.seq,p.R.seq.length,d1(p.R.tm),n1(p.R.gc),p.amp,"",ta]];
   });
@@ -211,7 +222,7 @@ function primeEdit(fr){
     [fr?"Gène":"Gene",P.gene],[fr?"Espèce":"Species",SPECIES[P.species]||P.species],
     [fr?"Génome":"Genome",P.species],[fr?"Chromosome":"Chromosome",P.chrom],
     [fr?"Transcrit de référence":"Reference transcript",P.ref],
-    [fr?"Choix du transcrit":"Transcript chosen by",P.refHow||""],
+    [fr?"Choix du transcrit":"Transcript chosen by",P.refHow?refHowLabel(P.refHow,fr):""],
     [fr?"Édition demandée":"Requested edit",edTxt],
     [fr?"Exon":"Exon",P.exon==null?"":P.exon],
     [fr?"Système":"System",P.sys.toUpperCase()],[fr?"PAM autorisé":"PAM allowed",P.pamKind],

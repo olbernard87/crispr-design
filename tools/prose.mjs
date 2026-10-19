@@ -39,16 +39,17 @@ for(const d of ["js/tabs"])
    interpolate a constant, so this guard would flag numbers it offers no way to
    fix. The French is held to the English instead, by the number-parity
    assertions in tools/test.mjs. */
-/* NOT pushed yet, deliberately. Adding it reports 51 numbers, and most are
-   legitimate prose - published figures, quoted protocol ranges, citation
-   years - each of which needs its own verified reason in ALLOW above. Writing
-   51 ALLOW entries without checking each one would be the same dishonesty
-   this guard exists to catch, so the triage is its own piece of work. The two
-   real defects it found have been fixed (the Method tab's RTT ceiling, and the
-   two tooltips that stated a 20 nt spacer and a 3 nt PAM whatever the
-   nuclease), and the French side is now held to the English by the
-   number-parity assertions in tools/test.mjs.
-       FILES.push("js/core/tips.js");   <- enable once ALLOW is triaged */
+/* js/core/tips.js carries every tooltip AND the whole Method page - the
+   densest user-facing prose in the project - and was outside this guard until
+   2026-10-16. It cost two wrong numbers on screen: a 40 nt RTT ceiling while
+   RTT_MAX was 74, and a 20 nt spacer whatever the nuclease.
+   Bringing it in reported 50 numbers. Thirty-two were constants the code
+   already held and now interpolate; the eighteen that remain are prose, each
+   with its reason in ALLOW above. index.html is deliberately NOT added: the
+   French Method text is static HTML and cannot interpolate anything, so this
+   guard would report numbers it offers no way to fix. The French is held to
+   the English instead, by the number-parity assertions in tools/test.mjs. */
+FILES.push("js/core/tips.js");
 
 /* Numbers that are genuinely part of the sentence rather than a reading of a
    constant. Every entry is a place this guard has been told to look away, so
@@ -68,6 +69,40 @@ const ALLOW=[
   {re:/9 construction|9 construct/, why:"the panel size the protocol prescribes (3 PBS x 3 RTT), quoted; the heading that reports what was actually produced interpolates p.matrix.length"},
   {re:/92[  ,]423/,                 why:"the size of the PRIDICT screen, a published figure"},
   {re:/98 ?°C|72 ?°C/,               why:"fixed denaturation and extension temperatures of the cycling programme; the annealing temperature, the one this code computes, is interpolated beside them"},
+
+  /* ---- added when js/core/tips.js came under this guard, 2026-10-16 ----
+     Everything in tips.js that COULD be read from the code now is: the GC
+     bands, the RTT ceiling, the PE3 window, the PBS lengths, the annealing
+     temperature and its margin, the Q5/Taq boost, the gDNA size thresholds,
+     the NMD window, the exon flank, the spacer length and the Cas9 cut
+     offset all interpolate. What is left below is prose, and each entry says
+     why it is prose rather than a constant. */
+  {re:/extrémités cohésives de 5 nt|leaving 5 nt cohesive ends/,
+   why:"Cas12a leaves 5 nt staggered overhangs - a published property of the "+
+       "enzyme, not a number this tool computes; the nuclease table's "+
+       "stagger field is a cut-position offset (23), a different quantity"},
+  {re:/décalage de 5 nt entre les deux brins|5 nt stagger between the two strands/,
+   why:"the same published property, stated where the cut coordinate is explained"},
+  {re:/PBS lengths of 9 and 11 nt can be tried|found to be 10 nt in the initial screen/,
+   why:"inside a verbatim quotation from Doman 2022, in quotation marks; the "+
+       "lengths the tool actually offers are PBS_LENGTHS and are interpolated "+
+       "in the same sentence"},
+  {re:/hybride ARN:ADN de 10 à 15 nt|10-15 nt RNA:DNA hybrid/,
+   why:"the length range of the hybrid being discussed, a physical description "+
+       "of what a DNA:DNA Tm fails to model, not a setting"},
+  {re:/g \+ 19bp protospacer/,
+   why:"verbatim quotation of how PRIDICT's own library was built, in "+
+       "quotation marks; it describes an external tool, not this one"},
+  {re:/varier la Tm de plus de 20 °C|moves the Tm by more than 20 °C/,
+   why:"a measurement made on this codebase - at fixed length, GC moves Tm by "+
+       "over 20 C - reported as a finding, not read from a constant"},
+  {re:/de 60 à 56 °C|from 60 to 56 °C/,
+   why:"the sensitivity run behind the decision NOT to offer an annealing "+
+       "temperature field: 60 to 56 moved two verdicts out of ninety-nine. "+
+       "56 is the value that was tried, not a value the tool uses"},
+  {re:/les 12 nt cotés PAM|les 12 nt cotes PAM|the 12 nt next to the PAM/,
+   why:"the seed region, a published property of Cas9 recognition; this tool "+
+       "does not compute a seed length anywhere"},
 ];
 
 /* Block comments and line comments both, including trailing ones: a `//`

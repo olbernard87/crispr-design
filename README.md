@@ -67,6 +67,20 @@ await VERIFY.all()
 all four edit kinds, plus six malformed inputs that must stay refused.
 Anything other than `failed: 0` is a regression.
 
+## Licence
+
+Apache License, Version 2.0 — see `LICENSE`. Copyright 2026 Olivier Bernard.
+
+Apache-2.0 rather than MIT for the explicit patent grant, which is not
+decorative in a field where methods are patented, and rather than the GPL so
+that the permissively licensed tools this one is built on can borrow from it
+in turn — `js/bio/` is the part worth reusing.
+
+`js/bio/forecast-gen.js`, `js/bio/forecast-score.js` and
+`data/forecast-theta.json` are ports of FORECasT and stay under their own MIT
+licence (`LICENSE-FORECasT.txt`). `NOTICE` lists every third-party component,
+bundled or loaded at run time.
+
 ## Status
 
 Not yet deployed. Verified in Chromium and in WebKit 2.52 (Safari's engine);

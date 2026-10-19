@@ -1,3 +1,4 @@
+import {cachedJson} from "./cache.js";
 const ORGID={hg38:9606,mm39:10090,rn7:10116};
 
 const UNIPROT_FIELDS="accession,reviewed,length,ft_domain,ft_repeat,ft_motif,ft_binding,ft_act_site,ft_zn_fing,ft_transmem,ft_coiled,ft_dna_bind";
@@ -9,10 +10,12 @@ export async function fetchDomains(gene,species){
     const term=`gene_exact:${gene} AND organism_id:${org}`+(rev?" AND reviewed:true":"");
     const u="https://rest.uniprot.org/uniprotkb/search?format=json&size=5&fields="+UNIPROT_FIELDS+
             "&query="+encodeURIComponent(term);
-    const r=await fetch(u);
-    if(!r.ok) return [];
-    const j=await r.json();
-    return j.results||[];
+    /* Same memo as the UCSC calls: on a second pass over a gene already
+       analysed, this query was measured firing again for nothing. A failed
+       lookup is not cached, and the empty list it returns here is a missing
+       annotation, never an error - the domains are a bonus. */
+    try{ const j=await cachedJson(u); return j.results||[]; }
+    catch(e){ return []; }
   };
   let rs=await get(true), reviewed=true;
   if(!rs.length){ rs=await get(false); reviewed=false; }

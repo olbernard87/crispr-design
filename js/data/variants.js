@@ -30,12 +30,20 @@ export async function fetchContext(species,chrom,start,end){
     try{ return rows(await jget("/getData/track",{genome:species,track,chrom,start,end})); }
     catch(e){ out.failed=true; return []; }
   };
-  if(out.snpOk){
-    out.snps=(await get(SNP_TRACK[species])).map(v=>({
-      s:v.chromStart, e:v.chromEnd, id:v.name, ref:v.ref, alts:(v.alts||"").replace(/,+$/,"")
-    }));
-  }
-  out.reps=(await get("rmsk")).map(r=>({
+  /* The SNP track and rmsk are independent queries to the same host, and
+     they used to be awaited one after the other: the second request was not
+     even sent until the first had come back, so one exon cost two full UCSC
+     round-trips end to end. Nothing in either depends on the other, and
+     get() still swallows its own failure, so both can be in flight at once
+     and the slower one sets the wall time. */
+  const [snps,reps]=await Promise.all([
+    out.snpOk?get(SNP_TRACK[species]):Promise.resolve([]),
+    get("rmsk")
+  ]);
+  out.snps=snps.map(v=>({
+    s:v.chromStart, e:v.chromEnd, id:v.name, ref:v.ref, alts:(v.alts||"").replace(/,+$/,"")
+  }));
+  out.reps=reps.map(r=>({
     s:r.genoStart, e:r.genoEnd, name:r.repName, cls:r.repClass, fam:r.repFamily
   }));
   return out;

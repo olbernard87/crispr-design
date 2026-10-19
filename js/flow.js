@@ -1,8 +1,8 @@
-import {bestExon, buildExonModel} from "./bio/model.js";
+import {EXON_PAD, LOCUS_PAD, bestExon, buildExonModel} from "./bio/model.js";
 import {clearNear, noGeneFound} from "./ui/genes.js";
-import {NUCLEASES, gates, scanPAM} from "./bio/nucleases.js";
+import {NUCLEASES, dedupeSites, gates, scanPAM} from "./bio/nucleases.js";
 import {baeOOF} from "./bio/seq.js";
-import {$, say, setStep} from "./core/dom.js";
+import {$, needGene, say, setStep} from "./core/dom.js";
 import {F} from "./core/i18n.js";
 import {S} from "./core/state.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "./data/ucsc.js";
@@ -15,16 +15,16 @@ export async function runGene(){
   const gene=$("gene").value.trim();
   // Returning silently left the button looking broken once the field stopped
   // shipping a default value. Every other tab says this; so does this one now.
-  if(!gene){ say("st1",S.lang==="fr"?"Renseignez un gène.":"Enter a gene.",true); return; }
+  if(!gene){ needGene("st1"); return; }
   S.cfg={gene,species:$("species").value,deliv:$("deliv").value,nuc:$("nuc").value,cells:$("cells").value,annot:$("annot").value,n:+$("nGuides").value};
   S.exon=null;S.guides=[];S.final=[];renderFinal();
   $("goGene").disabled=true;
   try{
-    say("st1",F().searching);
+    say("st1",(fr)=>F().searching);
     const loc=await locateGene(gene,S.cfg.species);
     if(!loc){noGeneFound("st1","gene"); return;}
-    say("st1",F().tracks);
-    const a=Math.max(0,loc.start-8000), b=loc.end+8000;
+    say("st1",(fr)=>F().tracks);
+    const a=Math.max(0,loc.start-LOCUS_PAD), b=loc.end+LOCUS_PAD;
     const [gc,rs]=await Promise.all([
       gencodeTx(gene,S.cfg.species,loc.chrom,a,b),
       refseqTx(gene,S.cfg.species,loc.chrom,a,b)
@@ -32,7 +32,7 @@ export async function runGene(){
     const sets={"GENCODE":gc,"RefSeq Curated":rs};
     let primary=S.cfg.annot==="refseq"?"RefSeq Curated":"GENCODE";
     if(!sets[primary].length) primary=primary==="GENCODE"?"RefSeq Curated":"GENCODE";
-    if(!sets[primary].length){say("st1",F().noCoding,true);return;}
+    if(!sets[primary].length){say("st1",(fr)=>F().noCoding,true);return;}
     const other=primary==="GENCODE"?"RefSeq Curated":"GENCODE";
 
     S.tx=sets[primary]; S.src=primary;
@@ -43,7 +43,7 @@ export async function runGene(){
     clearNear("gene");
     const m=buildExonModel(S.tx);
     S.ref=m.ref;S.exons=m.rows;S.refHow=m.refHow;
-    say("st1",S.lang==="fr"?"Récupération des domaines protéiques…":"Fetching protein domains…");
+    say("st1",(fr)=>S.lang==="fr"?"Récupération des domaines protéiques…":"Fetching protein domains…");
     const dom=await fetchDomains(gene,S.cfg.species).catch(()=>null);
     S.dom=applyDomains(m.rows,m.totalCds,dom);
     S.domRaw=dom;
@@ -55,13 +55,13 @@ export async function runGene(){
       const m2=buildExonModel(sets[other]);
       S.alt={source:other,n:sets[other].length,best:bestExon(m2.rows),ref:m2.ref.name};
     }
-    say("st1",F().found(S.tx.length,primary));
+    say("st1",(fr)=>F().found(S.tx.length,primary));
     renderExons();setStep(2);
     const best=bestExon(S.exons);
     S.reco=best?best.n:null;   // the recommendation stays visible after the user picks another exon
     if(best) await chooseExon(best.n);
-    else say("st2",F().noGuide,true);
-  }catch(e){ say("st1",F().net+" ("+e.message+")",true); }
+    else say("st2",(fr)=>F().noGuide,true);
+  }catch(e){ say("st1",(fr)=>F().net+" ("+e.message+")",true); }
   finally{ $("goGene").disabled=false; }
 }
 
@@ -71,16 +71,15 @@ export async function chooseExon(n){
   S.exon=e;renderExons();
   S.guides=[];S.final=[];renderFinal();
   try{
-    say("st2",F().seq);
-    const pad=50;
+    say("st2",(fr)=>F().seq);
+    const pad=EXON_PAD;
     const start=Math.max(0,e.start-pad), end=e.end+pad;
     const j=await jget("/getData/sequence",{genome:S.cfg.species,chrom:S.ref.chrom,start,end});
     S.seq=String(j.dna||"").toUpperCase();S.seqStart=start;
-    say("st2",F().scan);
+    say("st2",(fr)=>F().scan);
     const cs=Math.max(e.start,S.ref.cdsStart), ce=Math.min(e.end,S.ref.cdsEnd);
     let hits=scanPAM(S.seq,start,cs,ce,(S.cfg&&S.cfg.nuc)||"wt");
-    const seen=new Set();
-    hits=hits.filter(g=>{const k=g.strand+g.spacer+g.cut;if(seen.has(k))return false;seen.add(k);return true;});
+    hits=dedupeSites(hits);
     hits.forEach(g=>{
       gates(g,S.cfg);
       g.oof=baeOOF(S.seq,g.cut-start);
@@ -110,19 +109,18 @@ export async function chooseExon(n){
     // rich in NGG and nearly empty of TTTV, and the reverse holds in AT-rich
     // DNA. Counting is cheap, the sequence is already in hand.
     S.nucScan=Object.keys(NUCLEASES).map(k=>{
-      const h2=scanPAM(S.seq,start,cs,ce,k);
-      const uniq=new Set(); let passing=0;
-      h2.forEach(g=>{const key=g.strand+g.spacer+g.cut; if(uniq.has(key))return; uniq.add(key);
-        gates(g,Object.assign({},S.cfg,{nuc:k})); if(!g.fails.length) passing++;});
+      const h2=dedupeSites(scanPAM(S.seq,start,cs,ce,k));
+      let passing=0;
+      h2.forEach(g=>{gates(g,Object.assign({},S.cfg,{nuc:k})); if(!g.fails.length) passing++;});
       return {key:k,label:NUCLEASES[k].label,pam:NUCLEASES[k].pam,
-              total:uniq.size,passing,note:NUCLEASES[k].note};
+              total:h2.length,passing,note:NUCLEASES[k].note};
     });
     S.offt=null; S.guidesRaw=null;   // off-target data belongs to one exon only
     SORT.guide=null; SORT.final=null;
     const kept=hits.filter(g=>!g.fails.length).length;
-    say("st2",F().exonSel(e.n,e.cl));
-    if(!kept){say("st3",F().noGuide,true);renderGuides();setStep(3);return;}
-    renderGuides();say("st3",F().guides(kept,hits.length));
+    say("st2",(fr)=>F().exonSel(e.n,e.cl));
+    if(!kept){say("st3",(fr)=>F().noGuide,true);renderGuides();setStep(3);return;}
+    renderGuides();say("st3",(fr)=>F().guides(kept,hits.length));
     renderCrispor();setStep(4);
-  }catch(err){ say("st2",F().net+" ("+err.message+")",true); }
+  }catch(err){ say("st2",(fr)=>F().net+" ("+err.message+")",true); }
 }

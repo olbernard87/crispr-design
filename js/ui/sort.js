@@ -1,11 +1,12 @@
 import {S} from "../core/state.js";
+import {setAside} from "../bio/score.js";
 
 export const SORT={exon:null,guide:null,final:null};
 
 const ACC={
   exon:[e=>e.n,e=>e.frac,e=>e.len,e=>e.cl,e=>e.pos,e=>(e.mod3?1:0),e=>(e.nmdRisk?0:1),e=>(e.dom?e.dom.length:0),e=>e.score],
   guide:[g=>g.rank,g=>g.strand,g=>g.spacer,g=>g.pam,g=>g.gc,g=>(g.oof==null?-1:g.oof),g=>g.cut,g=>g.fails.length],
-  final:[g=>(g.finalRank||1e6),g=>((g.gateFail||g.notScored)?-1:g.S),g=>g.spacer,g=>g.pam,g=>g.strand,
+  final:[g=>(g.finalRank||1e6),g=>(setAside(g)?-1:g.S),g=>g.spacer,g=>g.pam,g=>g.strand,
          g=>(g.rs2==null?-1:g.rs2),g=>(g.cfd==null?-1:g.cfd),g=>(g.mit==null?-1:g.mit),
          g=>(g.oofFinal==null?-1:g.oofFinal),
          // Frame % sits between OOF and the mismatch counts; a column added to

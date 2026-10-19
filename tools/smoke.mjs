@@ -172,6 +172,76 @@ add("renderPrime survives every flag combination, both languages",
  * possible margin. This is the check that makes the three-engine run worth
  * running.
  * ------------------------------------------------------------------ */
+/* ---------- the theme button has an accessible name, in both languages ---
+ * It carries a glyph and no text, so applyLang's id-keyed pass cannot reach
+ * it: that pass writes textContent, and what needs translating is the
+ * ACCESSIBLE NAME. It was written once in French in index.html and stayed
+ * French in the English interface, where it is the only thing a screen-reader
+ * user has to go on. The key is themeAria and NOT themeBtn on purpose -
+ * themeBtn is an element id, and the id pass would have written the sentence
+ * over the glyph, which is the trap this file documents. */
+const theme=await pg.evaluate(async()=>{
+  const b=document.getElementById("themeBtn");
+  const read=()=>({label:b.getAttribute("aria-label"),glyph:(b.textContent||"").trim()});
+  document.querySelector('[data-lang="fr"]').click();
+  await new Promise(r=>setTimeout(r,120)); const fr=read();
+  document.querySelector('[data-lang="en"]').click();
+  await new Promise(r=>setTimeout(r,120)); const en=read();
+  document.querySelector('[data-lang="fr"]').click();
+  await new Promise(r=>setTimeout(r,120));
+  return {fr,en};
+});
+add("the theme button is named in French",/Th.me/.test(theme.fr.label||""),theme.fr);
+add("...and that name follows the language",
+    !!theme.en.label&&theme.en.label!==theme.fr.label&&/theme/i.test(theme.en.label),
+    JSON.stringify(theme));
+add("...and the glyph survives the id-keyed pass, which could overwrite it",
+    theme.fr.glyph===theme.en.glyph&&theme.fr.glyph.length<=2&&theme.fr.glyph.length>0,
+    JSON.stringify({fr:theme.fr.glyph,en:theme.en.glyph}));
+
+/* ---------- a folded step re-opens, labels included -------------------------
+ * The re-open was implemented TWICE: once in js/ui/steps.js (expandStep ->
+ * toggleStep -> sync) and once inline in js/core/dom.js setStep, to avoid a
+ * core -> ui import. The inline copy set aria-expanded but left the button's
+ * title and aria-label saying "Expand" on a section it had just opened, and
+ * the two copies looked the button up with different selectors. setStep now
+ * announces step:activate and steps.js listens, so there is one
+ * implementation. What is asserted is the accessible name, not the class. */
+const reopen=await pg.evaluate(async()=>{
+  const {setStep}=await import("/js/core/dom.js");
+  const {S}=await import("/js/core/state.js");
+  const read=()=>{
+    const st=document.getElementById("s2");
+    const b=st&&st.querySelector(":scope > .panel > .step-toggle");
+    return {collapsed:!!st&&st.classList.contains("collapsed"),
+            expanded:b?b.getAttribute("aria-expanded"):null,
+            title:b?b.getAttribute("title"):null,
+            label:b?b.getAttribute("aria-label"):null};
+  };
+  const out={};
+  for(const lang of ["fr","en"]){
+    S.lang=lang;
+    const st=document.getElementById("s2");
+    const b=st.querySelector(":scope > .panel > .step-toggle");
+    b.click();                                  // fold it, as a user would
+    out[lang+"/folded"]=read();
+    setStep(2);                                 // step 2 becomes the live one
+    await new Promise(r=>setTimeout(r,30));
+    out[lang+"/reopened"]=read();
+  }
+  S.lang="fr";
+  return out;
+});
+for(const lang of ["fr","en"]){
+  const f=reopen[lang+"/folded"], o=reopen[lang+"/reopened"];
+  add(`a user can fold step 2 (${lang})`,f.collapsed===true&&f.expanded==="false",JSON.stringify(f));
+  add(`...and it re-opens when it becomes the live step (${lang})`,
+      o.collapsed===false&&o.expanded==="true",JSON.stringify(o));
+  add(`...and its accessible name follows, instead of still saying expand (${lang})`,
+      !!o.title&&!!o.label&&o.title===o.label&&o.title!==f.title,
+      JSON.stringify({folded:f.title,reopened:o.title}));
+}
+
 /* ---------- the tooltip that says what to ORDER says the right length -----
  * "The 20 nucleotides to order" and "the three extra bases" of PAM shipped
  * flat, true for SpCas9 only: SaCas9 takes a 21 nt spacer with a 6 nt PAM

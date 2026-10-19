@@ -3,6 +3,7 @@
     "acorn": "^8.19.0",
     "acorn-walk": "^8.3.5"
   },
+  "license": "Apache-2.0",
   "name": "crispr-design",
   "private": true,
   "version": "1.0.0",

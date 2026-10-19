@@ -1,7 +1,7 @@
-import {buildCds, buildExonModel} from "../bio/model.js";
+import {LOCUS_PAD, buildCds, buildExonModel, refHowLabel} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {GC, RC} from "../bio/seq.js";
-import {$, say} from "../core/dom.js";
+import {$, needGene, say} from "../core/dom.js";
 import {F, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
@@ -21,6 +21,22 @@ const SPACER_LEN=20;
    larger (10 to 74 nt)". Module scope because the renderer has to quote it
    when the ceiling is what trimmed the screening matrix. */
 export const RTT_MAX=74;
+
+/* The PE3 secondary-nick window, and the strip inside it the 2022 protocol
+   calls less good. Written as bare literals in two guards and restated in
+   three tooltip sentences and the Method page, with nothing connecting them.
+     PE3_MIN..PE3_MAX  the band a PE3 nick must fall in at all;
+     PE3_GOOD_MIN      below this the design is still offered but flagged
+                       off-band, because PE3_MIN was the 2019 lower bound and
+                       the 2022 protocol tightened the optimum.
+   PE3b has no window at all - see the comment at the guard. */
+export const PE3_MIN=40, PE3_MAX=90, PE3_GOOD_MIN=50;
+
+/* The three PBS lengths the protocol prescribes, hoisted out of designPrime
+   and exported: the x.pbslen tooltip restates them as "10, 13 et 15 nt" in
+   both languages, and tools/test.mjs parsed them out of the source with a
+   regex because there was nothing to import. */
+export const PBS_LENGTHS=[10,13,15];
 /* Doman 2022 puts MMR-evading silent mutations at "insertions and deletions
    of fewer than 13 nt". The prose quotes that sentence verbatim, inside
    quotation marks, so it is a citation and stays literal; the constant is
@@ -141,17 +157,17 @@ export async function designPrime(){
      state. applyLang re-renders every tab that holds one, so a language switch
      after a failed run used to paint the old success back over the error. */
   S.prime=null;
-  if(!gene){ say("stX",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
-  if(!$("xEdit").value.trim()){ say("stX",fr?"Décrivez l'édition voulue.":"Describe the edit you want.",true); return; }
+  if(!gene){ needGene("stX"); return; }
+  if(!$("xEdit").value.trim()){ say("stX",(fr)=>fr?"Décrivez l'édition voulue.":"Describe the edit you want.",true); return; }
   $("goPrime").disabled=true;
   try{
-    say("stX",fr?"Analyse du gène…":"Analysing the gene…");
+    say("stX",(fr)=>fr?"Analyse du gène…":"Analysing the gene…");
     const loc=await locateGene(gene,species);
     if(!loc){ noGeneFound("stX","xGene"); return; }
-    const a=Math.max(0,loc.start-8000), b=loc.end+8000;
+    const a=Math.max(0,loc.start-LOCUS_PAD), b=loc.end+LOCUS_PAD;
     let tx=await gencodeTx(gene,species,loc.chrom,a,b);
     if(!tx.length) tx=await refseqTx(gene,species,loc.chrom,a,b);
-    if(!tx.length){ say("stX",F().noCoding,true); return; }
+    if(!tx.length){ say("stX",(fr)=>F().noCoding,true); return; }
     gene=canonSymbol(tx,gene);
     /* Remembered only once the annotation has confirmed it, in the spelling
        the annotation uses - so the suggestion list never teaches a typo. */
@@ -197,7 +213,7 @@ export async function designPrime(){
       return;
     }
     const mp=C.map[i0];
-    if(!mp){ say("stX",fr?"Position hors de la séquence codante.":"Position outside the coding sequence.",true); return; }
+    if(!mp){ say("stX",(fr)=>fr?"Position hors de la séquence codante.":"Position outside the coding sequence.",true); return; }
     // The edit is written into one contiguous stretch of genomic DNA, so every
     // CDS base it touches must be genomically adjacent and in the same exon.
     // A codon, an insertion point or a deletion straddling a splice junction
@@ -218,7 +234,7 @@ export async function designPrime(){
     }
     const gEdit=mp.g;                       // genomic position of the first edited base
     const geneMinus=C.minus;
-    say("stX",fr?"Recherche des protospacers…":"Searching protospacers…");
+    say("stX",(fr)=>fr?"Recherche des protospacers…":"Searching protospacers…");
 
     // Apply the edit to a genomic window, on the + strand of the genome.
     const applyEdit=(seqPlus,offset)=>{
@@ -270,7 +286,7 @@ export async function designPrime(){
        initial screen, PBS lengths of 9 and 11 nt can be tried"). Shipping five
        lengths turned the advertised 3 PBS x 3 RTT = 9 panel into 15 oligos per
        protospacer, 30 across the pair, which is not what is cited below. */
-    const PBSL=[10,13,15];
+    const PBSL=PBS_LENGTHS;
     /* RTT_MAX is module scope (74 nt, Doman 2022): the old hard reject at 40
        excluded designs its own authors found best. Long RTTs are ranked down,
        not deleted. */
@@ -476,7 +492,6 @@ export async function designPrime(){
        MMR-deficient HEK293T, so this changes the transfection mix, not the
        oligo. */
     const mmrClass = ed.kind==="sub" || ed.kind==="codon" || (edLen>0 && edLen<MMR_MAX_NT);
-    const nDroppedC=cands.filter(c=>c.startsC).length, nPolyT=cands.filter(c=>c.polyT).length;
 
     // Secondary nicking guides, on the strand opposite the pegRNA's.
     //
@@ -538,7 +553,7 @@ export async function designPrime(){
              nick-to-edit distances, where almost every PE3b offset fell under
              15: the tool preferred pegRNAs for which it then reported no PE3b.
              The 100 nt cap was unreachable anyway and is gone. */
-          if(!fromEdited&&(dist<40||dist>90)) continue;
+          if(!fromEdited&&(dist<PE3_MIN||dist>PE3_MAX)) continue;
           // A PE3b guide is only PE3b if its spacer cannot anneal to the
           // UNEDITED allele. Covering the edit is not enough: inserting into
           // a homopolymer, or a change inside a repeat, can leave the edited
@@ -547,7 +562,7 @@ export async function designPrime(){
           if(fromEdited&&(refWin.indexOf(sp)>=0||refWin.indexOf(RC(sp))>=0)) continue;
           out.push({spacer:sp,pam:pm,strand:opp,dist,pe3b:fromEdited,
                     needG:sp[0]!=="G", tRun:tMax(sp),
-                    offBand:!fromEdited&&(dist<50)});
+                    offBand:!fromEdited&&(dist<PE3_GOOD_MIN)});
         }
       };
       const editLenEd = ed.kind==="ins"?ed.ins.length : ed.kind==="codon"?3 : ed.kind==="del"?1 : 1;
@@ -576,7 +591,7 @@ export async function designPrime(){
        ReferenceError spent a test cycle looking like an outage. Only name the
        network when the failure actually came from a fetch. */
     const net = e instanceof TypeError || /fetch|network|NetworkError|Failed to/i.test(e.message||"");
-    say("stX", net ? F().net+" ("+e.message+")"
+    say("stX",(fr)=>net ? F().net+" ("+e.message+")"
                    : (S.lang==="fr"?"Erreur interne — rien n'a été calculé : ":"Internal error, nothing was computed: ")+e.message, true);
     console.error("[prime]",e);
   }
@@ -645,7 +660,7 @@ export function renderPrime(){
   $("xOut").innerHTML=`
     <div class="kv" style="margin-top:4px">
       <div>${fr?"Édition":"Edit"} <b>${what}</b>${ed.note?` · ${ed.note}`:""}</div>
-      <div>${fr?"Transcrit":"Transcript"} <b>${P.ref}</b>${P.refHow&&P.refHow!=="longest"?"":` <span class="chip c-warn" data-tipkey="ex.how" tabindex="0">${fr?"plus long CDS":"longest CDS"}</span>`} · ${fr?"exon":"exon"} ${P.exon||"—"}</div>
+      <div>${fr?"Transcrit":"Transcript"} <b>${P.ref}</b>${P.refHow&&P.refHow!=="longest"?"":` <span class="chip c-warn" data-tipkey="ex.how" tabindex="0">${refHowLabel(P.refHow,fr)}</span>`} · ${fr?"exon":"exon"} ${P.exon||"—"}</div>
       <div>${fr?"Position génomique":"Genomic position"} <b>${P.chrom}:${coord(P.gEdit+1)}</b></div>
       <div>${fr?"Système":"System"} <b>${P.sys.toUpperCase()}</b> · PAM ${P.pamKind}</div>
     </div>

@@ -5,6 +5,7 @@ const emit=(name,detail)=>document.dispatchEvent(new CustomEvent(name,{detail}))
 import {$} from "../core/dom.js";
 import {S} from "../core/state.js";
 import {coord} from "../core/i18n.js";
+import {EXON_PAD} from "../bio/model.js";
 
 export function renderMap(){
   const host=$("geneMap"); if(!host) return;
@@ -53,7 +54,7 @@ export function renderMap(){
   let track2="", legend="";
   if(S.exon&&S.seq){
     const e=S.exon, a0=S.seqStart, b0=S.seqStart+S.seq.length;
-    const H2=130, mid=66, exY=56, exH=20;
+    const H2=130, exY=56, exH=20;
     const X=g=>pad+(W-2*pad)*((g-a0)/(b0-a0));
     const gs=S.guides||[];
     // finalRank is the field the results table ranks on: it is set only for
@@ -130,8 +131,8 @@ export function renderMap(){
     <div class="sorthint"><span data-tipkey="g.map" tabindex="0">${fr?"Modèle du gène — longueur des exons proportionnelle entre eux, introns à largeur fixe. Cliquez un exon pour le cibler."
                              :"Gene model — exon lengths proportional to each other, introns at fixed width. Click an exon to target it."}</span></div>
     ${track2?`<div class="well" style="padding:4px 6px 2px;margin-top:10px">${track2}</div>
-    <div class="sorthint">${fr?"Exon ciblé à l'échelle réelle, avec 50 pb de part et d'autre. Chaque trait est un site de coupure."
-                             :"Target exon at true scale, with 50 bp either side. Each tick is a cut site."}</div>${legend}`:""}`;
+    <div class="sorthint">${fr?"Exon ciblé à l'échelle réelle, avec ${EXON_PAD} pb de part et d'autre. Chaque trait est un site de coupure."
+                             :"Target exon at true scale, with ${EXON_PAD} bp either side. Each tick is a cut site."}</div>${legend}`:""}`;
 
   host.querySelectorAll(".exbox").forEach(r=>{
     r.onclick=()=>{const n=+r.getAttribute("data-exon"); if(n&&(!S.exon||S.exon.n!==n)) emit("exon:choose",{n});};

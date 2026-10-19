@@ -2,7 +2,7 @@ import {RC} from "../bio/seq.js";
 import {$, say, setStep} from "../core/dom.js";
 import {F, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";
-import {scoreSet} from "../bio/score.js";
+import {scoreSet, setAside} from "../bio/score.js";
 import {renderFinal} from "../ui/render.js";
 import {SORT} from "../ui/sort.js";
 
@@ -47,16 +47,16 @@ export function ownExport(text){
 
 export async function loadCrisporFile(file){
   try{
-    say("st4",F().reading(file.name));
+    say("st4",(fr)=>F().reading(file.name));
     const txt=await fileToText(file);
     /* Rejected before it reaches the textarea: dropping it there would leave
        the wrong table sitting in the box, ready to be parsed by hand. */
-    if(ownExport(txt)){ say("st4",F().ownExport(file.name),true); return; }
+    if(ownExport(txt)){ say("st4",(fr)=>F().ownExport(file.name),true); return; }
     const box=$("crisporIn"); if(box) box.value=txt;
     S.fileGuides=file.name;
     showLoadedFiles();
-    say("st4",F().fileReady(file.name));
-  }catch(e){ say("st4",F().fileFail,true); }
+    say("st4",(fr)=>F().fileReady(file.name));
+  }catch(e){ say("st4",(fr)=>F().fileFail,true); }
 }
 
 /* The names stay on screen, not just in the status line, which the next
@@ -135,31 +135,31 @@ function parseOfftargets(text){
 
 export async function loadOfftargetFile(file){
   try{
-    say("st4",F().reading(file.name));
+    say("st4",(fr)=>F().reading(file.name));
     const txt=await fileToText(file);
     const lines=txt.split(/\r?\n/);
     const bad=metaProblem(readMeta(lines));
-    if(bad){ say("st4",bad,true); return; }
+    if(bad){ say("st4",(fr)=>bad,true); return; }
     const agg=parseOfftargets(txt);
-    if(!agg){ say("st4",F().offtFail,true); return; }
+    if(!agg){ say("st4",(fr)=>F().offtFail,true); return; }
     S.offt=agg;
     S.fileOfft=file.name;
     showLoadedFiles();
     const n=Object.keys(agg).length;
     // Also no longer re-ranks on its own: the user asks for the ranking.
-    say("st4",F().offtReady(n));
+    say("st4",(fr)=>F().offtReady(n));
     if($("otState")) $("otState").textContent=F().offtLoaded(n);
-  }catch(e){ say("st4",F().offtFail,true); }
+  }catch(e){ say("st4",(fr)=>F().offtFail,true); }
 }
 
 export function parseCrispor(rawIn){
   const raw=String(rawIn!=null?rawIn:$("crisporIn").value).trim();
-  if(!raw){say("st4",F().parseFail,true);return;}
-  if(ownExport(raw)){say("st4",F().ownExport(),true);return;}
+  if(!raw){say("st4",(fr)=>F().parseFail,true);return;}
+  if(ownExport(raw)){say("st4",(fr)=>F().ownExport(),true);return;}
   const lines=raw.split(/\r?\n/).filter(l=>l.trim());
   const meta=readMeta(lines);
   const bad=metaProblem(meta);
-  if(bad){say("st4",bad,true);return;}
+  if(bad){say("st4",(fr)=>bad,true);return;}
   const locusNote=meta.position?(meta.genome||S.cfg.species):"";
   S.guidesRaw=raw;
   let hdrIdx=lines.findIndex(l=>/targetseq|guideseq|guideid/i.test(l));
@@ -173,7 +173,7 @@ export function parseCrispor(rawIn){
   const iDoe=find("doench","rule set","azimuth","deephf");
   const iOof=find("out-of-frame","outofframe","out of frame");
   const iOff=find("offtargetcount","off-target count","mismatch");
-  if(iSeq<0){say("st4",F().parseFail,true);return;}
+  if(iSeq<0){say("st4",(fr)=>F().parseFail,true);return;}
 
   const map=new Map();
   for(let i=hdrIdx+1;i<lines.length;i++){
@@ -193,7 +193,7 @@ export function parseCrispor(rawIn){
     const offTotal=nums.length===1?nums[0]:null;
     map.set(s,{cfd:num(iCfd),mit:num(iMit),rs2:num(iDoe),oof:num(iOof),mm,offTotal});
   }
-  if(!map.size){say("st4",F().noRows,true);return;}
+  if(!map.size){say("st4",(fr)=>F().noRows,true);return;}
 
   const pool=S.guides.filter(g=>!g.fails.length);
   let matched=0;
@@ -239,18 +239,18 @@ export function parseCrispor(rawIn){
     }
     return Object.assign({},g,{cfd,mit,rs2,oofFinal,mm,offTotal,exon3,exon3Genes,gateFail,unverified,notScored,why});
   });
-  if(!matched){say("st4",F().noMatch,true);return;}
+  if(!matched){say("st4",(fr)=>F().noMatch,true);return;}
 
   /* Score the SURVIVORS against each other. Scoring the whole table would put
      rejected guides into the normalisation range and move everyone else, and
      the exon term is gone entirely - it is identical within an exon, so it
      ranked nothing. A rejected guide still gets a number so the table can show
      what a gate spared you, but it is computed on the same scale. */
-  const live=out.filter(g=>!g.gateFail&&!g.notScored);
+  const live=out.filter(g=>!setAside(g));
   const ref=live.length?live:out.filter(g=>!g.notScored);
   const sc=scoreSet(ref);
-  const lo={}, hi={};
-  ["rs2","cfd","oof"].forEach(k=>{ const r=sc.terms[k]; if(r){ lo[k]=r.lo; hi[k]=r.hi; } });
+  /* Two objects were built here from sc.terms and read by nothing. They
+     looked as if per-term ranges fed the display; they did not. */
   const one=g=>{
     const row={rs2:g.rs2,cfd:g.cfd,oof:g.oofFinal};
     return scoreSet(ref.concat([row])).scores.pop();
@@ -274,7 +274,7 @@ export function parseCrispor(rawIn){
      so the two labels contradicted each other on screen. A tier advances when
      the score drops by more than the noise band OR when the risk class changes,
      which keeps tier monotonic with rank by construction. */
-  const ranked=out.filter(g=>!g.gateFail&&!g.notScored);
+  const ranked=out.filter(g=>!setAside(g));
   let tier=0, anchor=null, anchorRisk=null;
   ranked.forEach(g=>{
     const rk=risky(g);
@@ -282,8 +282,8 @@ export function parseCrispor(rawIn){
     g.tier=tier;
   });
   S.tieMax=tier;
-  let k=0; out.forEach(g=>{ if(!g.gateFail&&!g.notScored) g.finalRank=++k; });
+  let k=0; out.forEach(g=>{ if(!setAside(g)) g.finalRank=++k; });
   SORT.final=null;
   S.final=out;renderFinal();setStep(5);
-  say("st4", locusNote?F().parsedOk(matched,locusNote):F().parsed(matched));
+  say("st4",(fr)=>locusNote?F().parsedOk(matched,locusNote):F().parsed(matched));
 }

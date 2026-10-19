@@ -43,15 +43,15 @@
  * about what ships, and nothing here should be read as if it were.
  * ======================================================================== */
 
-import {gates,tRun,scanPAM,NUCLEASES} from "../js/bio/nucleases.js";
+import {gates, tRun, scanPAM, identifySite, SPACER_LENGTHS, NUCLEASES, GC_SEVERE} from "../js/bio/nucleases.js";
 import {allIdx,guideGeom,tRunCell} from "../js/tabs/guide.js";
-import {bestPair,delWindow,minPossibleDel,sharedPcr} from "../js/tabs/excision.js";
+import {EXON_CLEAR, bestPair, delWindow, minPossibleDel, sharedPcr} from "../js/tabs/excision.js";
 import {dimer3,primerStats} from "../js/bio/primers.js";
-import {tMax,polyRank,typeIIS,nickFromPam,RTT_MAX as RTT_MAX_LIVE} from "../js/tabs/prime.js";
+import {tMax, polyRank, typeIIS, nickFromPam, RTT_MAX as RTT_MAX_LIVE, PBS_LENGTHS, PE3_MIN, PE3_MAX, PE3_GOOD_MIN} from "../js/tabs/prime.js";
 import {BE_EDITOR,BE_WINDOW} from "../js/tabs/base.js";
-import {scoreSet,tiers,WEIGHTS} from "../js/bio/score.js";
+import {scoreSet, WEIGHTS, setAside} from "../js/bio/score.js";
 import {chips} from "../js/data/variants.js";
-import {readFileSync, readdirSync} from "fs";
+import {existsSync, readFileSync, readdirSync} from "fs";
 import {buildHash,storedVersion,pkgVersion} from "./stamp.mjs";
 import {RC as RC2, baeSplit} from "../js/bio/seq.js";
 import {T} from "../js/core/i18n.js";
@@ -62,6 +62,8 @@ import {nearNames,aliasOf,locateGene,geneSuggestions} from "../js/data/ucsc.js";
 import {ownExport} from "../js/io/crispor.js";
 import {fitCols, versionLabel} from "../js/io/export.js";
 import {pairFlips, weightSweep} from "./sensitivity.mjs";
+import {EXON_PAD, NMD_PENULT_NT} from "../js/bio/model.js";
+import {G_POSSIBLE, G_TOO_LONG} from "../js/bio/gdna.js";   // TA_QPCR/TM_MARGIN arrivent deja par le destructuring ligne 382
 
 let n=0,p=0,group="";
 const G=t=>{group=t;console.log("\n"+t);};
@@ -106,8 +108,9 @@ near("a term constant across survivors is dropped",r.scores[0]-r.scores[1],100,0
 near("a missing term does not crash",scoreSet([{rs2:null,cfd:90,oof:60},{rs2:null,cfd:50,oof:20}]).scores[0],100,0.01);
 ok("an identical set is flat",scoreSet([{rs2:60,cfd:80,oof:40},{rs2:60,cfd:80,oof:40}]).flat===true);
 ok("a single guide is flat",scoreSet([{rs2:60,cfd:80,oof:40}]).flat===true);
-eq("tiers group predictor noise",tiers([78,76,75,60,59],4),[1,1,1,2,2]);
-eq("tiers keep real gaps apart",tiers([90,70,50],4),[1,2,3]);
+/* Two assertions on tiers() lived here. The function is gone: it was the
+   score-only tier rule, exported from js/bio/score.js, called by nothing in
+   js/, and shipping with the exact bug js/io/crispor.js documents. */
 
 G("MIRROR of crispor.js:128,269 - exonic off-targets: gene name kept, guide demoted");
 const gene=d=>d.replace(/^exon[:\s]*/i,"").split(/[\s,;(]/)[0].trim();
@@ -160,7 +163,17 @@ G("Pipeline: AT-rich windows, all seven nucleases");
    a number that moves on its own cannot be used to compare two versions of the
    code, and this suite's whole method is to compare. */
 let aSeed=20261015;
-const arnd=()=>((aSeed=(aSeed*1103515245+12345)&0x7fffffff)/0x7fffffff);
+/* Written as a plain LCG, it was not one: aSeed*1103515245 reaches 2.4e18,
+   past 2^53, so the low bits were lost in double arithmetic BEFORE the mask
+   and the period collapsed to 13 724. At 4000 draws the fixture never
+   wrapped and was statistically indistinguishable from random - 0 repeated
+   12-mers against 4 for a crypto-random control, 29.95 % GC against 30.30 % -
+   so nothing was wrong with it, and nothing would have been until somebody
+   lengthened it. Math.imul keeps the multiply in 32 bits, which is the LCG
+   this line always meant: period past 5 000 000. Swapping it changed the
+   printed counts once and not one assertion, because every assertion drawn
+   from this fixture is relative or ranged. */
+const arnd=()=>((aSeed=(Math.imul(aSeed,1103515245)+12345)&0x7fffffff)/0x7fffffff);
 const rnd=(len,gc)=>{let s="";for(let i=0;i<len;i++){const q=arnd();
   s+= q<gc/2?"G":q<gc?"C":q<gc+(1-gc)/2?"A":"T";}return s;};
 const seq=rnd(4000,0.30);
@@ -189,6 +202,107 @@ for(const k of Object.keys(NUCLEASES)){
   catch(e){ allNuc=false; det.push(k+":ERR"); }
 }
 ok("all seven nucleases scan and gate — "+det.join(" "),allNuc);
+/* The AT-rich fixture above is drawn from an LCG whose multiply exceeds 2^53
+   in double arithmetic, so it is not a true LCG and its period is 13724 - it
+   does not wrap at 4000 draws, and every 20-mer in the fixture is distinct
+   today. Asserted, because the day somebody lengthens the fixture past that
+   period the sequence starts repeating itself, every "unique spacer" claim
+   below becomes false, and nothing else in this suite would notice. */
+ok("the fixture contains no repeated 20-mer, so a spacer identifies one site",
+   (()=>{const S=new Set();for(let i=0;i+20<=seq.length;i++)S.add(seq.slice(i,i+20));
+     return S.size===seq.length-19;})(),seq.length-19);
+
+G("A pasted spacer says which nuclease it came from, and where it cuts");
+/* js/tabs/primers.js and js/tabs/qpcr.js take a spacer the user PASTES, with
+   no nuclease selector anywhere on those two tabs. They used to truncate it
+   with raw.slice(0,20) and place the cut with two literals, pos+17 and pos+2
+   - SpCas9 with a 20 nt spacer, written by hand. Measured against scanPAM on
+   a 60 kb window: 0 nt of error for the four SpCas9 variants, 1 nt for
+   SaCas9, 2 nt for Cas12a. The amplicon windows (150-310 bp before the cut,
+   280 after) absorb that completely, but two things do not - the cut is
+   PRINTED as a genomic coordinate and exported to the workbook, and
+   js/tabs/qpcr.js keeps only the junctions with J.at > cutM, a discrete test
+   that 2 nt can flip.
+
+   identifySite is the inverse of scanPAM, so the two are checked against each
+   other here: every site the scanner finds must be recoverable from its
+   spacer alone. The fixture uses mulberry32 rather than the LCG above,
+   because at 20 kb that LCG wraps and the duplicate spacers it creates are
+   rightly refused as ambiguous - which looks like a defect and is not. */
+{
+  const mk=a0=>()=>{a0|=0;a0=a0+0x6D2B79F5|0;let t=Math.imul(a0^a0>>>15,1|a0);
+    t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
+  const R2=mk(20261018);
+  let D=""; for(let i=0;i<20000;i++) D+="ACGT"[Math.floor(R2()*4)];
+  const per=[];
+  let wrong=0, total=0, refused=0;
+  for(const k of Object.keys(NUCLEASES)){
+    const sites=scanPAM(D,0,0,D.length,k);
+    let good=0;
+    for(const g of sites){
+      total++;
+      const r=identifySite(D,g.spacer);
+      if(!r.ok){ refused++; continue; }
+      if(r.cut===g.cut&&r.strand===g.strand&&r.nucs.includes(k)) good++; else wrong++;
+    }
+    per.push(`${k}:${good}/${sites.length}`);
+  }
+  ok(`every site the scanner finds is recoverable from its spacer alone (${total} sites) — `+per.join(" "),
+     wrong===0&&total>1000,{total,wrong,refused});
+  /* The two the literals got wrong. Named one at a time, so a regression says
+     WHICH geometry drifted instead of only that something did. */
+  for(const k of ["sa","cas12a"]){
+    const z=NUCLEASES[k], sites=scanPAM(D,0,0,D.length,k).slice(0,200);
+    const old=sites.map(g=>{
+      const f=D.indexOf(g.spacer), rr=D.indexOf(RC2(g.spacer));
+      const plus=f>=0, pos=plus?f:rr;
+      return (plus?pos+17:pos+2)-g.cut;          // the literals, as they stood
+    });
+    const now=sites.map(g=>{const r=identifySite(D,g.spacer); return r.ok?r.cut-g.cut:NaN;});
+    ok(`${z.label}: spacer ${z.spacer} nt, the old literals were off by ${[...new Set(old)].sort().join("/")} nt, identifySite by 0`,
+       sites.length>20&&now.every(v=>v===0)&&old.some(v=>v!==0),
+       {n:sites.length,old:[...new Set(old)],now:[...new Set(now)]});
+  }
+  /* Refusals. The instruction was to refuse rather than fall back on SpCas9,
+     so each refusal is named and checked - a silent default is the defect. */
+  const c12=scanPAM(D,0,0,D.length,"cas12a")[0];
+  ok("a Cas12a guide cut to 20 nt is refused, not read as SpCas9",
+     (()=>{const r=identifySite(D,c12.spacer.slice(0,20));
+       return !r.ok||r.cut!==c12.cut;})(),c12&&c12.spacer);
+  /* Three refusals that must stay distinguishable, because each sends the
+     reader to a different mistake: wrong gene or species; spacer pasted with
+     its PAM still attached, or the wrong strand; a length that is no
+     nuclease's spacer. A single "invalid" would hide all three. */
+  ok("a spacer absent from the locus says so, rather than blaming the PAM",
+     identifySite(D,"ACGTACGTACGTACGTACGT").why==="absent");
+  ok("a spacer present but unflanked blames the PAM, not the locus",
+     (()=>{const g=scanPAM(D,0,0,D.length,"wt")[0];
+       /* the same protospacer in a locus where nothing valid follows it */
+       /* ACA defeats all three 20 nt PAMs at once: NGG and NGN need a G in
+          position 2, NRN needs A or G, and this has a C. */
+       return identifySite(g.spacer+"ACATTTTTTT",g.spacer).why==="nopam";})());
+  ok(`a length that is no spacer length is named as that (${SPACER_LENGTHS.join("/")} nt)`,
+     identifySite(D,"ACGTACGTACGTACGTACGTAC").why==="length");
+  /* Below the shortest spacer is a fragment, not a wrong enzyme - a separate
+     reason, because the two send the reader to different corrections, and
+     tools/e2e-qpcr-base.mjs pins the shorter sentence on screen. */
+  ok("a fragment shorter than any spacer is called too short, not mis-sized",
+     identifySite(D,"ACGT").why==="short");
+  /* A repeat carrying the same protospacer twice: nothing in the pasted
+     sequence can say which copy was edited, so the old behaviour - take
+     indexOf's first hit and print its coordinate - was a coin toss presented
+     as a measurement. */
+  ok("a protospacer present twice in the locus is refused as ambiguous, not resolved to the first hit",
+     (()=>{const g=scanPAM(D,0,0,D.length,"wt")[0];
+       const unit=g.spacer+D.slice(D.indexOf(g.spacer)+20,D.indexOf(g.spacer)+23);
+       const twin=D+"TTTTTTTTTT"+unit+"TTTTTTTTTT";
+       const r=identifySite(twin,g.spacer);
+       return !r.ok&&r.why==="ambiguous"&&r.n===2;})());
+  ok("the nuclease name is not claimed when several share the geometry",
+     (()=>{const g=scanPAM(D,0,0,D.length,"wt")[0], r=identifySite(D,g.spacer);
+       return r.ok&&r.nucs.length>1&&r.nucs.includes("wt");})());
+}
+
 
 G("MIRROR of render.js:385 - absolute floor: a relative 100 must not imply quality");
 /* Mirrors the condition in renderFinal. The regression it guards: relative
@@ -270,7 +384,12 @@ const litNum=(name)=>{
   if(!m) throw new Error("constant "+name+" not found in js/tabs/prime.js");
   return Number(m[1]);
 };
-const PBSL=litArr("PBSL"), RTT_MAX=litNum("RTT_MAX");
+/* Imported, not scraped. litArr/litNum read these out of the source text
+   because they were locals inside designPrime; PBS_LENGTHS is exported now,
+   and RTT_MAX always was - tools/test.mjs:42 already imports it as
+   RTT_MAX_LIVE. Scraping a constant that can be imported is the same mistake
+   as mirroring a function that could be called. */
+const PBSL=PBS_LENGTHS, RTT_MAX=RTT_MAX_LIVE;
 ok("substitution starts at the protocol's 7 nt minimum",homoFor(0)[0]===7);
 ok("edits >=5 nt start at the protocol's ~20 nt minimum",homoFor(6)[0]===20);
 ok("every indel>=5 option now meets 20 nt",homoFor(9).every(h=>h>=20),JSON.stringify(homoFor(9)));
@@ -502,6 +621,19 @@ ok("a 3' arm at the blocking threshold blocks, one base longer does not",
 ok("arms between the two thresholds are flagged partial, not silently cleared",
    [...Array(ARM_PRIMES-ARM_BLOCK-1)].every((_,i)=>
      call(AT-9,AT+ARM_BLOCK+i,400,480,81).gPartial===true),{ARM_BLOCK,ARM_PRIMES});
+/* gPartial used to carry `!gBlock` as a third conjunct. It was dropped because
+   run3>ARM_BLOCK already excludes gBlock, and that claim is only worth making
+   if it is checked: over every arm length the function can see, the two
+   verdicts must never both be true, and they must never both be false while
+   the run is inside the partial band. Mutation-checked - putting `!gTm` back
+   as `gTm` makes this fail at ARM_BLOCK+1. */
+ok("blocked and partial are mutually exclusive at every arm length",
+   (()=>{const both=[];
+     for(let a=0;a<=ARM_PRIMES+6;a++){
+       const r=call(AT-9,AT+a,400,480,81);
+       if(r&&r.gBlock&&r.gPartial) both.push(a);
+     }
+     return both.length===0;})(),{ARM_BLOCK,ARM_PRIMES});
 ok("an arm at the priming threshold is neither blocked nor partial",
    call(AT-9,AT+ARM_PRIMES-1,400,480,81).gPartial===false
    &&call(AT-9,AT+ARM_PRIMES-1,400,480,81).gBlock===false,{ARM_PRIMES});
@@ -591,19 +723,53 @@ ok("a pool of one stays one",pick([mkP(427,0)]).picked.length===1);
      JSON.stringify(w2.picked.map(p=>!!p.independent)));
 }
 
-/* The three 3'-end terms the Sanger tab scores and this tab ignored. They are
-   computed by the same primerStats, so the omission was silent. */
+/* The three 3'-end terms. They were written out in THREE tabs - Sanger,
+   RT-qPCR and Excision - and these assertions used to look for the spellings
+   ".clamp?", ".run>=4" and ".last5>3" in each file. That worked while the
+   code was duplicated and broke the moment it stopped being: the terms now
+   live in one exported endPenalty(), which is the fix those assertions were
+   written to protect. Tested by CALLING it, and by checking the three tabs
+   reach it. */
 const qpcrSrc=readFileSync("js/tabs/qpcr.js","utf8");
 const sangerSrc=readFileSync("js/tabs/primers.js","utf8");
-/* Strip comments first: the word "clamp" appears in the comment explaining the
-   fix, so a bare includes() passed even with the scoring removed. Matching
-   CODE only is the difference between a test and a reassurance. */
-const codeOnly=t=>t.replace(/\/\*[\s\S]*?\*\//g,"").replace(/\/\/[^\n]*/g,"");
-const qCode=codeOnly(qpcrSrc), sCode=codeOnly(sangerSrc);
-for(const [term,why] of [[".clamp?","a 3' GC clamp"],[".run>=4","a homopolymer run"],[".last5>3","a GC-rich last five"]]){
-  const inSanger=sCode.includes(term), inQpcr=qCode.includes(term);
-  ok(`RT-qPCR scores ${why}, as the Sanger tab does`,inSanger&&inQpcr,
-     JSON.stringify({sanger:inSanger,qpcr:inQpcr}));
+{
+  const {endPenalty,END_RUN_MIN,END_LAST5_MAX}=await import("../js/bio/primers.js");
+  const P=(clamp,run,last5)=>({clamp,run,last5});
+  const clean=P(true,1,1);
+  ok("a clean pair of ends costs nothing",endPenalty(clean,clean)===0,endPenalty(clean,clean));
+  ok("a missing GC clamp costs, on either primer",
+     endPenalty(P(false,1,1),clean)===1&&endPenalty(clean,P(false,1,1))===1,
+     [endPenalty(P(false,1,1),clean),endPenalty(clean,P(false,1,1))].join("/"));
+  ok(`a homopolymer run of ${END_RUN_MIN} costs more than a clamp, and ${END_RUN_MIN-1} costs nothing`,
+     endPenalty(P(true,END_RUN_MIN,1),clean)===1.5
+     &&endPenalty(P(true,END_RUN_MIN-1,1),clean)===0,
+     [endPenalty(P(true,END_RUN_MIN,1),clean),endPenalty(P(true,END_RUN_MIN-1,1),clean)].join("/"));
+  ok(`a last five above ${END_LAST5_MAX} costs, at ${END_LAST5_MAX} it does not`,
+     endPenalty(P(true,1,END_LAST5_MAX+1),clean)===1
+     &&endPenalty(P(true,1,END_LAST5_MAX),clean)===0,
+     [endPenalty(P(true,1,END_LAST5_MAX+1),clean),endPenalty(P(true,1,END_LAST5_MAX),clean)].join("/"));
+  ok("...and the three terms add up on one primer",
+     endPenalty(P(false,END_RUN_MIN,END_LAST5_MAX+1),clean)===3.5,
+     endPenalty(P(false,END_RUN_MIN,END_LAST5_MAX+1),clean));
+  const codeOnly=t=>t.replace(/\/\*[\s\S]*?\*\//g,"").replace(/\/\/[^\n]*/g,"");
+  const users=["js/tabs/primers.js","js/tabs/qpcr.js","js/tabs/excision.js"]
+    .filter(f=>/endPenalty\s*\(/.test(codeOnly(readFileSync(f,"utf8"))));
+  ok("all three tabs score their ends through the same function",
+     users.length===3,users.join(", "));
+  /* Looks for the PENALTY SHAPE, not the threshold. A tab may legitimately
+     compare against END_RUN_MIN again to draw a warning chip - that is a
+     display, not a second score - so matching the bare threshold reported
+     primers.js for a chip it was right to draw. The thing that must not come
+     back is a hand-rolled clamp?0:1 sum. */
+  const rogue=["js/tabs/primers.js","js/tabs/qpcr.js","js/tabs/excision.js"]
+    .filter(f=>/\.clamp\s*\?\s*0\s*:\s*1/.test(codeOnly(readFileSync(f,"utf8"))));
+  ok("...and none of them has kept a hand-rolled copy of the sum",
+     rogue.length===0,rogue.join(", "));
+  /* And the threshold itself is read, never typed, wherever it is compared. */
+  const typed=["js/tabs/primers.js","js/tabs/qpcr.js","js/tabs/excision.js"]
+    .filter(f=>/\.run\s*>=\s*4\b/.test(codeOnly(readFileSync(f,"utf8"))));
+  ok("...and no tab types the run threshold instead of reading it",
+     typed.length===0,typed.join(", "));
 }
 /* The reverse primer is now chosen to match the forward one, not taken as the
    first length that passes - which was always the shortest, hence the coolest
@@ -1356,6 +1522,17 @@ G("Finding the gene: suggestions from the failed lookup, and nothing stored");
        (html.match(/id="f-cite"[\s\S]{0,220}/)||["(absent)"])[0].slice(0,220));
     ok("...which is what the stylesheet selects",
        /#f-cite\+\.build\{[^}]*display:inline/.test(readFileSync("css/app.css","utf8")));
+    /* The licence is a claim about what a reader may do with the code, so it
+       is checked like every other claim here: the sentence on screen, the
+       file it points to, and the metadata must all name the same licence.
+       Its own element rather than a longer credit line, so the credit
+       assertions above stay about authorship. */
+    ok("the footer states the licence, in both languages",
+       ["fr","en"].every(l=>/Apache 2\.0/.test(T[l]["f-licence"]||"")
+                          &&/MIT/.test(T[l]["f-licence"]||"")),
+       [T.fr["f-licence"],T.en["f-licence"]].join(" | "));
+    ok("...and f-licence is an element id, so applyLang fills it",
+       /id="f-licence"/.test(html));
     ok("the footer invites a remark, in both languages",
        !!T.fr["f-contact-lead"]&&!!T.en["f-contact-lead"],
        [T.fr["f-contact-lead"],T.en["f-contact-lead"]].join(" | "));
@@ -1411,12 +1588,27 @@ G("Every score column says, first, which way it reads");
     ok(`${k} exists`,i>=0);
     blocks[k]=tips.slice(i,tips.indexOf("},",i));
   }
+  /* A tooltip value may be a quoted string, a template literal, or a function
+     returning one. Matching only the quoted form made this helper read "" for
+     r.gc the moment it started interpolating GC_SEVERE, so the assertion
+     failed on a correct edit rather than on the prose it is about. Written as
+     three literal patterns, not a built RegExp: the escaping of a built one is
+     exactly what broke here first. */
   const opensWith=(k,re)=>{
     const b=blocks[k];
-    const fr=(b.match(/\bfr:"([^"]{0,110})/)||[])[1]||"";
-    const en=(b.match(/\ben:"([^"]{0,110})/)||[])[1]||"";
+    const grab=(q,t)=>{
+      const m=b.match(q);
+      return m?m[1]:(t?t(b):"");
+    };
+    const fr=grab(/\bfr:"([^"]{0,140})/)
+          ||grab(/\bfr:`([\s\S]{0,140})/)
+          ||grab(/\bfr:\(\)=>`([\s\S]{0,140})/);
+    const en=grab(/\ben:"([^"]{0,140})/)
+          ||grab(/\ben:`([\s\S]{0,140})/)
+          ||grab(/\ben:\(\)=>`([\s\S]{0,140})/);
     return re.test(fr)&&re.test(en);
   };
+
   for(const k of ["f.rs2","f.cfd","f.mit","f.S","g.oof","r.oof","f.fs","r.forecast"])
     ok(`${k} opens by saying 100 is best`,opensWith(k,/100/),blocks[k].slice(0,60));
   for(const k of ["g.oof","r.oof","f.fs","r.forecast"])
@@ -1535,7 +1727,15 @@ G("The Méthode page describes the tool that exists");
        module where possible; RTT_MAX here is the value tools/test.mjs:265
        already parses out of the source, and :280 pins it against the live
        export, so the two cannot disagree. */
-    const CONSTS={RTT_MAX, MMR_MAX_NT:litNum("MMR_MAX_NT")};
+    /* Every constant the Method prose may interpolate. An interpolation this
+       map cannot resolve used to leave a blank where a number should be, and
+       the parity assertion then reported en[] fr[50] - a confusing way of
+       saying "I do not know this name". Unresolved names are now their own
+       assertion, below, and parity is only judged on text this map can read. */
+    const CONSTS={RTT_MAX, MMR_MAX_NT:litNum("MMR_MAX_NT"),
+                  NMD_PENULT_NT, EXON_PAD, TA_QPCR, TM_MARGIN,
+                  PE3_MIN, PE3_MAX, PE3_GOOD_MIN,
+                  G_TOO_LONG, G_POSSIBLE};
     const enText=id=>{
       const m=blk.match(new RegExp('"'+id+'":\\s*([`"])([\\s\\S]*?)\\1\\s*,'));
       return m?m[2]:null;
@@ -1564,6 +1764,41 @@ G("The Méthode page describes the tool that exists");
     ok("every documented Method id is readable in both languages",
        reachable.length===ids.length,
        ids.filter(i=>!reachable.includes(i)).join(","));
+    /* An interpolation naming something CONSTS does not hold is a hole in
+       this guard, not a difference between the languages. Reported as itself. */
+    const unresolved=[];
+    for(const i of reachable) for(const t of [enText(i),frText(i)])
+      for(const m of String(t).matchAll(/\$\{(\w+)\}/g))
+        if(!(m[1] in CONSTS)) unresolved.push(i+":"+m[1]);
+    ok("every constant the Method text interpolates is known to this check",
+       unresolved.length===0,
+       [...new Set(unresolved)].join(", ")+" - add it to CONSTS");
+    /* Length, not just digits. The same measurement the tooltips get: the
+       Method page sits at an en/fr ratio of 0.93, and a paragraph far off
+       that has lost or gained content. Headings are exempt - under 40
+       characters the ratio is noise, and "The gates" for "Les criteres
+       eliminatoires" is normal English terseness, not a loss. */
+    {
+      const plain=t=>String(t)
+        .replace(/\\u([0-9a-fA-F]{4})/g,(_,h)=>String.fromCharCode(parseInt(h,16)))
+        .replace(/\$\{[^}]*\}/g,"N").replace(/<[^>]*>/g,"").trim();
+      const body=reachable.map(i=>({i,f:plain(frText(i)).length,e:plain(enText(i)).length}))
+                          .filter(x=>x.f>=40);
+      const rs=body.map(x=>x.e/x.f).sort((a,b)=>a-b);
+      const md=rs[Math.floor(rs.length/2)];
+      const bad=body.filter(x=>{const r=x.e/x.f; return r<md*0.75||r>md*1.3;});
+      ok("no Method paragraph is far shorter or longer in one language",
+         bad.length===0,
+         bad.map(x=>`${x.i} fr${x.f}/en${x.e} ratio ${(x.e/x.f).toFixed(2)} vs median ${md.toFixed(2)}`)
+            .join(" ;; "));
+      const twice=reachable.filter(i=>plain(frText(i))===plain(enText(i))&&plain(frText(i)).length>40);
+      ok("...and none is the same text twice, left untranslated",
+         twice.length===0,twice.join(", "));
+      const hasComb=t=>new RegExp("[\u0300-\u036f]").test(plain(t));
+      const comb=reachable.filter(i=>hasComb(frText(i))!==hasComb(enText(i)));
+      ok("...and no combining mark appears in one language only",
+         comb.length===0,comb.join(", ")+" - the EXON formula carried U+0338 in English only");
+    }
     const off=reachable.filter(i=>numsOf(enText(i))!==numsOf(frText(i)));
     ok("...and states the same numbers in both",off.length===0,
        off.map(i=>`${i}: en[${numsOf(enText(i))}] fr[${numsOf(frText(i))}]`).join(" ;; "));
@@ -1582,6 +1817,160 @@ G("The Méthode page describes the tool that exists");
        &&!/15 nt.{0,60}(double|cassure)/i.test(frText("m-p12")||""),
        "prime.js:533 records that this rule was removed");
   }
+}
+
+G("Every term exists in both languages, whichever way it is bound");
+/* The standing rule on this project is that a term changed anywhere is
+   changed everywhere. The guard that existed only covered keys posted with
+   data-i18n="..." in index.html - and that is the MINORITY mechanism. Most
+   keys are bound by element id, which applyLang resolves by walking the
+   dictionary, and for those nothing checked that the two languages agreed.
+   Proven by deleting the English half of f-licence: the data-i18n guard
+   passed, and only the one assertion written for that key by hand caught it.
+   These three check every key, however it is bound. */
+{
+  const keys=[...new Set([...Object.keys(T.fr),...Object.keys(T.en)])];
+  const missing=keys.filter(k=>!(k in T.fr)||!(k in T.en));
+  ok(`all ${keys.length} dictionary keys exist in both languages`,
+     missing.length===0,missing);
+  /* A key added to both dictionaries with the French pasted into the English
+     slot passes the test above and is exactly the mistake worth catching.
+     Nine entries really are the same word in both languages; they are listed
+     so the tenth has to be argued for rather than slipped in. */
+  const SAME=new Set(["tabDesign","tabPrimers","tabExc","tabBase","tabPrime","tabQpcr",
+                      "l-annot","l-rannot","f-contact"]);
+  const twins=keys.filter(k=>typeof T.fr[k]==="string"&&T.fr[k]===T.en[k]&&!SAME.has(k));
+  ok(`no entry is identical in both languages beyond the ${SAME.size} that really are the same word`,
+     twins.length===0,twins);
+  /* And the half-translation: an English entry still carrying French. */
+  const FRENCH=/[\u00e9\u00e8\u00ea\u00e0\u00e7\u00f9\u0153\u00ef\u00ee\u00f4\u00fb]|\b(le|la|les|des|une|dans|pour|avec|sur|est|sont|cette|aucun|aucune|vers)\b/i;
+  const leftFrench=keys.filter(k=>typeof T.en[k]==="string"&&FRENCH.test(T.en[k]));
+  ok("no English entry is left in French",leftFrench.length===0,
+     leftFrench.map(k=>k+": "+String(T.en[k]).slice(0,60)));
+}
+
+G("UCSC is asked once per question, not once per click");
+/* Measured in Chrome before this cache existed, on one gene and three exon
+   clicks with a revisit: 16 requests for 10 distinct URLs, six of them
+   byte-identical repeats - the locus sequence and the two variant tracks
+   each fetched three times. UCSC's own guidance is about one request per
+   second, and a user comparing exons blew past that for nothing. */
+{
+  const {jget}=await import("../js/data/ucsc.js");
+  const {fetchDomains}=await import("../js/data/uniprot.js");
+  const {resetFetchCache:resetJget}=await import("../js/data/cache.js");
+  const real=globalThis.fetch;
+  const stub=(body,fail)=>{ const log=[];
+    globalThis.fetch=async u=>{ log.push(String(u));
+      if(fail&&log.length<=fail) return {ok:false,status:500};
+      return {ok:true,json:async()=>JSON.parse(JSON.stringify(body))}; };
+    return log; };
+  try{
+    /* The repeat that was measured. */
+    resetJget();
+    let log=stub({dna:"ACGT"});
+    const a=await jget("/getData/sequence",{genome:"hg38",chrom:"chr12",start:1,end:5});
+    const b=await jget("/getData/sequence",{genome:"hg38",chrom:"chr12",start:1,end:5}); // hit
+    ok("the same question is asked of UCSC once, not twice",log.length===1,log.length);
+    ok("...and the second caller gets the same answer",JSON.stringify(a)===JSON.stringify(b));
+    /* Two callers must not share one object: js/tabs/* keep what they get.
+       The object to corrupt is a CACHE HIT's, not the first call's - the miss
+       path parses fresh whatever the cache stores, so mutating `a` proves
+       nothing and this assertion passed under a planted shared-object cache
+       until it was pointed at `b`. */
+    b.dna="MUTATED";
+    const c=await jget("/getData/sequence",{genome:"hg38",chrom:"chr12",start:1,end:5});
+    ok("...on its own object, so one caller cannot corrupt the next",c.dna==="ACGT",c.dna);
+    /* Parameter order is a spelling, not a different question. */
+    resetJget(); log=stub({x:1});
+    await jget("/getData/track",{genome:"hg38",track:"rmsk",chrom:"chr1"});
+    await jget("/getData/track",{chrom:"chr1",track:"rmsk",genome:"hg38"});
+    ok("the same question spelled in another order is still one request",log.length===1,log.length);
+    /* A different question still costs a request. */
+    await jget("/getData/track",{genome:"hg38",track:"rmsk",chrom:"chr2"});
+    ok("...and a different one still costs a request",log.length===2,log.length);
+    /* Two simultaneous callers - which js/data/variants.js now creates. */
+    resetJget(); log=stub({y:2});
+    const [p,q]=await Promise.all([jget("/list/ucscGenomes",{}),jget("/list/ucscGenomes",{})]);
+    ok("two callers asking at the same moment share one request",log.length===1,log.length);
+    ok("...and both are answered",!!p&&!!q);
+    /* A transient failure must not be remembered as an answer. */
+    resetJget(); log=stub({ok:1},1);
+    let threw=false;
+    try{ await jget("/getData/sequence",{genome:"hg38",chrom:"chrX",start:1,end:2}); }
+    catch(e){ threw=true; }
+    const after=await jget("/getData/sequence",{genome:"hg38",chrom:"chrX",start:1,end:2});
+    ok("a failed request is not cached, so a retry really retries",
+       threw&&log.length===2&&after.ok===1,{threw,calls:log.length});
+    /* Bounded: a long session must not grow without limit. */
+    resetJget(); log=stub({z:3});
+    for(let i=0;i<70;i++) await jget("/getData/track",{genome:"hg38",track:"t"+i,chrom:"chr1"});
+    await jget("/getData/track",{genome:"hg38",track:"t0",chrom:"chr1"});
+    ok("the cache is bounded, so the oldest entry is dropped rather than kept forever",
+       log.length===71,log.length);
+    /* UniProt goes through the same memo. Measured across three gene
+       analyses before this: 17 requests, and the one avoidable repeat was
+       SCNN1A's domain query, asked again on the second pass. Checked here
+       because one module serving two callers is only worth it if BOTH are
+       actually served by it. */
+    resetJget(); log=stub({results:[{primaryAccession:"P37088",
+      sequence:{length:669},features:[]}]});
+    await fetchDomains("SCNN1A","hg38");
+    const firstRound=log.length;
+    await fetchDomains("SCNN1A","hg38");
+    ok("the UniProt domain query goes through the same memo, so a second pass is free",
+       log.length===firstRound&&firstRound>0,{premier:firstRound,apres:log.length});
+    ok("...and a different gene still costs its own request",
+       (await fetchDomains("CFTR","hg38"),log.length===firstRound+1),log.length);
+  } finally { globalThis.fetch=real; resetJget(); }
+}
+
+G("The licence is one answer, given the same way everywhere");
+/* Three places say what a reader may do with this code - LICENSE, the
+   package metadata, and the footer - and a project that disagrees with itself
+   about its own terms has no terms. NOTICE is held to the rule the credit
+   line already follows: a name in it is a claim about the repository, so
+   every file it points at must exist. */
+{
+  const lic=readFileSync("LICENSE","utf8");
+  const notice=readFileSync("NOTICE","utf8");
+  const fore=readFileSync("LICENSE-FORECasT.txt","utf8");
+  const pkg=JSON.parse(readFileSync("package.json","utf8"));
+  ok("LICENSE is the Apache License, Version 2.0, not a summary of it",
+     /^\s*Apache License\s*$/m.test(lic)
+     &&/Version 2\.0, January 2004/.test(lic)
+     &&/3\. Grant of Patent License/.test(lic)
+     &&/END OF TERMS AND CONDITIONS/.test(lic),lic.length);
+  /* The patent grant is the reason Apache-2.0 was chosen over MIT, and it is
+     the one clause a well-meaning edit might shorten away. */
+  /* The file is hard-wrapped, so every clause test runs on whitespace-
+     collapsed text; matching the raw file would silently pass on any clause
+     that happens to span a line break. */
+  const flat=lic.replace(/\s+/g," ");
+  ok("...including the patent-litigation termination clause, which is the point of choosing it",
+     /patent licenses granted to You under this License for that Work shall terminate as of the date such litigation is filed/.test(flat));
+  ok("the package metadata names the same licence as the file",
+     pkg.license==="Apache-2.0",pkg.license);
+  ok("the FORECasT port keeps its own MIT licence, unmodified",
+     /Copyright 2018 Felicity Allen/.test(fore)
+     &&/without restriction/.test(fore)
+     &&/MIT/.test(notice),fore.length);
+  /* Apache-2.0 section 4(d) requires NOTICE to be carried with the work, so
+     what it says has to be true of the work it travels with. */
+  const named=[...notice.matchAll(/\b((?:js|data|css|tools)\/[A-Za-z0-9._\/-]+)/g)].map(m=>m[1]);
+  const missing=named.filter(f=>!existsSync(f));
+  ok(`NOTICE names ${named.length} files in this repository, and every one exists`,
+     named.length>=3&&missing.length===0,missing);
+  ok("...and every bundled third-party file it claims is really a FORECasT port",
+     named.filter(f=>/forecast/i.test(f)).length>=3
+     &&named.filter(f=>/forecast/i.test(f)).every(f=>/forecast/i.test(readFileSync(f,"utf8").slice(0,400))||f.endsWith(".json")),
+     named.filter(f=>/forecast/i.test(f)));
+  /* The page is served as source, so the first file a browser fetches should
+     carry the terms rather than leaving them only in a file nobody opens. */
+  ok("the entry point carries the licence header",
+     /Apache License/.test(readFileSync("js/app.js","utf8").slice(0,700)));
+  ok("the README states the licence, and the same one",
+     /Apache License, Version 2\.0/.test(readFileSync("README.md","utf8")));
 }
 
 G("The CRISPOR step waits to be told, and says what it was given");
@@ -1849,6 +2238,85 @@ G("Export asks what to export, and both routes write the same project");
      order, so the empty check has to come first in the qPCR handler. */
   ok("...and RT-qPCR checks the selection before asking",
      qp.indexOf("Cochez au moins une paire")<qp.indexOf("askScope(btn"));
+}
+
+G("A coordinate in a workbook is a coordinate, not an index");
+/* The Sanger sheet names the chromosome, then gives "Coupure (1-based)" two
+   rows below it - the same label the Design sheet uses for a real genomic
+   position. It exported P.cut, which is an index inside the fetched window,
+   so the number was short by winA = locus start - SANGER_PAD. On SCNN1A that
+   is 3 447 written where 6 363 447 belongs: not a rounding error, a different
+   kind of number under a label that promised a coordinate. The screen had
+   always printed winA+cut+1; nothing compared the two, which is why this sat
+   unnoticed through every previous pass. */
+{
+  const {sheetFor}=await import("../js/io/export.js");
+  const {S:SE}=await import("../js/core/state.js");
+  const keep=SE.primers;
+  const WIN=6360000, CUT=3447;
+  SE.primers={gene:"SCNN1A",species:"hg38",chrom:"chr12",winA:WIN,cut:CUT,plus:true,
+    spacer:"CTGGAAGATCGGCTTCCAGC",pol:"q5",sep:40,independent:true,
+    site:{len:20,pam:"TGG",side:3,fromPam:3,stagger:false,
+          nucs:["wt"],labels:["SpCas9 WT"]},
+    picked:[{amp:600,toCut:200,F:{seq:"ACGTACGTACGTACGTACGT",tm:60,gc:50},
+                                R:{seq:"TGCATGCATGCATGCATGCA",tm:60,gc:50}}]};
+  const sh=sheetFor("primers");
+  const row=(sh&&sh.aoa||[]).find(r=>/^(Coupure|Cut) \(1-based\)$/.test(String(r[0])));
+  ok("the Sanger sheet carries a cut row",!!row,row);
+  ok("...and it is the genomic coordinate the screen shows, not the window index",
+     !!row&&row[1]===WIN+CUT+1,{sheet:row&&row[1],screen:WIN+CUT+1,index:CUT+1});
+  ok("...and the inferred nuclease travels with it",
+     (sh&&sh.aoa||[]).some(r=>/Nucl|nuclease/i.test(String(r[0]))&&/20 nt/.test(String(r[1]))),
+     (sh&&sh.aoa||[]).filter(r=>/Nucl|nuclease/i.test(String(r[0]))).map(r=>r.join("=")));
+  /* The class, not the one instance. A sheet that names a chromosome and
+     then gives a position has promised a coordinate; a window-local index
+     passed there is small, and small is the signature.
+
+     Written once without being mutation-checked, this guard caught NEITHER
+     planted defect: S.primers had already been restored above, so the Sanger
+     sheet came back null and was skipped, and the label regex was anchored on
+     "Coupure", which never matches the guide sheet's "Site de coupure". A
+     guard that passes under the bug it names is worse than no guard, because
+     it is read as cover. Two rules now, each mutation-checked below:
+       A - any cell written as chrX:N, wherever it appears;
+       B - in a sheet that names a chromosome, any ROW whose label begins with
+           Coupure/Cut and whose value is a bare number. Column headers never
+           reach rule B: their row's first cell is "Paire"/"Pair", so
+           "Coupure depuis F (pb)", which is legitimately small, is untouched. */
+  const keepRev=SE.rev;
+  SE.rev={gene:"SCNN1A",species:"hg38",spacer:"CTGGAAGATCGGCTTCCAGC",chrom:"chr12",
+    gStart:6363444,gEnd:6363463,cut:6363446,nuc:"wt",nucLabel:"SpCas9 WT",deliv:"rnp",
+    annot:"gencode",hits:1,strand:"-",sense:"antisens",pam:"TGG",validPam:true,pamSpec:"NGG",
+    exon:3,exonTx:"19/20",cdsPct:27,nmd:false,gc:60,tRun:2};
+  const MIN=100000, bad=[], seen=[];
+  for(const kind of ["primers","guide"]){
+    const sheet=sheetFor(kind);
+    if(!sheet){ bad.push(kind+": no sheet built, the fixture did not take"); continue; }
+    const aoa=sheet.aoa||[];
+    const named=aoa.some(r=>/^(Chrom|Chromosome)$/i.test(String(r[0])))
+             || aoa.some(r=>r.some(c=>/^chr[\w]+:/.test(String(c))));
+    for(const r of aoa){
+      for(const c of r){
+        const m=/^chr[\w]+:([\d,]+)/.exec(String(c));          // rule A
+        if(m){ seen.push(kind+":A"); if(Number(m[1].replace(/,/g,""))<MIN) bad.push(`${kind} A: ${c}`); }
+      }
+      if(!named) continue;                                        // rule B
+      if(!/^(Coupure|Cut)\b/i.test(String(r[0]))) continue;
+      const n=Number(String(r[1]).replace(/[ ,]/g,""));
+      if(!isFinite(n)||n<=0) continue;
+      seen.push(kind+":B");
+      if(n<MIN) bad.push(`${kind} B: ${r[0]} = ${r[1]}`);
+    }
+  }
+  /* Both rules must actually have fired on something, or "no offender" only
+     means "nothing was looked at" - which is exactly how the first version
+     passed. */
+  ok("the coordinate guard inspected both sheets, by both rules — "+[...new Set(seen)].sort().join(" "),
+     ["primers:B","guide:A"].every(k=>seen.includes(k)),seen);
+  ok("no sheet that names a chromosome gives a position small enough to be a window index",
+     bad.length===0,bad);
+  SE.rev=keepRev;
+  SE.primers=keep;
 }
 
 G("Every workbook sets its column widths, from the longest cell");
@@ -2702,8 +3170,11 @@ ok("the exon lookup treats exon ends as half-open",
    first that works. */
 ok("the screening-PCR search no longer stops at the first working primer",
    !/if\(best\)\s*break;/.test(excSrc));
+/* Was three regexes for the three terms spelled out in excision.js. They
+   are shared now; what matters is that the screening-PCR score still weighs
+   them, which means reaching endPenalty. */
 ok("the screening-PCR score weighs 3'-end quality",
-   /P1\.clamp/.test(excSrc)&&/P1\.run>=4/.test(excSrc)&&/P1\.last5/.test(excSrc));
+   /endPenalty\s*\(/.test(excSrc.replace(/\/\*[\s\S]*?\*\//g,"")));
 ok("GC is not a blocking verdict in the guide check",
    !/bl\.push\([^)]*GC/.test(guideSrc));
 
@@ -2738,8 +3209,45 @@ const fnTips=new Set();
 for(const m of tipsSrc.matchAll(/\n\s*"([^"]+)":\{\s*fr:\(\)=>`([\s\S]*?)`,[\s\S]*?en:\(\)=>`([\s\S]*?)`\}/g)){
   if(KEY.test(m[1])){ defined.set(m[1],{fr:m[2],en:m[3]}); fnTips.add(m[1]); }
 }
-ok("the nuclease-dependent tooltips are parsed as functions",fnTips.size===2,
-   [...fnTips].join(", "));
+/* The RULE, not the count: a tooltip is written as a function so it can read
+   something at display time, so every function tooltip must interpolate at
+   least once. Pinning the number at 2 was the spelling-bound shape this suite
+   has been shedding all day - adding a third correct one broke it. */
+ok("tooltips written as functions are parsed",fnTips.size>=1,[...fnTips].join(", "));
+ok("...and every one of them interpolates something, which is why it is a function",
+   [...fnTips].every(k=>{const v=defined.get(k)||{};
+     return /\$\{/.test(v.fr||"")&&/\$\{/.test(v.en||"");}),
+   [...fnTips].filter(k=>{const v=defined.get(k)||{};
+     return !(/\$\{/.test(v.fr||"")&&/\$\{/.test(v.en||""));}).join(", "));
+/* A third shape: a plain TEMPLATE LITERAL, no function. Used where the value
+   interpolates a module constant that is fixed at load time - the GC bands, as
+   opposed to the nuclease, which changes while the page is open. Without this
+   pass r.gc read as undefined and two assertions failed on a correct edit. */
+const tplTips=new Set();
+for(const m of tipsSrc.matchAll(/\n\s*"([^"]+)":\{\s*fr:`([\s\S]*?)`,[\s\S]*?en:`([\s\S]*?)`\}/g)){
+  if(KEY.test(m[1])&&!defined.has(m[1])){ defined.set(m[1],{fr:m[2],en:m[3]}); tplTips.add(m[1]); }
+}
+ok("tooltips written as plain template literals are parsed too",tplTips.size>=1,
+   [...tplTips].join(", "));
+/* And they must really interpolate, not spell the band out again. */
+/* The whole band, everywhere. The threshold lives once, at
+   js/bio/nucleases.js, and was restated as prose SIX times - four in
+   js/ui/render.js, two here. tools/prose.mjs cannot see either file (it scans
+   js/tabs only), so this is the guard. Any file that spells the band out
+   again, in either language, fails. */
+{
+  const band=`${GC_SEVERE[0]}\u2013${GC_SEVERE[1]}`;      // 25-85 with an en dash
+  const lit=new RegExp(GC_SEVERE[0]+"[\u2013-]"+GC_SEVERE[1]+"\\s?%");
+  const walkJs=d=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
+    e.isDirectory()?walkJs(d+"/"+e.name):(/\.js$/.test(e.name)?[d+"/"+e.name]:[]));
+  const offenders=walkJs("js").filter(f=>f!=="js/bio/nucleases.js")
+    .filter(f=>lit.test(readFileSync(f,"utf8")));
+  ok("no file restates the severe GC band as a literal",offenders.length===0,
+     "band "+band+" spelled out in: "+offenders.join(", "));
+  ok("the GC tooltip reads the band from the code instead of restating it",
+     /\$\{GC_SEVERE\[0\]\}/.test((defined.get("r.gc")||{}).fr||""),
+     JSON.stringify(((defined.get("r.gc")||{}).fr||"").slice(0,80)));
+}
 ok("tips.js parsed (keys found)",defined.size>20,defined.size);
 ok("every data-tipkey used in the app is defined",
    [...used].every(k=>defined.has(k)),[...used].filter(k=>!defined.has(k)).join(", "));
@@ -2850,6 +3358,374 @@ ok("no tooltip has an empty English string",
   ok("no file outside core/i18n.js formats a number with a bare en-US locale",
      bare.length===0,bare.join(", "));
   SN.lang="fr";
+}
+
+
+/* ---------------- the smallest possible deletion, computed once ----------
+ * minPossibleDel was exported, called by NOTHING in js/, and the sentence that
+ * states the figure wrote it out as `${t.len+60}` - in both languages. 60 is
+ * 2*EXON_CLEAR, a DERIVED number, so tools/prose.mjs could not see it: that
+ * guard looks for a constant's own value as a literal, and 30 is interpolated
+ * correctly two clauses earlier in the same sentence. Changing EXON_CLEAR
+ * would have left both sentences wrong with everything green.
+ *
+ * Not verified on screen: the note only fires for an INTERNAL exon longer than
+ * 840 bp, and SCNN1A - the gene used for the browser checks - has none. So it
+ * is pinned here instead, by the arithmetic and by a guard on the literal. */
+{
+  ok("the smallest possible deletion is the exon plus both clearances",
+     minPossibleDel(300)===300+2*EXON_CLEAR,
+     `minPossibleDel(300)=${minPossibleDel(300)}, EXON_CLEAR=${EXON_CLEAR}`);
+  ok("...and it scales with EXON_CLEAR rather than with a fixed 60",
+     minPossibleDel(0)===2*EXON_CLEAR&&minPossibleDel(1000)-minPossibleDel(0)===1000,
+     `${minPossibleDel(0)} / ${minPossibleDel(1000)}`);
+  const walkJs=d=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
+    e.isDirectory()?walkJs(d+"/"+e.name):(/\.js$/.test(e.name)?[d+"/"+e.name]:[]));
+  const hand=walkJs("js").filter(f=>
+    new RegExp("len\\s*\\+\\s*"+(2*EXON_CLEAR)+"\\b").test(readFileSync(f,"utf8")));
+  ok("no file derives that figure by hand instead of calling minPossibleDel",
+     hand.length===0,"len+"+(2*EXON_CLEAR)+" written out in: "+hand.join(", "));
+}
+
+/* ---------------- the genomic window, named once ------------------------
+ * The fetch window around a locus was written out as 8000 in seven files and
+ * as 3000 in an eighth, with nothing saying whether the eighth was a decision
+ * or a typo. It was a decision - the Sanger tab places two primers around one
+ * cut and never needs the far ends of the gene - so both are named, and the
+ * difference is now readable instead of suspicious. */
+{
+  const {LOCUS_PAD,SANGER_PAD}=await import("../js/bio/model.js");
+  ok("both window sizes are named and distinct",
+     LOCUS_PAD>0&&SANGER_PAD>0&&SANGER_PAD<LOCUS_PAD,
+     JSON.stringify({LOCUS_PAD,SANGER_PAD}));
+  const walkJs=d=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
+    e.isDirectory()?walkJs(d+"/"+e.name):(/\.js$/.test(e.name)?[d+"/"+e.name]:[]));
+  const hand=[];
+  for(const f of walkJs("js")){
+    if(f==="js/bio/model.js") continue;
+    const t=readFileSync(f,"utf8");
+    for(const v of [LOCUS_PAD,SANGER_PAD])
+      if(new RegExp("(?:start|end)\\\\s*[-+]\\\\s*"+v+"\\\\b").test(t)) hand.push(f+" -> "+v);
+  }
+  ok("no file opens a locus window with the number written out",
+     hand.length===0,[...new Set(hand)].join(", "));
+}
+
+/* ---------------- the nearest-neighbour table, expanded once ------------
+ * primerTm is the hottest function in the app: the RT-qPCR tab calls
+ * primerStats eight times per mRNA position, ~49k calls on a 6 kb transcript
+ * and ~800k on a 100 kb one. It used to reach the six missing dinucleotides
+ * through RC() INSIDE its per-base loop - four allocations per dinucleotide,
+ * per primer. The table is now expanded at module load.
+ * Measured here: 2302 ms -> 1136 ms for 800k calls on 21-mers, and the sum
+ * over those calls is identical to the last digit. These assertions pin the
+ * EQUIVALENCE, which is the part that must never drift. */
+{
+  const {primerTm}=await import("../js/bio/primers.js");
+  const {RC}=await import("../js/bio/seq.js");
+  /* Every one of the sixteen dinucleotides must score, and a dinucleotide
+     must score exactly as its reverse complement does - that identity is the
+     whole reason ten parameters can cover sixteen pairs. */
+  const B="ACGT", miss=[], asym=[];
+  for(const a of B) for(const b of B){
+    const d=a+b, t=primerTm(d+d+d+d+d+d+d+d+d+d);   // 20-mer of one dinucleotide
+    if(!isFinite(t)) miss.push(d);
+  }
+  ok("every dinucleotide scores, so the expanded table is complete",
+     miss.length===0,miss.join(" "));
+  for(const a of B) for(const b of B){
+    const d=a+b, r=RC(d);
+    const t1=primerTm(d.repeat(10)), t2=primerTm(r.repeat(10));
+    /* A homo-dinucleotide run and its reverse complement are the same duplex
+       read from the other end, so their Tm must agree. */
+    if(Math.abs(t1-t2)>1e-9) asym.push(`${d}/${r}: ${t1} vs ${t2}`);
+  }
+  ok("...and a dinucleotide scores as its reverse complement, both directions",
+     asym.length===0,asym.slice(0,4).join(" ;; "));
+  /* Two witnesses, recorded from the implementation BEFORE the expansion. A
+     change that moves either of these is a change to the thermodynamics, not
+     a speed-up. */
+  ok("the reference Tm values are unchanged by the expansion",
+     Math.abs(primerTm("GACCTGAGCCTGGACCTGAG")-55.744096386)<1e-9
+     &&Math.abs(primerTm("TTTTTTTTTTTTTTTTTTTT")-35.961020918)<1e-9,
+     JSON.stringify([primerTm("GACCTGAGCCTGGACCTGAG"),primerTm("TTTTTTTTTTTTTTTTTTTT")]));
+  /* And the loop must not be reaching for RC() again. */
+  ok("primerTm does not call RC inside its per-base loop",
+     !/for\(let i=0;i<s\.length-1;i\+\+\)\{[\s\S]{0,120}RC\(/
+       .test(readFileSync("js/bio/primers.js","utf8")),
+     "RC() back inside the hot loop");
+}
+
+/* ---------------- the junction model, at a chromosome terminus ----------
+ * splice() captures 14 genomic bases either side of each junction, in
+ * transcript orientation, and those bases decide the measured 3-prime run -
+ * which decides whether an RT-qPCR pair is called blocked on genomic DNA.
+ *
+ * Out of range was meant to read as "N". On the PLUS strand it did, via
+ * ||"N". On the MINUS strand it went through RC(), and RC("") is "" - not
+ * "N" - so the string came back SHORTER than 14 and every index after the
+ * clipped one slid by a base. Reachable only within ~8 kb of a chromosome
+ * terminus, where the fetched window is clipped, so it had never been seen.
+ *
+ * Measured on the real splice(), newly exported for this: tools/synth-gene.mjs
+ * carries a spliceMine() copy, and testing that would have proved the copy. */
+{
+  const {splice}=await import("../js/tabs/qpcr.js");
+  const mk=minus=>{
+    /* A window that starts AT the first exon, so reading before it is out of
+       range - exactly what a clipped fetch at a chromosome start gives. */
+    /* The FIRST exon ends at 5 and the second starts at 10, so reading 14
+       bases back from the junction runs off the start of the window - which
+       is what a fetch clipped at a chromosome terminus gives. A fixture whose
+       junctions all sit comfortably inside the window tests nothing here, and
+       my first one did exactly that.
+
+       WHAT IS AND IS NOT PROVEN, measured by mutating each of the four reads
+       in turn and counting the failures:
+         plus  contL  clips at the window start   -> 2 failures, proven
+         minus contR  clips at the window start   -> 2 failures, proven
+         plus  contR  reads forward from an exon end, and the window always
+                      extends past the last exon  -> unreachable
+         minus contL  reads forward from ee[nx], and in minus order nx is
+                      always a LOWER exon than k  -> unreachable
+       The two unreachable reads keep the placeholder anyway, because the
+       asymmetry is what caused the bug and a reader should not have to
+       re-derive which half is safe. They are defensive, not tested, and
+       saying otherwise here would be the kind of claim this suite exists to
+       stop. */
+    const dna="ACGT".repeat(80);                    // 320 nt, index 0..319
+    const ref={strand:minus?"-":"+",
+               exonStarts:[0,10,200,310],exonEnds:[5,40,240,315],
+               cdsStart:0,cdsEnd:315};
+    return splice(ref,dna,0);
+  };
+  for(const minus of [false,true]){
+    const T=mk(minus);
+    const js=T&&T.junc||[];
+    ok(`splice returns junctions on the ${minus?"minus":"plus"} strand`,
+       js.length>=1,js.length+" junctions");
+    const short=js.filter(j=>(j.contL||"").length!==14||(j.contR||"").length!==14);
+    ok(`...and every genomic continuation is 14 nt, clipped or not (${minus?"minus":"plus"})`,
+       short.length===0,
+       JSON.stringify(js.map(j=>[(j.contL||"").length,(j.contR||"").length])));
+    const pad=js.some(j=>/N/.test(j.contL)||/N/.test(j.contR));
+    ok(`...and the out-of-range bases read as N rather than vanishing (${minus?"minus":"plus"})`,
+       pad,JSON.stringify(js.map(j=>({L:j.contL,R:j.contR}))).slice(0,160));
+  }
+}
+
+/* ---------------- a status line must be able to change language ---------
+ * say() writes textContent and used to forget, so none of the 103 call sites
+ * could be redrawn: the line telling you WHY a run produced nothing stayed in
+ * the language it was written in while the page changed around it. say() now
+ * remembers a FUNCTION and re-runs it, and the function takes fr so its
+ * parameter shadows the const the call site captured.
+ *
+ * A message passed as a plain expression is therefore frozen again. This
+ * refuses one. Clearing a line - say(id,"") - keeps nothing and is fine. */
+{
+  const walkJs=d=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
+    e.isDirectory()?walkJs(d+"/"+e.name):(/\.js$/.test(e.name)?[d+"/"+e.name]:[]));
+  const frozen=[];
+  let calls=0;
+  for(const f of walkJs("js")){
+    if(f==="js/core/dom.js") continue;                 // where say() is defined
+    const t=readFileSync(f,"utf8").replace(/\/\*[\s\S]*?\*\//g,"");
+    for(const m of t.matchAll(/\bsay\(\s*("[^"]+"|[\w.$]+)\s*,\s*([\s\S]{0,24})/g)){
+      calls++;
+      const msg=m[2].trimStart();
+      if(/^(""|''|``)\s*[),]/.test(msg)) continue;      // clearing the line
+      if(/^\(fr\)\s*=>/.test(msg)) continue;            // the right shape
+      frozen.push(f+" "+m[1]+" -> "+msg.slice(0,28).replace(/\s+/g," "));
+    }
+  }
+  ok("every say() call was found",calls>80,calls+" calls");
+  ok("no status message is frozen in the language it was written in",
+     frozen.length===0,
+     frozen.slice(0,5).join(" ;; ")+" - pass (fr)=>... so applyLang can redraw it");
+}
+
+/* ---------------- a ${token} written into a plain string -----------------
+ * The English m-r4 contained ${NMD_PENULT_NT} inside a DOUBLE-QUOTED string,
+ * so the Method page printed the token itself to the reader. I introduced it,
+ * and then made it worse: the number-parity assertion reported it as
+ * "en[] fr[50]", and I answered by teaching the CHECK to resolve the name
+ * instead of fixing the PAGE. The guard went green and the defect shipped.
+ *
+ * This is the assertion that catches it at the source: a value that contains
+ * ${ must be a template literal or a function, in every dictionary. It cannot
+ * be fooled by making the checker smarter. */
+{
+  const offenders=[];
+  const scan=(text,label)=>{
+    for(const m of text.matchAll(/\n\s*"([\w.\-]+)":\s*"((?:[^"\\]|\\.)*)"/g))
+      if(m[2].includes("${")) offenders.push(label+" "+m[1]);
+    /* the fr:/en: halves of a TIP entry, same rule */
+    for(const m of text.matchAll(/\b(fr|en):\s*"((?:[^"\\]|\\.)*)"/g))
+      if(m[2].includes("${")) offenders.push(label+" "+m[1]+" half");
+  };
+  scan(tipsSrc,"tips.js");
+  ok("no dictionary value hides a ${token} inside a plain string",
+     offenders.length===0,
+     [...new Set(offenders)].join(", ")+" - make it a template literal or a function");
+  /* index.html ONLY. It is static markup and interpolates nothing, so a ${}
+     there reaches the reader verbatim. js/core/tips.js is deliberately NOT
+     scanned this way: its ${} sit inside template literals and are evaluated,
+     and scanning it as if it were HTML flagged three correct interpolations -
+     my own first version of this assertion did exactly that. The plain-string
+     case in tips.js is covered by the assertion above, at its source. */
+  const rawHtml=[];
+  {
+    const t=readFileSync("index.html","utf8");
+    for(const m of t.matchAll(/>([^<]{0,400}?\$\{[^}<]{0,80}\}[^<]{0,400}?)</g))
+      rawHtml.push(m[1].trim().slice(0,70));
+  }
+  ok("index.html ships no raw ${token} to the reader",rawHtml.length===0,
+     rawHtml.slice(0,4).join(" ;; "));
+}
+
+/* ---------------- a translation that loses content ----------------------
+ * Number parity (further down) compares DIGITS. Two texts can carry the same
+ * numbers and not say the same thing, and one did: the ex.pct tooltip was 655
+ * characters in French and 170 in English. The English had dropped the
+ * "too close to 100 %" case, both citations, AND the whole caveat that the
+ * thresholds are hand-chosen and set by no publication - which is exactly the
+ * honesty this project is built on, missing for an English reader.
+ *
+ * Length is a crude proxy, but across 73 tooltips the en/fr ratio sits at
+ * 0.91 with a standard deviation of 0.095, so it is a tight one. A pair far
+ * outside that band is either a lost paragraph or a padded one; either way it
+ * wants a human look. Headings are exempt by length: under 40 characters the
+ * ratio is noise. */
+{
+  const starts=[...tipsSrc.matchAll(/\n ?"([a-z][\w.\-]*)":\{/g)];
+  const pairs=[];
+  for(let i=0;i<starts.length;i++){
+    const a=starts[i].index, b=i+1<starts.length?starts[i+1].index:tipsSrc.length;
+    const blk=tipsSrc.slice(a,b), key=starts[i][1];
+    const grab=t=>{
+      for(const re of [new RegExp("\\b"+t+':"((?:[^"\\\\]|\\\\.)*)"'),
+                       new RegExp("\\b"+t+":`([\\s\\S]*?)`\\s*[,}]"),
+                       new RegExp("\\b"+t+":\\(\\)=>`([\\s\\S]*?)`\\s*[,}]")]){
+        const m=blk.match(re); if(m) return m[1];
+      }
+      return null;
+    };
+    const fr=grab("fr"), en=grab("en");
+    if(fr!=null&&en!=null) pairs.push({key,fr,en});
+  }
+  ok("both languages were found for every tooltip",pairs.length>=60,pairs.length+" pairs");
+  /* \uXXXX escapes count as ONE character, not six. The English side writes
+     them out - \u00d7 for a multiplication sign - so measuring the raw source
+     made the EXON formula look 22 % longer in English when it is not. */
+  const plain=t=>t.replace(/\\u([0-9a-fA-F]{4})/g,(_,h)=>String.fromCharCode(parseInt(h,16)))
+                  .replace(/\$\{[^}]*\}/g,"N").replace(/<[^>]*>/g,"").trim();
+  const long=pairs.map(p=>({...p,f:plain(p.fr).length,e:plain(p.en).length}))
+                  .filter(p=>p.f>=40);
+  const ratios=long.map(p=>p.e/p.f).sort((a,b)=>a-b);
+  const med=ratios[Math.floor(ratios.length/2)];
+  const off=long.filter(p=>{const r=p.e/p.f; return r<med*0.75||r>med*1.3;});
+  ok("no tooltip is far shorter or longer in one language than the other",
+     off.length===0,
+     off.map(p=>`${p.key} fr${p.f}/en${p.e} ratio ${(p.e/p.f).toFixed(2)} vs median ${med.toFixed(2)}`)
+       .join(" ;; "));
+  const same=pairs.filter(p=>plain(p.fr)===plain(p.en)&&plain(p.fr).length>40);
+  ok("...and none is simply the same text twice, left untranslated",
+     same.length===0,same.map(p=>p.key).join(", "));
+  /* Links and bold carry meaning: a citation that is a link in one language
+     and plain in the other is a reader sent somewhere in French only. */
+  const struct=pairs.filter(p=>
+    (p.fr.match(/<a /g)||[]).length!==(p.en.match(/<a /g)||[]).length);
+  ok("...and every link exists in both languages",struct.length===0,
+     struct.map(p=>p.key).join(", "));
+  /* Combining marks: the EXON formula carried U+0338 on top of an already
+     negated U+2262 in English only, rendering a double negation. Nothing in
+     the suite could see it, and nobody would spot it by reading. */
+  /* DECODED, or this finds nothing: the source writes the mark as the eight
+     ASCII characters backslash-u-0-3-3-8, so a regex for the real character
+     never matched and the assertion passed on the very defect it was written
+     for - caught by mutation, not by reading it. */
+  const hasComb=t=>new RegExp("[\u0300-\u036f]").test(plain(t));
+  const combining=pairs.filter(p=>hasComb(p.fr)!==hasComb(p.en));
+  ok("...and no combining mark appears in one language only",combining.length===0,
+     combining.map(p=>p.key).join(", "));
+}
+
+/* ---------------- setAside: one predicate, six call sites ----------------
+ * The rule "this guide is set aside" was spelled out eight times across five
+ * files. Six now call setAside. Those six all sit inside DOM-bound functions
+ * the unit suite never runs, so inverting setAside broke NOTHING here when it
+ * was first centralised - tools/e2e-crispor.mjs caught it (3 failures), but
+ * only end to end. A shared decision deserves its own truth table, so the
+ * failure lands on the decision and not three screens away. */
+{
+  const g=(gateFail,notScored)=>({gateFail,notScored,S:50});
+  ok("a clean guide is not set aside",setAside(g(null,false))===false);
+  ok("a gated guide is set aside",setAside(g("G1",false))===true);
+  ok("an unscored guide is set aside",setAside(g(null,true))===true);
+  ok("both at once is still set aside",setAside(g("G1",true))===true);
+  ok("...and it returns a real boolean, not the reason string",
+     typeof setAside(g("G1",false))==="boolean",typeof setAside(g("G1",false)));
+  /* The two sites that deliberately do NOT use it: the comparator orders
+     notScored after gateFail, and the workbook prints a different label for
+     each, so both must keep reading the fields. Checked so a later tidy-up
+     does not collapse a three-way order into a boolean. */
+  const cs=readFileSync("js/io/crispor.js","utf8"), ss=readFileSync("js/ui/sort.js","utf8");
+  ok("the comparator still separates the two flags, it is an order not a test",
+     /\(a\.notScored\?1:0\)-\(b\.notScored\?1:0\)/.test(cs)
+     &&/\(a\.gateFail\?1:0\)-\(b\.gateFail\?1:0\)/.test(cs));
+  ok("...and so does the sort key, which is three-way",
+     /g\.notScored\?2:\(g\.gateFail\?1:0\)/.test(ss));
+}
+
+/* ---------------- no export is dead while carrying live tests ------------
+ * js/bio/score.js shipped an exported tiers() that nothing in js/ called,
+ * with two live assertions on it - so the repo had a tier function that looked
+ * tested and was never used, and it was the SCORE-ONLY rule whose bug
+ * js/io/crispor.js documents. Two more were the same shape: bystandersIn had
+ * eight assertions beside an untested inline copy in designBase, and
+ * minPossibleDel was exported while its formula was written out as t.len+60.
+ * A test seam is legitimate; a forgotten export is not. The difference has to
+ * be DECLARED, so it is declared here. */
+{
+  const SEAMS={
+    featureNames:"js/bio/forecast-score.js - the theta-file feature order, "+
+      "exported so the suite can check the vector it scores against",
+    resetThanks:"js/ui/thanks.js - re-arms the once-per-load guard so "+
+      "tools/smoke.mjs can exercise the thanks panel twice",
+    resetFetchCache:"js/data/cache.js - empties the response memo so each "+
+      "case in the suite starts from a known-cold state",
+  };
+  const walkJs=d=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
+    e.isDirectory()?walkJs(d+"/"+e.name):(/\.js$/.test(e.name)?[d+"/"+e.name]:[]));
+  const files=walkJs("js");
+  const text=Object.fromEntries(files.map(f=>[f,readFileSync(f,"utf8")
+    .replace(/\/\*[\s\S]*?\*\//g,"").replace(/(?<!:)\/\/[^\n]*/g,"")]));
+  const exps=[];
+  for(const f of files){
+    const t=text[f];
+    for(const m of t.matchAll(/export\s+(?:async\s+)?function\s+(\w+)/g)) exps.push([f,m[1]]);
+    for(const m of t.matchAll(/export\s+(?:const|let)\s+(\w+)/g)) exps.push([f,m[1]]);
+    for(const m of t.matchAll(/^export\s*\{([^}]*)\}\s*;/gm))
+      for(const nm of m[1].split(",").map(x=>x.trim().split(/\s+as\s+/).pop()).filter(Boolean))
+        exps.push([f,nm]);
+  }
+  ok("the export scan found the module surface",exps.length>120,exps.length+" exports");
+  /* A dot before the name still counts as a use: calls through a namespace
+     import read as BASE.bystandersIn(...), and excluding those is what made
+     my first scan call bystandersIn untested when it has eight assertions. */
+  const usedElsewhere=(f,nm)=>files.some(g=>g!==f
+    &&new RegExp("(?<![\\w$])"+nm+"(?![\\w$])").test(text[g]));
+  const usedAtHome=(f,nm)=>
+    (text[f].match(new RegExp("(?<![\\w$])"+nm+"(?![\\w$])","g"))||[]).length>1;
+  const dead=exps.filter(([f,nm])=>!usedElsewhere(f,nm)&&!usedAtHome(f,nm))
+                 .filter(([,nm])=>!(nm in SEAMS));
+  ok("no export is called by nothing in js/ unless it is a declared test seam",
+     dead.length===0,
+     dead.map(([f,nm])=>f+":"+nm).join(", ")+
+     " - wire it up, delete it, or add it to SEAMS with a reason");
+  const stale=Object.keys(SEAMS).filter(nm=>!exps.some(([,x])=>x===nm));
+  ok("...and every declared seam still exists",stale.length===0,stale.join(", "));
 }
 
 console.log(`\n${p}/${n} passed`);

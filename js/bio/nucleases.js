@@ -3,6 +3,13 @@ import {GC, RC} from "./seq.js";
 const IUPAC={A:"A",C:"C",G:"G",T:"T",R:"[AG]",Y:"[CT]",S:"[GC]",W:"[AT]",
              K:"[GT]",M:"[AC]",B:"[CGT]",D:"[AGT]",H:"[ACT]",V:"[ACG]",N:"[ACGT]"};
 
+/* The two GC bands, named once. They were spelled out as literals here and
+   restated as prose six more times - four in js/ui/render.js, two in
+   js/core/tips.js - so moving a band meant finding six sentences. Exported so
+   the sentences interpolate them instead. */
+export const GC_SEVERE=[25,85];
+export const GC_COMFORT=[35,75];
+
 export const pamRegex=p=>new RegExp("^"+p.split("").map(c=>IUPAC[c]||c).join("")+"$");
 
 export const NUCLEASES={
@@ -42,6 +49,106 @@ function scanStrand(s,nz,rx){
  * exclusive end - so one guide per exon per strand, the one cutting exactly
  * at the first base after the coding exon, was reported as cutting inside it
  * and scored with the exonic out-of-frame model. */
+/* The identity of a cut site: strand, spacer, cut. Two nucleases that share a
+   PAM find the same site twice, and scanPAM reports both, so every caller
+   deduplicated - and the key was written out by hand in three places
+   (js/flow.js twice, js/tabs/excision.js once). Three hand-written copies of
+   an identity is three chances for one of them to drift, which is exactly how
+   the same guide can be counted once in the shortlist and twice in the
+   nuclease comparison. One function, called by all three. */
+export const siteKey=g=>g.strand+g.spacer+g.cut;
+export function dedupeSites(hits){
+  const seen=new Set();
+  return hits.filter(g=>{const k=siteKey(g); if(seen.has(k)) return false; seen.add(k); return true;});
+}
+
+/* The inverse of scanPAM: given a spacer somebody PASTED and the locus it
+   belongs to, work out which nuclease it came from and where it cuts.
+
+   The Sanger and RT-qPCR tabs used to do this with two literals, `pos+17` and
+   `pos+2`, after truncating the pasted sequence with `raw.slice(0,20)`. Both
+   are SpCas9 with a 20 nt spacer, written out by hand, in tabs that have no
+   nuclease selector - so a SaCas9 or Cas12a guide was quietly cut to length
+   and its cut placed by the wrong geometry. Measured against this scanner on
+   a 60 kb window: 0 nt of error for the four SpCas9 variants, 1 nt for
+   SaCas9, 2 nt for Cas12a. Small, but it was a published coordinate (both
+   tabs print the cut, and the RT-qPCR workbook exports it) and it fed one
+   DISCRETE decision - js/tabs/qpcr.js keeps only the junctions downstream of
+   the cut - where 2 nt can change which primer pair is recommended.
+
+   Nothing needs to be asked of the user: the spacer's length and the PAM in
+   its flank already say which enzyme it is. 23 nt preceded by TTTV is Cas12a;
+   21 nt followed by NNGRRT is SaCas9; 20 nt followed by NGG is SpCas9, SpG or
+   SpRY, which all share cut:17, so the ambiguity does not reach the geometry.
+
+   Refuses rather than guesses. No flanking PAM, or several sites with
+   DIFFERENT geometry, and the caller gets a reason instead of a position -
+   the old code took indexOf's first hit and said nothing.
+
+   Coordinates are mirrored from scanStrand so the two cannot drift:
+     plus  cut = pos + z.cut            (protospacer starts at pos)
+     minus cut = pos + z.spacer - 1 - z.cut
+   the minus form being n-1-(ps_r+z.cut) rewritten with ps_r = n-sl-pos. */
+export const SPACER_LENGTHS=[...new Set(Object.keys(NUCLEASES).map(k=>NUCLEASES[k].spacer))]
+                              .sort((a,b)=>a-b);
+export function identifySite(dna,raw){
+  const seq=String(raw||"").toUpperCase().replace(/[^ACGT]/g,"");
+  /* Length first, so "21 nt is not a spacer length" is said as that, and not
+     as "no PAM borders it" - the two send the user to different mistakes. */
+  /* Too short and wrong length are different mistakes: below the shortest
+     spacer the reader has pasted a fragment, between or above it they have
+     most likely pasted the spacer WITH its PAM. */
+  if(seq.length<SPACER_LENGTHS[0])
+    return {ok:false,why:"short",len:seq.length,lens:SPACER_LENGTHS};
+  if(!SPACER_LENGTHS.includes(seq.length))
+    return {ok:false,why:"length",len:seq.length,lens:SPACER_LENGTHS};
+  const hits=[]; let located=false;
+  for(const key of Object.keys(NUCLEASES)){
+    const z=NUCLEASES[key], sl=z.spacer, pl=z.pam.length;
+    /* Only a spacer of exactly this nuclease's length can BE this nuclease's
+       spacer. Accepting a prefix of a longer paste is what let a 23 nt Cas12a
+       guide be read as a 20 nt SpCas9 one whenever an NGG happened to follow
+       its 20th base - about one time in sixteen. */
+    if(seq.length!==sl) continue;
+    const rx=pamRegex(z.pam);
+    for(const strand of ["+","-"]){
+      const needle=strand==="+"?seq:RC(seq);
+      for(let pos=dna.indexOf(needle);pos>=0;pos=dna.indexOf(needle,pos+1)){
+        located=true;
+        const pamStart=((strand==="+")===(z.side===3))?pos+sl:pos-pl;
+        if(pamStart<0||pamStart+pl>dna.length) continue;
+        const slice=dna.slice(pamStart,pamStart+pl);
+        const pam=strand==="+"?slice:RC(slice);
+        if(!rx.test(pam)) continue;
+        hits.push({nuc:key,strand,pos,pam,
+                   cut:strand==="+"?pos+z.cut:pos+sl-1-z.cut,
+                   gA:Math.min(pos,pamStart), gB:Math.max(pos+sl,pamStart+pl)});
+      }
+    }
+  }
+  /* Found in the locus but unflanked, versus not in the locus at all: the
+     first is usually a spacer pasted with its PAM still attached or on the
+     wrong strand, the second a wrong gene or species. */
+  if(!hits.length) return {ok:false,why:located?"nopam":"absent"};
+  /* Several nucleases may fit the same site - NGG is inside NGN is inside NRN,
+     so an SpCas9 site is also an SpG and an SpRY site. That is not ambiguity:
+     they share spacer and cut, so the geometry is one. Ambiguity is two
+     DIFFERENT places or orientations, which is a repeat, and nothing in the
+     pasted sequence can say which copy was edited. */
+  const geom=g=>g.strand+":"+g.cut;
+  const keys=[...new Set(hits.map(geom))];
+  if(keys.length>1) return {ok:false,why:"ambiguous",n:keys.length};
+  const h=hits[0];
+  const z=NUCLEASES[h.nuc];
+  return {ok:true,strand:h.strand,pos:h.pos,cut:h.cut,pam:h.pam,gA:h.gA,gB:h.gB,
+          spacer:seq,len:seq.length,side:z.side,stagger:!!z.stagger,
+          /* How far the break sits from the PAM, which is the number a reader
+             checks against the enzyme's datasheet. */
+          fromPam:z.side===3?z.spacer-z.cut:z.cut,
+          nucs:[...new Set(hits.map(x=>x.nuc))],
+          labels:[...new Set(hits.map(x=>NUCLEASES[x.nuc].label))]};
+}
+
 export function scanPAM(seq,offset,exStart,exEnd,nucKey){
   const nz=NUC(nucKey), rx=pamRegex(nz.pam), unit=nz.spacer+nz.pam.length;
   const out=[];
@@ -97,8 +204,8 @@ export function gates(g,cfg){
      does hybridise badly and no amount of ranking rescues it. Neither band
      eliminates - the measurement showed gating here cost 64 % of candidates in
      AT-rich sequence, for a threshold no publication supports. */
-  if(gc<25||gc>85){ w.push("GC!"); g.gcSevere=true; }
-  else if(gc<35||gc>75) w.push("GC");
+  if(gc<GC_SEVERE[0]||gc>GC_SEVERE[1]){ w.push("GC!"); g.gcSevere=true; }
+  else if(gc<GC_COMFORT[0]||gc>GC_COMFORT[1]) w.push("GC");
   // The U6 5'-G rule applies to an sgRNA, whose spacer IS the transcript's
   // 5' end. A Cas12a crRNA begins with its direct repeat, so the spacer is
   // unconstrained and flagging it would reject perfectly good guides.

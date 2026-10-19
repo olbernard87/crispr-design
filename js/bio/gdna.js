@@ -81,6 +81,19 @@ export const ARM_5P_MIN=6;
  * run these values carry real uncertainty and the margin is deliberately wide. */
 export const TA_QPCR=60, TM_MARGIN=15;
 
+/* The two genomic-product sizes that decide the verdict, named because the
+   RT-qPCR tooltip states both in both languages and nothing kept the four
+   sentences in step with these two lines. They are not cosmetic: they are what
+   tells the user a DNase step is ADVISABLE rather than MANDATORY, which is a
+   decision taken at the bench.
+     at or above G_TOO_LONG, qPCR cycling cannot make the product at all;
+     at or above G_POSSIBLE, amplification becomes possible and a DNase step
+     is advisable; below it, genomic DNA amplifies like cDNA and DNase is
+     mandatory.
+   SAME_SIZE_SLACK is the window within which a genomic product is
+   indistinguishable from the cDNA one by size alone. */
+export const G_TOO_LONG=2000, G_POSSIBLE=700, SAME_SIZE_SLACK=20;
+
 
 /* The perfect 3' run a straddling primer actually has on genomic DNA: its arm
  * on the far exon, plus every base beyond the junction that happens to match
@@ -123,13 +136,12 @@ export function gdnaCall(junc,fs,fEnd,rs,re,amp,mr){
      junctions the screen read "junction 2-3, 8 nt 3' match" with the 8 belonging
      to the reverse primer at junction 3-4, and both Excel writers inherited the
      mismatch. */
-  const span0=[sf,sr].filter(Boolean);
-  const gov0=span0.length?span0.reduce((a,b)=>b.run3<a.run3?b:a):null;
-  const J=(gov0&&gov0.J)||jin;
+  const span=[sf,sr].filter(Boolean);
+  const gov=span.length?span.reduce((a,b)=>b.run3<a.run3?b:a):null;
+  const J=(gov&&gov.J)||jin;
   if(!J) return null;
   /* Either primer being unable to prime kills the product, so the pair is
      judged on the SHORTER of the two 3' arms. */
-  const span=[sf,sr].filter(Boolean);
   const arms=span.map(x=>x.arm3);
   const arm3=arms.length?Math.min.apply(null,arms):null;
   /* Thresholds apply to the MEASURED run, not to the arm: the run is what a
@@ -141,7 +153,6 @@ export function gdnaCall(junc,fs,fEnd,rs,re,amp,mr){
      than inferred. A forward primer's run ends at its 3' base; a reverse
      primer's 3' base is the LOWEST mRNA coordinate, so its run is read forward
      from rs and complemented. */
-  const gov=gov0;
   let runSeq="", tmRun=null;
   if(gov&&mr){
     runSeq=(gov===sf)?mr.slice(fEnd-gov.run3+1,fEnd+1):RC(mr.slice(rs,rs+gov.run3));
@@ -151,7 +162,12 @@ export function gdnaCall(junc,fs,fEnd,rs,re,amp,mr){
      the length bands - never the reverse. */
   const gTm=tmRun!==null&&tmRun>TA_QPCR-TM_MARGIN;
   const gBlock=run3!==null&&run3<=ARM_BLOCK&&!gTm;
-  const gPartial=run3!==null&&!gBlock&&run3>ARM_BLOCK&&run3<ARM_PRIMES&&!gTm;
+  /* `!gBlock` used to be a third conjunct here. It can never be false beside
+     `run3>ARM_BLOCK`, since gBlock requires run3<=ARM_BLOCK - so it read as a
+     guard against a case the arithmetic already excludes, and invited the
+     reader to look for the case. The two verdicts stay mutually exclusive;
+     tools/test.mjs asserts it over the whole run3 range. */
+  const gPartial=run3!==null&&run3>ARM_BLOCK&&run3<ARM_PRIMES&&!gTm;
   /* Only introns BETWEEN the primer footprints lengthen a genomic product. A
      junction under a primer that still primes does not: its 5' flap is copied
      in the second cycle, so the product keeps its cDNA-like length. */
@@ -175,11 +191,11 @@ export function gdnaCall(junc,fs,fEnd,rs,re,amp,mr){
  * set-aside list accept a pair the screen called safe. */
 export function gVerdict(p){
   if(p.gBlock) return "blocked";
-  if(p.gSize>=2000) return "too-long";
+  if(p.gSize>=G_TOO_LONG) return "too-long";
   if(p.gTm&&p.run3<ARM_PRIMES) return "primes-short";
   if(p.gPartial) return "partial";
-  if(p.gSize<=p.amp+20) return "same-size";
-  if(p.gSize>=700) return "possible";
+  if(p.gSize<=p.amp+SAME_SIZE_SLACK) return "same-size";
+  if(p.gSize>=G_POSSIBLE) return "possible";
   return "amplifiable";
 }
 

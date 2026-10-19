@@ -1,19 +1,70 @@
 import {F} from "./i18n.js";
+import {S} from "./state.js";
 
 export const $=id=>document.getElementById(id);
 
 export function setStep(n){for(let i=1;i<=5;i++){const e=$("s"+i);e.classList.toggle("on",i<=n);e.classList.toggle("off",i>n);}
-  // A step the user folded earlier must re-open when it becomes the live one,
-  // or its new content fills in behind a closed title and looks like nothing
-  // happened. Done by class here to keep dom.js free of UI imports.
-  const cur=$("s"+n);
-  if(cur&&cur.classList.contains("collapsed")){
-    cur.classList.remove("collapsed");
-    const b=cur.querySelector(".step-toggle");
-    if(b) b.setAttribute("aria-expanded","true");
-  }}
+  /* A step the user folded earlier must re-open when it becomes the live one,
+     or its new content fills in behind a closed title and looks like nothing
+     happened. This used to be done HERE, by hand, to keep dom.js free of UI
+     imports - and the copy was incomplete: it set aria-expanded but not the
+     button's title and aria-label, so a screen reader kept announcing
+     "Expand" on a section that had just opened. The two copies also looked up
+     the button with different selectors.
+     Announced as an event instead, which is this project's own mechanism for
+     ui/ acting on an intention from below (see exon:choose, crispor:parse).
+     js/ui/steps.js listens and calls expandStep, so there is one
+     implementation and it is the one that also fixes the labels. */
+  document.dispatchEvent(new CustomEvent("step:activate",{detail:{n}}));
+}
 
-export function say(id,msg,err){const e=$(id);e.textContent=msg||"";e.classList.toggle("err",!!err);}
+/* A status line is the only thing on screen that tells the reader WHY
+   nothing happened, and it was the only thing that never followed the
+   language: say() wrote textContent and forgot. 103 call sites, 79 of which
+   leave a message up, and applyLang could not redraw a single one.
+
+   So say() REMEMBERS. Passed a function, it keeps it and re-runs it on a
+   language switch; passed a plain string it keeps nothing, which is what an
+   already-translated literal or a cleared line wants. One map, keyed by
+   element, so a later message always replaces an earlier one.
+
+   The function is called WITH the language, and its parameter is named fr so
+   it shadows the `const fr` the call site captured. Without that, re-running
+   the thunk returns the language it was written in - which is the very defect
+   this is for, moved one level in. */
+const SAID=new Map();
+export function say(id,msg,err){
+  const e=$(id); if(!e) return;
+  const txt=(typeof msg==="function")?msg(S.lang==="fr"):msg;
+  if(typeof msg==="function") SAID.set(id,{fn:msg,err:!!err}); else SAID.delete(id);
+  e.textContent=txt||"";
+  e.classList.toggle("err",!!err);
+}
+/* Re-run every remembered status. Called by applyLang, beside the tabs that
+   redraw their results. A status whose element has gone is dropped rather
+   than kept forever. */
+export function relabelSay(){
+  for(const [id,v] of [...SAID]){
+    const e=$(id);
+    if(!e){ SAID.delete(id); continue; }
+    e.textContent=v.fn(S.lang==="fr")||"";
+    e.classList.toggle("err",v.err);
+  }
+}
+
+/* The same sentence, in both languages, at eight entry points: the Design
+   flow and every tab that asks for a gene. Eight copies is eight places to
+   miss when the wording changes, and preference is that a term changed
+   anywhere is changed everywhere. One function, one pair of strings. It is
+   a thunk, so say() re-runs it on a language switch like any other. */
+export const needGene=id=>say(id,(fr)=>fr?"Renseignez un g\u00e8ne.":"Enter a gene.",true);
+
+/* One HTML escaper. There were two: js/ui/render.js escaped & " < > and
+   js/tabs/primers.js escaped & < > but not the quote, so the same helper
+   name meant two different guarantees and only one of them was safe to drop
+   into an attribute. The strict set is the one that is always correct. */
+export const esc=s=>String(s).replace(/&/g,"&amp;").replace(/"/g,"&quot;")
+                             .replace(/</g,"&lt;").replace(/>/g,"&gt;");
 
 function flash(btn,msg){
   if(!btn) return;

@@ -9,6 +9,7 @@ import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {fitCols, sheetFor, versionLabel} from "./export.js";
 import {thanks} from "../ui/thanks.js";
+import {taBoost} from "../bio/primers.js";
 
 /* The sheets the whole-session workbook would contain, built but not written.
    Separated from the download so the export button can SAY what it is about to
@@ -85,7 +86,7 @@ export function projectSheets(){
   if(S.primers&&S.primers.picked) add(fr?"Primers Sanger":"Sanger primers",
     forGuide(S.primers.spacer).concat([[fr?"Paire":"Pair",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Amplicon":"Amplicon",fr?"Coupure depuis F":"Cut from F",fr?"Hybridation":"Annealing"]]
     .concat(S.primers.picked.flatMap((p,i)=>{
-      const ta=Math.round(Math.min(p.F.tm,p.R.tm)+(S.primers.pol==="q5"?3:1));
+      const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(S.primers.pol));
       return [[i+1,"FORWARD",p.F.seq,+p.F.tm.toFixed(1),Math.round(p.F.gc),p.amp,p.toCut,ta+" C"],
               [i+1,"REVERSE",p.R.seq,+p.R.tm.toFixed(1),Math.round(p.R.gc),p.amp,"",""]];
     }))));
@@ -125,7 +126,7 @@ export function exportProject(pick,anchor){
   if(typeof XLSX==="undefined"){ alert("XLSX"); return; }
   let sheets=projectSheets();
   if(pick&&pick.length) sheets=sheets.filter(x=>pick.indexOf(x.name)>=0);
-  if(!sheets.length){ say("st1",fr?"Rien \u00e0 exporter : lancez d'abord une analyse.":"Nothing to export: run an analysis first.",true); return; }
+  if(!sheets.length){ say("st1",(fr)=>fr?"Rien \u00e0 exporter : lancez d'abord une analyse.":"Nothing to export: run an analysis first.",true); return; }
   const gene=(S.cfg&&S.cfg.gene)||($("gene")&&$("gene").value)||"projet";
   const wb=XLSX.utils.book_new();
   sheets.forEach(s=>{
@@ -137,5 +138,5 @@ export function exportProject(pick,anchor){
     XLSX.writeFile(wb,`${gene}_crispr-design_${new Date().toISOString().slice(0,10)}.xlsx`);
     if(anchor&&anchor.parentNode) thanks(anchor);
   }
-  catch(e){ say("st1",F().dlBlocked,true); }
+  catch(e){ say("st1",(fr)=>F().dlBlocked,true); }
 }

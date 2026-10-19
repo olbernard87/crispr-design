@@ -1,6 +1,6 @@
-import {buildExonModel} from "../bio/model.js";
+import {LOCUS_PAD, buildExonModel} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
-import {dimer3, primerStats} from "../bio/primers.js";
+import {dimer3, endPenalty, primerStats} from "../bio/primers.js";
 import {ARM_5P_MIN, ARM_BLOCK, ARM_PRIMES, TA_QPCR, TM_MARGIN,
         badGdna, gClass, gVerdict, gWords, gdnaCall} from "../bio/gdna.js";
 /* Re-exported so the suite and the other tabs keep one import path, while the
@@ -9,14 +9,19 @@ import {ARM_5P_MIN, ARM_BLOCK, ARM_PRIMES, TA_QPCR, TM_MARGIN,
 export {ARM_5P_MIN, ARM_BLOCK, ARM_PRIMES, TA_QPCR, TM_MARGIN,
         badGdna, gVerdict, gWords, gdnaCall};
 import {RC} from "../bio/seq.js";
-import {$, copy, say} from "../core/dom.js";
-import {F, L, T, bp, coord, qty} from "../core/i18n.js";
+import {identifySite} from "../bio/nucleases.js";
+import {$, copy, needGene, say} from "../core/dom.js";
+import {F, L, T, bp, coord, qty, siteCompat, siteGeom, siteWhy} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 import {askScope} from "../io/scope.js";
 import {fitCols} from "../io/export.js";
 
-function splice(ref,dna,winA){
+/* Exported so the junction model can be MEASURED rather than mirrored.
+   tools/synth-gene.mjs carries a spliceMine() that reproduces this function,
+   and a test against that copy proves only the copy - which is how the
+   minus-strand placeholder bug above survived unseen. */
+export function splice(ref,dna,winA){
   const es=String(ref.exonStarts).split(",").filter(x=>x!=="").map(Number);
   const ee=String(ref.exonEnds).split(",").filter(x=>x!=="").map(Number);
   const minus=ref.strand==="-";
@@ -44,12 +49,22 @@ function splice(ref,dna,winA){
        * so the genome offers a 17 nt perfect run. Guessing from the arm alone
        * would have put that pair one base below the priming threshold.
        *
-       * Out of range reads as N via RC(), which matches nothing. */
+       * Out of range reads as N, which matches nothing.
+       *
+       * The comment used to say "via RC()", and that was wrong: RC("") is "",
+       * not "N". So on the MINUS strand an out-of-range read contributed
+       * NOTHING instead of a placeholder, the string came back shorter than
+       * CONT, and every index after it slid by one - which moves the measured
+       * 3-prime run, which decides whether a pair is called blocked on
+       * genomic DNA. Only reachable within ~8 kb of a chromosome terminus,
+       * where the fetch window is clipped, so it had never been seen. The
+       * plus branch always had its ||"N"; the minus branch did not. */
       const CONT=14;
+      const at=i=>dna.charAt(i)||"N";          // one placeholder, both strands
       let contL="", contR="";
       for(let i=0;i<CONT;i++){
-        contL+=minus?RC(dna.charAt(ee[nx]-winA+i)):(dna.charAt(es[nx]-winA-1-i)||"N");
-        contR+=minus?RC(dna.charAt(es[k]-winA-1-i)):(dna.charAt(ee[k]-winA+i)||"N");
+        contL+=minus?RC(at(ee[nx]-winA+i)):at(es[nx]-winA-1-i);
+        contR+=minus?RC(at(es[k]-winA-1-i)):at(ee[k]-winA+i);
       }
       junc.push({at:acc,leftExon:n+1,rightExon:n+2,intron,contL,contR});
     }
@@ -260,18 +275,20 @@ export async function designQpcr(){
      state. applyLang re-renders every tab that holds one, so a language switch
      after a failed run used to paint the old success back over the error. */
   S.qpcr=null;
-  if(!gene){ say("stQ",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
-  if(raw.length<20){ say("stQ",fr?`sgRNA trop court : ${raw.length} nt, 20 minimum.`:`sgRNA too short: ${raw.length} nt, 20 required.`,true); return; }
-  const spacer=raw.slice(0,20);
+  if(!gene){ needGene("stQ"); return; }
+  /* Kept whole: raw.slice(0,20) used to cut a SaCas9 or Cas12a guide down to
+     SpCas9 length, and the cut it then placed fed J.at > cutM below - a
+     discrete test, where 2 nt can change which junction is offered. */
+  const spacer=raw;
   $("goQpcr").disabled=true;
   try{
-    say("stQ",fr?"Construction de l'ARNm…":"Building the mRNA…");
+    say("stQ",(fr)=>fr?"Construction de l'ARNm…":"Building the mRNA…");
     const loc=await locateGene(gene,species);
     if(!loc){ noGeneFound("stQ","qGene"); return; }
-    const a=Math.max(0,loc.start-8000), b=loc.end+8000;
+    const a=Math.max(0,loc.start-LOCUS_PAD), b=loc.end+LOCUS_PAD;
     let tx=await gencodeTx(gene,species,loc.chrom,a,b);
     if(!tx.length) tx=await refseqTx(gene,species,loc.chrom,a,b);
-    if(!tx.length){ say("stQ",F().noCoding,true); return; }
+    if(!tx.length){ say("stQ",(fr)=>F().noCoding,true); return; }
     gene=canonSymbol(tx,gene);
     /* Remembered only once the annotation has confirmed it, in the spelling
        the annotation uses - so the suggestion list never teaches a typo. */
@@ -280,13 +297,17 @@ export async function designQpcr(){
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:a,end:b});
     const dna=String(j.dna||"").toUpperCase();
     const T=splice(ref,dna,a);
-    const f=dna.indexOf(spacer), r=dna.indexOf(RC(spacer));
-    if(f<0&&r<0){ say("stQ",fr?`sgRNA absent de ${gene}.`:`sgRNA not found in ${gene}.`,true); return; }
-    const plus=f>=0, pos=plus?f:r;
-    const cutG=a+(plus?pos+17:pos+2);
+    /* Nuclease inferred from the spacer itself, as on the Sanger tab. */
+    const site=identifySite(dna,spacer);
+    if(!site.ok){
+      $("qOut").innerHTML="";
+      say("stQ",(fr)=>siteWhy(site,gene,fr),true);
+      return;
+    }
+    const cutG=a+site.cut;
     const cutM=genomicToMrna(T,cutG);
     const mr=T.mrna;
-    say("stQ",fr?"Calcul des amorces…":"Computing primers…");
+    say("stQ",(fr)=>fr?"Calcul des amorces…":"Computing primers…");
 
     const mk=(s)=>primerStats(s);
     /* A reverse primer depends only on where it ends and how long it is, not
@@ -360,9 +381,7 @@ export async function designQpcr(){
                non-specific product is not a messy trace, it is signal. Same
                terms and weights as js/tabs/primers.js, so the two tabs cannot
                disagree about what a good primer is. */
-            const ends=(F2.clamp?0:1)+(R2.clamp?0:1)
-                      +(F2.run>=4?1.5:0)+(R2.run>=4?1.5:0)
-                      +(F2.last5>3?1:0)+(R2.last5>3?1:0);
+            const ends=endPenalty(F2,R2);
             const pen=Math.abs(F2.tm-R2.tm)*3+Math.abs((F2.tm+R2.tm)/2-60)*2
               +Math.abs(amp-120)/15
               /* Ranked on the genomic discrimination that was measured, not on
@@ -414,12 +433,12 @@ export async function designQpcr(){
          number. */
               gPos:T.minus?L.gStart+1:L.gEnd, dCut:cutM>=0?J.at-cutM:null};
     });
-    S.qpcr={gene,species,chrom:loc.chrom,ref:ref.name,cutM,mlen:mr.length,nExons:T.blocks.length,picked,
+    S.qpcr={gene,species,chrom:loc.chrom,ref:ref.name,cutM,mlen:mr.length,nExons:T.blocks.length,picked,site,
             nCand:out.length,nIndependent,
             okJunc,dropped,chem:$("qChem").value,vendor:$("qVendor").value,spacer};
     say("stQ","");
     renderQpcr();
-  }catch(e){ say("stQ",F().net+" ("+e.message+")",true); }
+  }catch(e){ say("stQ",(fr)=>F().net+" ("+e.message+")",true); }
   finally{ $("goQpcr").disabled=false; }
 }
 
@@ -505,7 +524,11 @@ export function renderQpcr(){
       <div>${fr?"Transcrit":"Transcript"} <b>${Q.ref}</b></div>
       <div>${Q.nExons} ${fr?"exons":"exons"} · ${fr?"ARNm":"mRNA"} <b>${qty(Q.mlen)} nt</b></div>
       <div>${fr?"Coupure sur l'ARNm en":"Cut on mRNA at"} <b>${Q.cutM>=0?Q.cutM+" nt":(fr?"position intronique":"intronic position")}</b></div>
+      ${Q.site?`<div>${fr?"Nucl\u00e9ase d\u00e9duite":"Nuclease inferred"} <b>${siteGeom(Q.site,fr)}</b></div>`:""}
     </div>
+    ${Q.site?`<div class="sorthint" style="margin-top:4px">${siteCompat(Q.site,fr)}${fr
+      ?" \u2014 lue sur la longueur du spacer et le PAM qui le borde, aucune nucl\u00e9ase n'est demand\u00e9e ici."
+      :" \u2014 read from the spacer's length and the PAM that flanks it; no nuclease is asked for here."}</div>`:""}
     ${blocks}
     ${dropBlock(Q,fr)}
     <div class="note warn">${fr
@@ -542,8 +565,8 @@ export function renderQpcr(){
      export and then told you selected nothing is the wrong order. */
   if(btn) btn.onclick=()=>{
     const idx=picked();
-    if(!idx.length){ say("stQ",fr?"Cochez au moins une paire.":"Tick at least one pair.",true); return; }
-    if(typeof XLSX==="undefined"){ say("stQ",F().dlBlocked,true); return; }
+    if(!idx.length){ say("stQ",(fr)=>fr?"Cochez au moins une paire.":"Tick at least one pair.",true); return; }
+    if(typeof XLSX==="undefined"){ say("stQ",(fr)=>F().dlBlocked,true); return; }
     askScope(btn,()=>writePairs(idx));
   };
   function writePairs(idx){
@@ -578,6 +601,8 @@ export function renderQpcr(){
       [fr?"Exons":"Exons",Q.nExons],[fr?"Longueur ARNm nt":"mRNA length nt",Q.mlen],
       [fr?"Coupure sur l'ARNm nt":"Cut on mRNA nt",Q.cutM>=0?Q.cutM:(fr?"position intronique":"intronic position")],
       [fr?"sgRNA utilisé":"sgRNA used",Q.spacer||$("qSeq").value],
+      [fr?"Nucléase déduite":"Nuclease inferred",Q.site?siteGeom(Q.site,fr):""],
+      [fr?"Nucléases compatibles":"Compatible nucleases",Q.site?Q.site.labels.join(", "):""],
       [fr?"Chimie":"Chemistry",Q.chem==="probe"?"TaqMan":"SYBR Green"],
       [fr?"Source":"Source","crispr-design.fr"],
       [fr?"Date":"Date",new Date().toISOString().slice(0,10)]];
@@ -586,7 +611,7 @@ export function renderQpcr(){
     ws["!cols"]=fitCols(rows.concat(ctx));
     XLSX.utils.book_append_sheet(wb,ws,"qPCR");
     try{ XLSX.writeFile(wb,`${Q.gene}_qPCR_primers_${Q.species}.xlsx`); say("stQ","");}
-    catch(e){ say("stQ",F().dlBlocked,true); }
+    catch(e){ say("stQ",(fr)=>F().dlBlocked,true); }
   }
 }
 
@@ -611,6 +636,7 @@ function renderQpcrCatalogue(Q,fr){
       <div>${fr?"Transcrit de référence":"Reference transcript"} <b>${Q.ref}</b></div>
       <div>${Q.nExons} ${fr?"exons":"exons"}</div>
       <div>${fr?"Coupure sur l'ARNm en":"Cut on mRNA at"} <b>${Q.cutM>=0?Q.cutM+" nt":(fr?"position intronique":"intronic")}</b></div>
+      ${Q.site?`<div>${fr?"Nucl\u00e9ase d\u00e9duite":"Nuclease inferred"} <b>${siteGeom(Q.site,fr)}</b></div>`:""}
     </div>
     <h3 style="font-size:14px;margin:16px 0 4px">${fr?`Jonctions acceptables — ${js.length} sur ${Q.nExons-1}`:`Acceptable junctions — ${js.length} of ${Q.nExons-1}`}</h3>
     <p style="color:var(--fg-dim);font-size:13px;margin:0 0 6px">${fr
@@ -695,17 +721,17 @@ export async function verifyPrimers(){
   const R=$("vR").value.toUpperCase().replace(/[^ACGT]/g,"");
   $("vOut").innerHTML="";
   S.verify=null;
-  if(!gene){ say("stV",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
-  if(!F||!R){ say("stV",fr?"Collez les deux amorces.":"Paste both primers.",true); return; }
+  if(!gene){ needGene("stV"); return; }
+  if(!F||!R){ say("stV",(fr)=>fr?"Collez les deux amorces.":"Paste both primers.",true); return; }
   $("goVerify").disabled=true;
   try{
-    say("stV",fr?"Construction de l'ARNm…":"Building the mRNA…");
+    say("stV",(fr)=>fr?"Construction de l'ARNm…":"Building the mRNA…");
     const loc=await locateGene(gene,species);
     if(!loc){ noGeneFound("stV","vGene"); return; }
-    const a=Math.max(0,loc.start-8000), b=loc.end+8000;
+    const a=Math.max(0,loc.start-LOCUS_PAD), b=loc.end+LOCUS_PAD;
     let tx=await gencodeTx(gene,species,loc.chrom,a,b);
     if(!tx.length) tx=await refseqTx(gene,species,loc.chrom,a,b);
-    if(!tx.length){ say("stV",F().noCoding,true); return; }
+    if(!tx.length){ say("stV",(fr)=>F().noCoding,true); return; }
     gene=canonSymbol(tx,gene);
     clearNear("vGene");
     const m=buildExonModel(tx), ref=m.ref;
@@ -721,7 +747,7 @@ export async function verifyPrimers(){
        success over the error message. Found by tools/e2e-verify.mjs. */
     S.verify={gene,species,ref:ref.name,nExons:T.blocks.length,mlen:T.mrna.length,F,R,V};
     renderVerify();
-  }catch(e){ say("stV",F().net+" ("+e.message+")",true); }
+  }catch(e){ say("stV",(fr)=>F().net+" ("+e.message+")",true); }
   finally{ $("goVerify").disabled=false; }
 }
 

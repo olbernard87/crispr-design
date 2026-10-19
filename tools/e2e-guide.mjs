@@ -147,8 +147,15 @@ add("scanPAM no longer offers that site as an exonic guide",
    so only the occurrence count is under test. */
 const dup=CHR.slice(2100,2120);
 const twice=CHR.slice(0,2250)+dup+CHR.slice(2270);
-await pg.evaluate(c=>{ window.__CHR=c; },twice);
-await pg.evaluate(c=>{
+/* This used to swap the chromosome inside the live page and re-ask the same
+   question. js/data/ucsc.js now remembers one answer per URL for the life of
+   the page, so the second chromosome was never fetched and this case read
+   the first one - a real regression in the HARNESS, not in the page: no
+   server changes hg38 under an open tab, and a fixture that does is testing
+   something no user can do. A different genome is a new page, so it is
+   installed the way the first one was and the page is reloaded. */
+await pg.addInitScript(c=>{
+  window.__CHR=c;
   const f=window.fetch;
   window.fetch=async(url)=>{
     const u=new URL(String(url));
@@ -157,7 +164,12 @@ await pg.evaluate(c=>{
     return f(url);
   };
 },twice);
+await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
+await pg.click('[data-tab="guide"]');
 const dupOut=await pg.evaluate(async sp=>{
+  /* The reload emptied the form, so this case fills it itself rather than
+     inheriting whatever a previous case happened to leave behind. */
+  document.getElementById("revGene").value="SYNTH";
   document.getElementById("revSeq").value=sp;
   document.getElementById("revNuc").value="wt";
   document.getElementById("goRev").click();
@@ -167,6 +179,64 @@ const dupOut=await pg.evaluate(async sp=>{
 },dup);
 add("a spacer occurring twice in the locus is reported as such",
     /2 occurrences/.test(dupOut),dupOut.slice(0,200));
+
+/* ---------- the result must follow the language, like every other tab ----
+ * js/core/tips.js applyLang redraws ten things on a language switch, and six
+ * tabs that hold a result. This one is not among them: js/tabs/guide.js
+ * exports no render function - revLookup builds its output inline - so
+ * S.rev is set and never read again. Run a check in French, switch to
+ * English, and the whole result pane stays French while the chrome around it
+ * changes. Written BEFORE the fix, and it fails before it. */
+const lang=await pg.evaluate(async()=>{
+  const out=()=>document.getElementById("revOut").textContent||"";
+  /* "Conclusion" is spelled the same in both languages in this file, so it
+     cannot be a French marker - my first version used it and reported the
+     English render as still French. Markers are words that exist in one
+     language only. */
+  const FRW=/réserve|Bon guide|Inutilisable tel quel|Spécificité non évaluée|Site de coupure|Exon touché|Première base/;
+  const ENW=/Usable with|Good guide|Unusable as is|Specificity not assessed|Cut site|Exon hit|First base/;
+  const sample=t=>({len:t.length,fr:FRW.test(t),en:ENW.test(t),
+    reste:(t.match(FRW)||[""])[0]});
+  const before=sample(out());
+  document.querySelector('[data-lang="en"]').click();
+  await new Promise(r=>setTimeout(r,250));
+  const after=sample(out());
+  document.querySelector('[data-lang="fr"]').click();
+  await new Promise(r=>setTimeout(r,150));
+  const back=sample(out());
+  return {before,after,back};
+});
+add("the guide check really produced a French result first",
+    lang.before.fr&&!lang.before.en,JSON.stringify(lang.before));
+add("...and switching to English translates it, like every other tab",
+    lang.after.en&&!lang.after.fr,JSON.stringify(lang.after));
+add("...and switching back returns it to French",
+    lang.back.fr&&!lang.back.en,JSON.stringify(lang.back));
+
+/* The same defect on the other surface: js/io/export.js reads R.sense,
+   R.verdict and R.bl/iss/nt out of S.rev, so before this fix an Excel sheet
+   exported in English carried "sens du gene" and "Utilisable avec reserves"
+   - the language the CHECK was run in. S.rev is rebuilt by the same closure,
+   so it now follows too. Asserted on the state the exporter actually reads. */
+const revState=await pg.evaluate(async()=>{
+  const S=window.__crisprDesign.S;
+  const snap=()=>({verdict:S.rev&&S.rev.verdict, sense:S.rev&&S.rev.sense,
+                   nt0:S.rev&&S.rev.nt&&S.rev.nt[0]});
+  const fr=snap();
+  document.querySelector('[data-lang="en"]').click();
+  await new Promise(r=>setTimeout(r,250));
+  const en=snap();
+  document.querySelector('[data-lang="fr"]').click();
+  await new Promise(r=>setTimeout(r,150));
+  return {fr,en};
+});
+add("the exporter's state carries a verdict in the language of the moment",
+    !!revState.fr.verdict&&!!revState.en.verdict
+    &&revState.fr.verdict!==revState.en.verdict,
+    JSON.stringify({fr:revState.fr.verdict,en:revState.en.verdict}));
+add("...and so do the orientation and the reasons it lists",
+    revState.fr.sense!==revState.en.sense&&revState.fr.nt0!==revState.en.nt0,
+    JSON.stringify({senseFr:revState.fr.sense,senseEn:revState.en.sense}));
 
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
 

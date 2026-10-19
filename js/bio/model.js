@@ -1,3 +1,4 @@
+import {RC} from "./seq.js";
 export function bestExon(rows){
   return rows.filter(e=>e.score>0).sort((a,b)=>b.score-a.score||b.cl-a.cl)[0]||null;
 }
@@ -38,6 +39,32 @@ function posTerm(p){
                : ramp((HI0-p)/(HI0-HI1));
 }
 
+
+/* The NMD-escape window on the penultimate exon. The last exon always escapes
+   nonsense-mediated decay; the penultimate one escapes only when its coding
+   part is shorter than this. Named because the Method page states the figure
+   in prose, in both languages, and nothing tied the sentence to the line. */
+export const NMD_PENULT_NT=50;
+
+/* How much genomic flank is fetched on each side of the target exon, so the
+   scan sees PAMs that sit just outside it. js/flow.js used a local pad=50 and
+   js/ui/map.js stated "50 bp either side" in prose, in both languages, with
+   nothing connecting the three. */
+export const EXON_PAD=50;
+
+/* How far either side of a gene the genomic window is fetched, so a scan
+   sees what sits just outside the locus. Written out as 8000 in seven files
+   and as 3000 in an eighth, with nothing saying whether that eighth was a
+   decision or a typo - which is exactly the question a named constant
+   answers. LOCUS_PAD is the default; the Sanger tab keeps its own, smaller
+   one, now named and visible beside it. */
+export const LOCUS_PAD=8000;
+/* The Sanger tab fetches a narrower window on purpose: it places two primers
+   around ONE cut, so it never needs the far ends of the gene, and a smaller
+   window is a smaller download on every run. Named rather than left as a
+   bare 3000, which read as a typo against the seven 8000s. */
+export const SANGER_PAD=3000;
+
 export function buildExonModel(tx){
   // reference transcript = longest CDS
   const withLen=tx.map(t=>{
@@ -75,7 +102,7 @@ export function buildExonModel(tx){
     const pos=totalCds? (before+cl/2)/totalCds : 0;
     const len=e.end-e.start;
     const mod3=cl>0 ? (cl%3!==0) : (len%3!==0);
-    const nmdRisk=isLast || (isPenult && cl>0 && cl<50);
+    const nmdRisk=isLast || (isPenult && cl>0 && cl<NMD_PENULT_NT);
     let sc=0.5*frac + 0.3*(mod3?1:0) + 0.2*posTerm(pos);
     if(nmdRisk) sc=0;
     if(cl===0) sc=0;
@@ -85,7 +112,13 @@ export function buildExonModel(tx){
   return {ref:ref.t,rows,all:withLen,totalCds,refHow:pick.how};
 }
 
-function refHowLabel(how,fr){
+/* How the reference transcript was chosen, in words. It was declared here,
+   called by NOTHING, and spelled out again in three places - the exon table,
+   the Prime editing header and the Excel sheet. The sheet was the worst of
+   the three: it wrote the raw code, so a workbook said "canon" where the
+   screen said "canonique". The three values come from the pick at :71-73 and
+   are the only ones that exist. */
+export function refHowLabel(how,fr){
   return how==="mane"    ? "MANE Select"
        : how==="canon"   ? (fr?"canonique":"canonical")
        : (fr?"plus long CDS":"longest CDS");
@@ -103,7 +136,11 @@ export function buildCds(ref,rows,dna,winA){
     idx.forEach(g=>{
       const ch=dna[g-winA];
       if(ch==null) return;
-      seq+= minus ? ({A:"T",T:"A",G:"C",C:"G"}[ch]||"N") : ch;
+      /* RC(), not a fourth inlined complement map. This copy had no N entry,
+         so an N in the reference reached "N" through the ||"N" default by
+         luck rather than by rule - and a map that forgets a base is how a
+         complement silently becomes wrong. */
+      seq+= minus ? RC(ch) : ch;
       map.push({g,exon:e.n});
     });
   });

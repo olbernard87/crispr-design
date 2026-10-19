@@ -63,7 +63,7 @@ export function askScope(btn,writeOne){
     <div class="sorthint" style="margin-top:6px">${fr
       ? "Un classeur, une feuille par analyse déjà faite. Décochez ce dont vous n'avez pas besoin."
       : "One workbook, one sheet per analysis already run. Untick whatever you do not need."}</div>
-    <div class="xlpicks">${sheets.map((x,i)=>
+    <div class="xlpicks">${sheets.map(x=>
       `<label><input type="checkbox" class="xlsheet" value="${x.name.replace(/"/g,"&quot;")}"${x.off?"":" checked"}> ${x.name}</label>`).join("")}
       ${todo.map(t=>`<label><input type="checkbox" class="xlrun" value="${t.kind}"> ${t.label}</label>`).join("")}</div>
     ${todo.length?`<div class="sorthint" style="margin-top:6px">${fr

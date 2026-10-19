@@ -93,7 +93,7 @@ export function clearNear(inputId){
  * Falls back to the plain message when nothing resembled the query.
  */
 export function noGeneFound(statusId,inputId){
-  say(statusId,F().noGene,true);
+  say(statusId,(fr)=>F().noGene,true);
   const near=geneSuggestions();
   clearNear(inputId);
   if(!near.length) return;

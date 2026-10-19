@@ -10,15 +10,16 @@
 */
 const emit=(name,detail)=>document.dispatchEvent(new CustomEvent(name,{detail}));
 
-import {bestExon} from "../bio/model.js";
-import {NUC} from "../bio/nucleases.js";
+import {bestExon, refHowLabel} from "../bio/model.js";
+import {NUC, GC_SEVERE, GC_COMFORT} from "../bio/nucleases.js";
 import {appliesTo, forecastScanned} from "../bio/forecast.js";
-import {$, copy} from "../core/dom.js";
+import {$, copy, esc} from "../core/dom.js";
 import {F, L, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {chips as ctxChips} from "../data/variants.js";
 import {renderMap} from "./map.js";
 import {sortHint, sortRows, th} from "./sort.js";
+import {setAside} from "../bio/score.js";
 
 export function renderGateTable(){
   const fr=S.lang==="fr";
@@ -43,9 +44,9 @@ export function renderExons(){
     // every c. coordinate on the site is relative to, and "longest CDS" is a
     // fallback the user should see rather than a decision made for them.
     `${fr?"Référence":"Reference"} <b>${t.name}</b> ${
-      S.refHow==="mane"  ? '<span class="chip c-pass">MANE Select</span>'
-    : S.refHow==="canon" ? `<span class="chip c-pass">${fr?"canonique":"canonical"}</span>`
-    : `<span class="chip c-warn" data-tipkey="ex.how" tabindex="0">${fr?"plus long CDS":"longest CDS"}</span>`}`,
+      S.refHow==="longest"
+        ? `<span class="chip c-warn" data-tipkey="ex.how" tabindex="0">${refHowLabel(S.refHow,fr)}</span>`
+        : `<span class="chip c-pass">${refHowLabel(S.refHow,fr)}</span>`}`,
     `${fr?"Brin":"Strand"} <b>${t.strand}</b>`,
     `<b>${t.chrom}:${coord(t.txStart+1)}–${coord(t.txEnd)}</b>`,
     `<span data-tipkey="ex.src" tabindex="0">${fr?"Transcrits codants":"Coding transcripts"}</span> <b>${S.tx.length}</b> · ${S.src||"—"}`
@@ -81,7 +82,7 @@ export function renderExons(){
       <td>${!D.ok?'<span class="chip c-mut">—</span>'
             :e.cl<=0?''
             :e.dom.length?`<span class="chip c-pass">${[...new Set(e.dom.map(abbr))].slice(0,2).join(", ")}${e.dom.length>2?" +"+(e.dom.length-2):""}</span>`
-            :e.afterAll?`<span class="chip c-warn">${fr?"après tout":"after all"}</span>`
+            :e.afterAll?`<span class="chip c-warn">${fr?"après tout":"past all"}</span>`
             :`<span class="chip c-mut">${fr?"aucun":"none"}</span>`}</td>
       <td class="num-c">${e.score.toFixed(2)}${D.ok&&e.afterAll&&e.base>0?`<span class="star" title="×0.6">↓</span>`:""}</td></tr>`;
   }).join("");
@@ -154,11 +155,11 @@ export function renderGuides(){
     // or a demoted criterion silently becomes no criterion at all.
     const wc=(g.warns||[]).map(f=>{
       const sev=f==="GC!";
-      return `<span class="chip ${sev?"c-fail":"c-warn"}" data-tip="${att(sev
-        ? (fr?`GC de ${g.gc.toFixed(0)} %, hors de 25–85 %. À ce niveau l'hybridation du spacer est mauvaise en soi : trop bas il ne tient pas sur sa cible, trop haut il tient partout. Ce guide n'est pas éliminé — aucun seuil publié ne justifie de le supprimer — mais il part avec un handicap qu'un bon score RS2 ne compense pas. Si tous les guides de cet exon sont dans ce cas, changez d'exon.`
-             :`GC of ${g.gc.toFixed(0)} %, outside 25–85 %. At that level the spacer hybridises badly in itself: too low it will not hold on its target, too high it holds everywhere. The guide is not eliminated — no published threshold justifies deleting it — but it starts with a handicap a good RS2 does not offset. If every guide in this exon looks like this, change exon.`)
-        : (fr?`GC de ${g.gc.toFixed(0)} %, hors de la fourchette confortable 35–75 % mais pas extrême. C'est un avertissement, pas un rejet : le GC est un déterminant continu, déjà pris en compte par le score RS2, et aucune publication ne fixe de coupure nette. Comparez avec les autres guides plutôt que d'écarter celui-ci d'office.`
-             :`GC of ${g.gc.toFixed(0)} %, outside the comfortable 35–75 % band but not extreme. This is a warning, not a rejection: GC is a continuous determinant already captured by the RS2 score, and no publication sets a sharp cut. Compare against the other guides rather than discarding this one outright.`))}" tabindex="0">${f}</span>`;
+      return `<span class="chip ${sev?"c-fail":"c-warn"}" data-tip="${esc(sev
+        ? (fr?`GC de ${g.gc.toFixed(0)} %, hors de ${GC_SEVERE[0]}–${GC_SEVERE[1]} %. À ce niveau l'hybridation du spacer est mauvaise en soi : trop bas il ne tient pas sur sa cible, trop haut il tient partout. Ce guide n'est pas éliminé — aucun seuil publié ne justifie de le supprimer — mais il part avec un handicap qu'un bon score RS2 ne compense pas. Si tous les guides de cet exon sont dans ce cas, changez d'exon.`
+             :`GC of ${g.gc.toFixed(0)} %, outside ${GC_SEVERE[0]}–${GC_SEVERE[1]} %. At that level the spacer hybridises badly in itself: too low it will not hold on its target, too high it holds everywhere. The guide is not eliminated — no published threshold justifies deleting it — but it starts with a handicap a good RS2 does not offset. If every guide in this exon looks like this, change exon.`)
+        : (fr?`GC de ${g.gc.toFixed(0)} %, hors de la fourchette confortable ${GC_COMFORT[0]}–${GC_COMFORT[1]} % mais pas extrême. C'est un avertissement, pas un rejet : le GC est un déterminant continu, déjà pris en compte par le score RS2, et aucune publication ne fixe de coupure nette. Comparez avec les autres guides plutôt que d'écarter celui-ci d'office.`
+             :`GC of ${g.gc.toFixed(0)} %, outside the comfortable ${GC_COMFORT[0]}–${GC_COMFORT[1]} % band but not extreme. This is a warning, not a rejection: GC is a continuous determinant already captured by the RS2 score, and no publication sets a sharp cut. Compare against the other guides rather than discarding this one outright.`))}" tabindex="0">${f}</span>`;
     }).join(" ");
     const chips=(g.fails.length
       ? g.fails.map(f=>`<span class="chip c-fail">${f}</span>`).join(" ")
@@ -359,7 +360,6 @@ function verdictWhy(g,fr){
   return `${pass} ${rank} ${decomp}`;
 }
 
-const att=s=>String(s).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 
 export function renderFinal(){
   const fr=S.lang==="fr";
@@ -385,8 +385,8 @@ export function renderFinal(){
   const floor=[];
   if(best){
     if(best.gcSevere) floor.push(fr
-      ? `son GC de ${best.gc.toFixed(0)} % sort de la fourchette 25–85 %, où le spacer s'hybride mal quoi qu'en dise un score`
-      : `its GC of ${best.gc.toFixed(0)} % falls outside 25–85 %, where the spacer hybridises badly whatever a score says`);
+      ? `son GC de ${best.gc.toFixed(0)} % sort de la fourchette ${GC_SEVERE[0]}–${GC_SEVERE[1]} %, où le spacer s'hybride mal quoi qu'en dise un score`
+      : `its GC of ${best.gc.toFixed(0)} % falls outside ${GC_SEVERE[0]}–${GC_SEVERE[1]} %, where the spacer hybridises badly whatever a score says`);
     /* Named for what it is. The term carries real weight in the ranking, so
        the sentence that explains a low one has to say which model produced it
        and that better ones exist off-site. */
@@ -408,15 +408,15 @@ export function renderFinal(){
      what you would have ordered without the off-target check - and one click
      brings them back. */
   const sortedF=sortRows("final",S.final);
-  const isOut=g=>!!(g.gateFail||g.notScored);
+  const isOut=setAside;          // one predicate, from bio/score.js
   const outRows=sortedF.filter(isOut);
   const body=(S.finalShowOut?sortedF:sortedF.filter(g=>!isOut(g))).map(g=>{
     const top=g.finalRank&&g.finalRank<=S.cfg.n;
-    const out=g.notScored||g.gateFail;
+    const out=setAside(g);
     // The reason rides on the verdict chip itself, keyboard-reachable like the
     // other tips. data-tip (literal) rather than data-tipkey (lookup): the text
     // is this guide's own numbers.
-    const w=` data-tip="${att(verdictWhy(g,fr))}" tabindex="0"`;
+    const w=` data-tip="${esc(verdictWhy(g,fr))}" tabindex="0"`;
     const v=g.notScored
       ? `<span class="chip c-mut"${w}>${fr?"non évalué":"not assessed"}</span>`
       : g.gateFail
@@ -425,7 +425,7 @@ export function renderFinal(){
           ? `<span class="chip c-pass"${w}>${fr?`Choix n° ${g.finalRank}`:`Choice #${g.finalRank}`}</span>`
           : `<span class="chip c-mut"${w}>${fr?"réserve":"backup"}</span>`)
         +(g.unverified?` <span class="chip c-warn">G1 ${fr?"partiel":"partial"}</span>`:"")
-        +(g.exon3?` <span class="chip c-warn" data-tip="${att(
+        +(g.exon3?` <span class="chip c-warn" data-tip="${esc(
             (g.exon3Genes&&g.exon3Genes.length)
             ? (fr?`Cibles hors cible dans la séquence codante de ${g.exon3Genes.join(", ")}, à 3 mésappariements. Dans une famille de paralogues c'est l'écueil principal : les sites à 3 MM se concentrent dans le paralogue à cause de la conservation de séquence, et vous pouvez obtenir un knock-out propre du gène visé accompagné d'une édition du gène auquel vous le comparez. Vérifiez ces loci par séquençage avant d'interpréter le phénotype. Ce guide est classé après tous les guides sans cible exonique.`
                  :`Off-target sites in the coding sequence of ${g.exon3Genes.join(", ")}, at 3 mismatches. In a paralogous family this is the main trap: 3 MM sites concentrate in the paralogue because of sequence conservation, so you can get a clean knockout of your target plus an edit in the gene you are comparing it against. Sequence those loci before interpreting the phenotype. This guide ranks after every guide with no exonic off-target.`)
@@ -434,7 +434,7 @@ export function renderFinal(){
           )}" tabindex="0">${g.exon3Genes&&g.exon3Genes.length?(fr?"3MM exon. ":"exonic 3MM ")+g.exon3Genes.slice(0,2).join(", "):g.exon3+(fr?" exon. 3MM":" exonic 3MM")}</span>`:"");
     const ctxc=ctxChips(g,fr);
     return `<tr class="${out?"dead":(top?"sel":"")}">
-      <td class="num-c">${g.finalRank||"—"}${g.tier&&S.tieMax>1?`<span class="chip c-mut" style="margin-left:5px" data-tip="${att(fr?`Niveau ${g.tier}. Les guides d'un même niveau sont séparés par moins de 4 points sur 100, ce qui est en dessous de la résolution des prédicteurs : leur ordre relatif n'est pas une information. Mesuré sur un exon réel (tools/sensitivity.mjs, graine fixe, 4 000 tirages) : en faisant varier d'un quart les pondérations du score, l'ordre de deux guides séparés de moins de deux points s'inverse dans 17 % des tirages, 7 % entre deux et quatre points, 2 % entre quatre et six, et plus aucune inversion au-delà de huit points. L'identité du guide classé premier change dans 52 % des tirages, alors que l'ensemble des guides retenus, lui, ne bouge jamais (0 %). Choisissez à l'intérieur d'un niveau sur un autre critère — position dans l'exon, variants, répétitions, facilité de validation.`:`Tier ${g.tier}. Guides in the same tier are separated by less than 4 points out of 100, below the resolution of the predictors: their relative order is not information. Measured on a real exon (tools/sensitivity.mjs, fixed seed, 4,000 draws): varying the score's weights by a quarter flips the order of two guides less than two points apart in 17 % of draws, 7 % between two and four points, 2 % between four and six, and none at all beyond eight points. Which guide ranks first changes in 52 % of draws, while the set of kept guides never moves (0 %). Choose within a tier on another criterion — position in the exon, variants, repeats, ease of validation.`)}" tabindex="0">T${g.tier}</span>`:""}</td>
+      <td class="num-c">${g.finalRank||"—"}${g.tier&&S.tieMax>1?`<span class="chip c-mut" style="margin-left:5px" data-tip="${esc(fr?`Niveau ${g.tier}. Les guides d'un même niveau sont séparés par moins de 4 points sur 100, ce qui est en dessous de la résolution des prédicteurs : leur ordre relatif n'est pas une information. Mesuré sur un exon réel (tools/sensitivity.mjs, graine fixe, 4 000 tirages) : en faisant varier d'un quart les pondérations du score, l'ordre de deux guides séparés de moins de deux points s'inverse dans 17 % des tirages, 7 % entre deux et quatre points, 2 % entre quatre et six, et plus aucune inversion au-delà de huit points. L'identité du guide classé premier change dans 52 % des tirages, alors que l'ensemble des guides retenus, lui, ne bouge jamais (0 %). Choisissez à l'intérieur d'un niveau sur un autre critère — position dans l'exon, variants, répétitions, facilité de validation.`:`Tier ${g.tier}. Guides in the same tier are separated by less than 4 points out of 100, below the resolution of the predictors: their relative order is not information. Measured on a real exon (tools/sensitivity.mjs, fixed seed, 4,000 draws): varying the score's weights by a quarter flips the order of two guides less than two points apart in 17 % of draws, 7 % between two and four points, 2 % between four and six, and none at all beyond eight points. Which guide ranks first changes in 52 % of draws, while the set of kept guides never moves (0 %). Choose within a tier on another criterion — position in the exon, variants, repeats, ease of validation.`)}" tabindex="0">T${g.tier}</span>`:""}</td>
       <td class="num-c"><b>${g.notScored?"—":g.S.toFixed(1)}</b></td>
       <td class="seq">${g.needG?'<span style="color:var(--warn)">g</span>':''}${g.spacer}</td>
       <td class="seq pam">${g.pam}</td><td class="seq">${g.strand}</td>

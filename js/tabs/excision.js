@@ -1,9 +1,9 @@
-import {bestExon, buildExonModel} from "../bio/model.js";
+import {LOCUS_PAD, bestExon, buildExonModel} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
-import {NUC, gates, scanPAM} from "../bio/nucleases.js";
-import {dimer3, primerStats} from "../bio/primers.js";
+import {NUC, dedupeSites, gates, scanPAM} from "../bio/nucleases.js";
+import {dimer3, endPenalty, primerStats} from "../bio/primers.js";
 import {RC} from "../bio/seq.js";
-import {$, say} from "../core/dom.js";
+import {$, needGene, say} from "../core/dom.js";
 import {F, L, bp, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
@@ -45,9 +45,7 @@ export function bestPair(F,R,{wtMin,wtMax,wtAim}){
     /* 3'-end quality, the same terms the RT-qPCR picker scores: a missing GC
        clamp, a >=4 nt homopolymer and a GC-heavy last five bases are what
        makes a primer misprime, and none of it was being weighed here. */
-    const ends=(P1.clamp?0:1)+(P2.clamp?0:1)
-              +(P1.run>=4?1.5:0)+(P2.run>=4?1.5:0)
-              +(P1.last5>3?1:0)+(P2.last5>3?1:0);
+    const ends=endPenalty(P1,P2);
     const sc=Math.abs(P1.tm-P2.tm)*3+Math.abs(wt-wtAim)/100+ends;
     if(best&&sc>=best.sc) continue;
     if(dimer3(P1.seq,P2.seq)) continue;
@@ -69,17 +67,17 @@ export async function designExcision(){
      state. applyLang re-renders every tab that holds one, so a language switch
      after a failed run used to paint the old success back over the error. */
   S.exc=null;
-  if(!gene){ say("stE",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
+  if(!gene){ needGene("stE"); return; }
   $("goExc").disabled=true;
   try{
-    say("stE",fr?"Analyse des exons…":"Analysing exons…");
+    say("stE",(fr)=>fr?"Analyse des exons…":"Analysing exons…");
     const loc=await locateGene(gene,species);
     if(!loc){ noGeneFound("stE","eGene"); return; }
-    const a=Math.max(0,loc.start-8000), b=loc.end+8000;
+    const a=Math.max(0,loc.start-LOCUS_PAD), b=loc.end+LOCUS_PAD;
     let tx=await gencodeTx(gene,species,loc.chrom,a,b);
     let src="GENCODE";
     if(!tx.length){ tx=await refseqTx(gene,species,loc.chrom,a,b); src="RefSeq Curated"; }
-    if(!tx.length){ say("stE",F().noCoding,true); return; }
+    if(!tx.length){ say("stE",(fr)=>F().noCoding,true); return; }
     gene=canonSymbol(tx,gene);
     /* Remembered only once the annotation has confirmed it, in the spelling
        the annotation uses - so the suggestion list never teaches a typo. */
@@ -87,7 +85,7 @@ export async function designExcision(){
     const m=buildExonModel(tx);
     const want=parseInt($("eExon").value,10);
     const target=isFinite(want)?m.rows.find(e=>e.n===want):bestExon(m.rows);
-    if(!target){ say("stE",fr?`Exon ${want} introuvable dans ce transcrit.`:`Exon ${want} not found in this transcript.`,true); return; }
+    if(!target){ say("stE",(fr)=>fr?`Exon ${want} introuvable dans ce transcrit.`:`Exon ${want} not found in this transcript.`,true); return; }
     $("eExon").value=target.n;
 
     const byPos=m.rows.slice().sort((x,y)=>x.start-y.start);
@@ -100,7 +98,7 @@ export async function designExcision(){
         :`Exon ${target.n} is the first or last of the transcript: it lacks two flanking introns, so dual-guide excision does not apply.`}</div>`;
       return;
     }
-    say("stE",fr?"Récupération des séquences introniques…":"Fetching intron sequences…");
+    say("stE",(fr)=>fr?"Récupération des séquences introniques…":"Fetching intron sequences…");
     const winA=Math.max(0,target.start-1100), winB=target.end+1100;
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:winA,end:winB});
     const dna=String(j.dna||"").toUpperCase();
@@ -115,8 +113,7 @@ export async function designExcision(){
       const sub=dna.slice(s,e);
       // lo..hi are inclusive here; scanPAM's window is half-open.
       let hits=scanPAM(sub,winA+s,lo,hi+1,nucKey);
-      const seen=new Set();
-      hits=hits.filter(g=>{const k=g.strand+g.spacer+g.cut;if(seen.has(k))return false;seen.add(k);return true;});
+      hits=dedupeSites(hits);
       hits.forEach(g=>{ gates(g,cfg); if(!g.fails.length) out.push(g); });
       return out;
     };
@@ -218,7 +215,7 @@ export async function designExcision(){
            delMin:DEL_MIN,delMax:DEL_MAX,nPairs:pairs.length,nUp:L.length,nDn:R.length};
     say("stE","");
     renderExcision();
-  }catch(e){ say("stE",F().net+" ("+e.message+")",true); }
+  }catch(e){ say("stE",(fr)=>F().net+" ("+e.message+")",true); }
   finally{ $("goExc").disabled=false; }
 }
 
@@ -274,8 +271,8 @@ export function renderExcision(){
       <div>${E.nucLabel} · ${fr?"fenêtre de délétion":"deletion window"} ${E.delMin}–${E.delMax} ${fr?"pb":"bp"}</div>
     </div>
     ${E.delMax>900?`<div class="note">${fr
-      ?`Cet exon fait ${t.len} pb : les coupures étant placées au moins ${EXON_CLEAR} pb hors de ses bords, la plus petite délétion possible est de ${t.len+60} pb. La fenêtre haute a donc été élargie de 900 à ${E.delMax} pb pour cet exon, et l'amplicon de criblage avec elle. Ces deux bornes relèvent du confort de manipulation — lire deux bandes sur un gel, amplifier sans polymérase longue — et non de la biologie.`
-      :`This exon is ${t.len} bp: because the cuts sit at least ${EXON_CLEAR} bp outside its edges, the smallest possible deletion is ${t.len+60} bp. The upper bound was therefore widened from 900 to ${E.delMax} bp for this exon, and the screening amplicon with it. Both bounds are matters of bench convenience — reading two bands on a gel, amplifying without a long-range polymerase — not of biology.`}</div>`:""}
+      ?`Cet exon fait ${t.len} pb : les coupures étant placées au moins ${EXON_CLEAR} pb hors de ses bords, la plus petite délétion possible est de ${minPossibleDel(t.len)} pb. La fenêtre haute a donc été élargie de 900 à ${E.delMax} pb pour cet exon, et l'amplicon de criblage avec elle. Ces deux bornes relèvent du confort de manipulation — lire deux bandes sur un gel, amplifier sans polymérase longue — et non de la biologie.`
+      :`This exon is ${t.len} bp: because the cuts sit at least ${EXON_CLEAR} bp outside its edges, the smallest possible deletion is ${minPossibleDel(t.len)} bp. The upper bound was therefore widened from 900 to ${E.delMax} bp for this exon, and the screening amplicon with it. Both bounds are matters of bench convenience — reading two bands on a gel, amplifying without a long-range polymerase — not of biology.`}</div>`:""}
     ${inFrame?`<div class="note warn"><b>${fr?"Cet exon est un multiple de 3.":"This exon is a multiple of 3."}</b> ${fr
       ?`Sa longueur codante de ${t.cl} pb est divisible par 3 : l'exciser retire des acides aminés sans décaler le cadre de lecture. Vous obtiendrez une protéine raccourcie, potentiellement fonctionnelle, pas un knock-out. Choisissez un exon dont la longueur n'est pas multiple de 3, ou une paire qui en excise deux consécutifs.`
       :`Its coding length of ${t.cl} bp is divisible by 3: excising it removes amino acids without shifting the reading frame. You get a shortened, potentially functional protein, not a knockout. Pick an exon whose length is not a multiple of 3, or a pair excising two consecutive ones.`}</div>`

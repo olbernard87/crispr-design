@@ -1,11 +1,13 @@
-import {dimer3, primerStats} from "../bio/primers.js";
+import {END_RUN_MIN, dimer3, endPenalty, primerStats, taBoost} from "../bio/primers.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {RC} from "../bio/seq.js";
-import {$, say} from "../core/dom.js";
-import {F, L, bp, coord, qty} from "../core/i18n.js";
+import {identifySite} from "../bio/nucleases.js";
+import {$, esc, needGene, say} from "../core/dom.js";
+import {F, L, bp, coord, qty, siteCompat, siteGeom, siteWhy} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {jget, locateGene} from "../data/ucsc.js";
+import {SANGER_PAD} from "../bio/model.js";
 
 export async function designPrimers(){
   const fr=S.lang==="fr";
@@ -18,32 +20,35 @@ export async function designPrimers(){
      state. applyLang re-renders every tab that holds one, so a language switch
      after a failed run used to paint the old success back over the error. */
   S.primers=null;
-  if(!gene){ say("stP",fr?"Renseignez un gène.":"Enter a gene.",true); return; }
-  if(raw.length<20){ say("stP",fr?`sgRNA trop court : ${raw.length} nt, 20 minimum.`:`sgRNA too short: ${raw.length} nt, 20 required.`,true); return; }
-  const spacer=raw.slice(0,20);
+  if(!gene){ needGene("stP"); return; }
+  /* raw.slice(0,20) used to stand here, silently cutting a 23 nt Cas12a
+     crRNA down to a 20 nt SpCas9 one. The pasted sequence is now kept whole
+     and identifySite reads the nuclease off its length and flanking PAM. */
+  const spacer=raw;
   $("goPrimers").disabled=true;
   try{
-    say("stP",fr?`Localisation du sgRNA dans ${gene}…`:`Locating the sgRNA in ${gene}…`);
+    say("stP",(fr)=>fr?`Localisation du sgRNA dans ${gene}…`:`Locating the sgRNA in ${gene}…`);
     const loc=await locateGene(gene,species);
     if(!loc){ noGeneFound("stP","pGene"); return; }
     // No canonSymbol here - this tab only needs the locus - so the symbol
     // is remembered as typed, once it has resolved.
     clearNear("pGene");
-    const winA=Math.max(0,loc.start-3000), winB=loc.end+3000;
+    const winA=Math.max(0,loc.start-SANGER_PAD), winB=loc.end+SANGER_PAD;
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:winA,end:winB});
     const dna=String(j.dna||"").toUpperCase();
-    const f=dna.indexOf(spacer), r=dna.indexOf(RC(spacer));
-    if(f<0&&r<0){
-      say("stP","");
-      $("pOut").innerHTML=`<div class="note warn">${fr
-        ?`<b>sgRNA absent de ${gene}.</b> Impossible de placer la coupure, donc impossible de dessiner l'amplicon. Vérifiez le gène, l'espèce et la séquence.`
-        :`<b>sgRNA not found in ${gene}.</b> The cut cannot be placed, so no amplicon can be designed. Check the gene, species and sequence.`}</div>`;
+    /* The nuclease is not asked for on this tab: it is read off the pasted
+       spacer's length and the PAM in its flank. Refuses rather than falling
+       back on SpCas9 - a wrong enzyme would place the cut, and this tab
+       PRINTS that cut as a genomic coordinate. */
+    const site=identifySite(dna,spacer);
+    if(!site.ok){
+      $("pOut").innerHTML="";
+      say("stP",(fr)=>siteWhy(site,gene,fr),true);
       return;
     }
-    const plus=f>=0, pos=plus?f:r;
-    const cut=plus?pos+17:pos+2;                 // index inside dna
-    const gA=plus?pos:pos-3, gB=plus?pos+22:pos+19;   // guide + PAM footprint, to avoid
-    say("stP",fr?"Calcul des primers…":"Computing primers…");
+    const plus=site.strand==="+", pos=site.pos, cut=site.cut;   // index inside dna
+    const gA=site.gA, gB=site.gB;                 // guide + PAM footprint, to avoid
+    say("stP",(fr)=>fr?"Calcul des primers…":"Computing primers…");
 
     /* Named once, used by both the filter and the sentence that explains it.
        These four bounds were written out as digits in the failure message, so
@@ -102,9 +107,7 @@ export async function designPrimers(){
         + Math.abs((F2.tm+R2.tm)/2-61)*2
         + Math.abs(toCut-230)/20
         + Math.abs(amp-650)/60
-        + (F2.clamp?0:1)+(R2.clamp?0:1)
-        + (F2.run>=4?1.5:0)+(R2.run>=4?1.5:0)
-        + (F2.last5>3?1:0)+(R2.last5>3?1:0)
+        + endPenalty(F2,R2)
         /* Outside the preferred 57-66 C window the pair still works, at a
            lower annealing temperature, but it ranks below anything inside. */
         + (F2.tmPref?0:2.5)+(R2.tmPref?0:2.5);
@@ -167,19 +170,18 @@ export async function designPrimers(){
     // same risk. Those are variants of one amplicon, not independent options.
     const independent=sepReal!=null&&sepReal>=45;
 
-    S.primers={gene,species,chrom:loc.chrom,winA,cut,plus,spacer,pol,picked,sep:sepReal,independent};
+    S.primers={gene,species,chrom:loc.chrom,winA,cut,plus,spacer,pol,picked,sep:sepReal,independent,site};
     say("stP","");
     renderPrimers();
-  }catch(e){ say("stP",F().net+" ("+e.message+")",true); }
+  }catch(e){ say("stP",(fr)=>F().net+" ("+e.message+")",true); }
   finally{ $("goPrimers").disabled=false; }
 }
 
 export function renderPrimers(){
   const P=S.primers; if(!P) return;
   const fr=S.lang==="fr";
-  const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
   const blocks=P.picked.map((p,i)=>{
-    const ta=Math.round(Math.min(p.F.tm,p.R.tm)+(P.pol==="q5"?3:1));
+    const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
     const ext=Math.max(15,Math.round(p.amp/1000*30));
     const row=(lab,pr,dir)=>`<tr>
       <td><b>${lab}</b><br><span class="meta" style="font-size:11px;color:var(--fg-faint)">${dir}</span></td>
@@ -188,7 +190,7 @@ export function renderPrimers(){
       <td class="num-c">${pr.tm.toFixed(1)}</td>
       <td class="num-c">${pr.gc.toFixed(0)}</td>
       <td>${pr.clamp?'<span class="chip c-pass">GC clamp</span>':'<span class="chip c-mut">'+(fr?"pas de clamp":"no clamp")+'</span>'}
-          ${pr.run>=4?'<span class="chip c-warn">'+(fr?`répétition ${pr.run}`:`run of ${pr.run}`)+'</span>':''}</td></tr>`;
+          ${pr.run>=END_RUN_MIN?'<span class="chip c-warn">'+(fr?`répétition ${pr.run}`:`run of ${pr.run}`)+'</span>':''}</td></tr>`;
     return `<div class="panel" style="margin-top:14px;background:var(--bg)">
       <h3 style="font-size:14px;margin-bottom:9px">${fr?`Paire n° ${i+1}`:`Pair #${i+1}`} ${i===0?'<span class="chip c-pass">'+(fr?"recommandée":"recommended")+'</span>':''}</h3>
       <div class="well" style="margin-top:0"><table>
@@ -215,8 +217,12 @@ export function renderPrimers(){
     <div class="kv" style="margin-top:4px">
       <div>${fr?"Coupure":"Cut"} <b>${P.chrom}:${coord(P.winA+P.cut+1)}</b></div>
       <div>${fr?"sgRNA sur le brin":"sgRNA on strand"} <b>${P.plus?"+":"−"}</b></div>
+      ${P.site?`<div>${fr?"Nucl\u00e9ase d\u00e9duite":"Nuclease inferred"} <b>${siteGeom(P.site,fr)}</b></div>`:""}
       <div>${P.picked.length} ${fr?"paires proposées":"pairs proposed"}</div>
     </div>
+    ${P.site?`<div class="sorthint" style="margin-top:4px">${siteCompat(P.site,fr)}${fr
+      ?" \u2014 aucune nucl\u00e9ase n'est demand\u00e9e sur cet onglet : elle est lue sur la longueur du spacer et le PAM qui le borde."
+      :" \u2014 no nuclease is asked for on this tab: it is read from the spacer's length and the PAM that flanks it."}</div>`:""}
     ${P.picked.length<2?"":`<div class="note${P.independent?"":" warn"}" style="margin-top:12px">${
       P.independent
       ? (fr?`<b>Paires indépendantes.</b> Les sites d'hybridation sont séparés d'au moins <b>${P.sep} pb</b>, donc les paires n° 2 et 3 ne s'appuient pas sur la même séquence que la n° 1. Si la première échoue à cause d'un SNP, d'une répétition ou d'un bloc GC sous une amorce, les suivantes sont de vraies solutions de repli.`
