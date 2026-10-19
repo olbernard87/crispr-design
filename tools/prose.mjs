@@ -22,6 +22,8 @@
  *   node tools/prose.mjs
  */
 import {readFileSync, readdirSync} from "fs";
+import * as acorn from "acorn";
+import * as walk from "acorn-walk";
 import path from "path";
 
 const ROOT=process.cwd();
@@ -50,6 +52,19 @@ for(const d of ["js/tabs"])
    guard would report numbers it offers no way to fix. The French is held to
    the English instead, by the number-parity assertions in tools/test.mjs. */
 FILES.push("js/core/tips.js");
+/* ...and everything else that carries text a user reads. Until now this guard
+   looked at js/tabs/ and tips.js only, which left the whole sentence layer
+   outside it: js/core/i18n.js is 35 KB of displayed prose, js/ui/render.js
+   holds the gate table and every verdict sentence, js/io/ writes the workbook
+   headers. That is how js/ui/render.js came to carry four typed copies of the
+   CFD floor and an exon padding of "± 50 pb" beside an EXON_PAD it does not
+   import. Pointed at all of them the guard reports a handful of numbers, each
+   either fixed or listed in ALLOW with its reason - it was never the rule that
+   was too weak, only its aim. */
+for(const d of ["js/ui","js/io","js/data"])
+  for(const f of readdirSync(path.join(ROOT,d)).sort())
+    if(f.endsWith(".js")) FILES.push(d+"/"+f);
+FILES.push("js/core/i18n.js"); FILES.push("js/flow.js"); FILES.push("js/app.js");
 
 /* Numbers that are genuinely part of the sentence rather than a reading of a
    constant. Every entry is a place this guard has been told to look away, so
@@ -100,7 +115,31 @@ const ALLOW=[
    why:"the sensitivity run behind the decision NOT to offer an annealing "+
        "temperature field: 60 to 56 moved two verdicts out of ninety-nine. "+
        "56 is the value that was tried, not a value the tool uses"},
-  {re:/les 12 nt cotés PAM|les 12 nt cotes PAM|the 12 nt next to the PAM/,
+  /* ---- added 2026-10-19, when this guard was pointed at js/ui, js/io,
+     js/data, js/core/i18n.js and js/flow.js, and taught that a quoted
+     ${fr?"…":"…"} is prose too. Seventeen numbers surfaced; three were
+     defects and are fixed (the exon padding in render.js, the spacer length
+     in the project workbook header, and a Tm tolerance typed three times
+     beside the Q_DTM_MAX that holds it). The rest are below. ---- */
+  {re:/430 guides/,
+   why:"the size of the Labuhn 2017 dataset, a published figure quoted where "+
+       "the weak correlation it measured is explained"},
+  {re:/20 nt pour SpCas9|20 nt for SpCas9/,
+   why:"the three nuclease spacer lengths listed together, in js/core/i18n.js: "+
+       "core/ is the lowest layer and must not import bio/, where NUCLEASES "+
+       "holds them. The sentence names all three precisely so no single "+
+       "interpolated value would do"},
+  {re:/un tous les 21 pb|one every 21 bp/,
+   why:"a figure derived from the published variant density quoted beside it "+
+       "(476 per 10 kb), reported as the reason evaSnp is filtered - not a "+
+       "bound this code applies"},
+  {re:/Amplicon de 60 à 150 pb|Amplicon between 60 and 150 bp/,
+   why:"the acceptance criterion for buying a COMMERCIAL assay, not the range "+
+       "this site searches when it designs its own primers (Q_AMP_MIN to "+
+       "Q_AMP_MAX, 70 to 200). Two different quantities that happen to share "+
+       "a screen; interpolating the search bounds here would state the wrong "+
+       "rule"},
+  {re:/les 12 nt c[oôò]t[eé]s? PAM|the 12 nt next to the PAM/,
    why:"the seed region, a published property of Cas9 recognition; this tool "+
        "does not compute a seed length anywhere"},
 ];
@@ -136,7 +175,15 @@ function literalText(src){
          backtick is a computed value and is safe by construction.
          Deleting both is how the second version of this guard went blind to
          the very sentence it was written for. */
-      out += /`/.test(span) ? literalText(span) : "\u0000";
+      /* A quoted string counts as prose too, not only a backtick. The test
+         used to be "does this interpolation contain a backtick", so the very
+         common `${fr?"Séquence de l'exon ciblé (± 50 pb)":"..."}` - a
+         conditional whose two branches are ordinary double-quoted strings -
+         was classified as a computed value and thrown away. Every bilingual
+         label written that way was invisible here, which is most of the gate
+         table and most of js/core/i18n.js. */
+      out += (/`/.test(span)||/["'][^"']{3,}["']/.test(span))
+        ? literalText(span) : "\u0000";
       continue;
     }
     out+=src[i++];
@@ -160,14 +207,62 @@ for(const f of FILES){
   {
     for(const m of text.matchAll(UNIT)){
       const around=text.slice(Math.max(0,m.index-70),m.index+70).replace(/\u0000/g,"${…}");
-      if(ALLOW.some(a=>a.re.test(around))) continue;
+      /* An ALLOW phrase only excuses the number it is ABOUT. Tested against
+         the whole ±70-character window, any entry excused whatever number
+         happened to sit near it: /21 nt/, whose reason is a G-prepended
+         guide, also silenced "3 nt from the PAM" twice in tips.js - a
+         different quantity, derivable from NUCLEASES, suppressed with no
+         reason of its own. The match must now cover the number itself. */
+      const tight=text.slice(Math.max(0,m.index-70),m.index+70);
+      const at=Math.min(70,m.index);
+      const covers=re=>{
+        const g=new RegExp(re.source,re.flags.includes("g")?re.flags:re.flags+"g");
+        for(const h of tight.matchAll(g))
+          if(h.index<=at+m[0].length&&h.index+h[0].length>=at) return true;
+        return false;
+      };
+      if(ALLOW.some(a=>covers(a.re))) continue;
       const ctx=around.replace(/\s+/g," ").trim();
       console.log(`${f}: "${m[1]}${m[2]}" is written out instead of interpolated\n    …${ctx}…`);
       bad++;
     }
   }
 }
+/* A ${TOKEN} inside a QUOTED string is printed verbatim: quotes do not
+   interpolate. js/ui/map.js shipped "avec ${EXON_PAD} pb de part et d'autre"
+   in both languages, on screen, for as long as that line existed - and no
+   guard could see it. This one reads numbers, and that token carries none;
+   the token-leak scan in tools/test.mjs is pointed at the tips.js dictionary
+   and index.html only.
+   Parsed, not matched. A regex cannot tell a quoted string from a template
+   literal that happens to contain an apostrophe, and the first version of
+   this check reported 91 of them. acorn knows the difference: a Literal node
+   whose raw text opens with a quote is a quoted string, full stop. */
+let leaks=0;
+for(const f of FILES){
+  const src=readFileSync(path.join(ROOT,f),"utf8");
+  let ast;
+  try{ ast=acorn.parse(src,{ecmaVersion:2022,sourceType:"module"}); }
+  catch(e){ console.log(`${f}: cannot be parsed - ${e.message}`); leaks++; continue; }
+  walk.full(ast,n=>{
+    if(n.type!=="Literal"||typeof n.value!=="string") return;
+    if(!/^["']/.test(src.slice(n.start,n.end))) return;   // not a quoted string
+    /* Any ${...}, not just a bare identifier. ${S.cfg.n}, ${nz.spacer} and
+       ${pad(2)} are the dominant interpolation forms in this codebase, so a
+       scan that only saw ${EXON_PAD} missed the common case of the very bug
+       it was written for. Measured on the whole tree: zero false positives -
+       there is no legitimate ${ inside a display string here. */
+    const t=/\$\{[^}]{0,120}\}/.exec(n.value);
+    if(!t) return;
+    console.log(`${f}: ${t[0]} sits in a quoted string, so it is printed as written`);
+    console.log(`    …${n.value.slice(0,90)}…`);
+    leaks++;
+  });
+}
+if(leaks) bad+=leaks;
+
 console.log(bad===0
-  ? `prose: every number the interface states comes from the code (${FILES.length} tab files)`
-  : `prose: ${bad} number(s) typed into the text instead of read from the code`);
+  ? `prose: every number the interface states comes from the code (${FILES.length} files)`
+  : `prose: ${bad-leaks} number(s) typed into the text instead of read from the code`
+    +(leaks?`, ${leaks} token(s) printed as written`:""));
 process.exit(bad?1:0);

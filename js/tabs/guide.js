@@ -10,6 +10,7 @@ import {$, copy, esc, needGene, say} from "../core/dom.js";
 import {F, assemblyWords, coord, specWords} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
+import {dropZone, showName, wireDrop} from "../ui/dropzone.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 
 /* How a T run reads depends on delivery, exactly as gates() decides it on
@@ -66,13 +67,13 @@ export function guideGeom(dna,spacer,nucKey){
 
    The result is kept in state rather than in the DOM because this panel is
    rebuilt on every render and on every language switch. */
-function bindSpecFiles(target){
+function bindSpecFiles(target,specId){
   const spacer=String(target||"").toUpperCase().replace(/[^ACGT]/g,"").slice(0,20);
   const want=S.rev?{species:S.rev.species,chrom:S.rev.chrom,
                     from:S.rev.gStart,to:S.rev.gEnd+1}:null;
   const take=async (file,kind)=>{
     if(!file) return;
-    const sp=S.revSpec||(S.revSpec={loaded:false,names:[],row:null,ot:null,cfdMin:CFD_MIN});
+    const sp=S.revSpec||(S.revSpec={loaded:false,row:null,ot:null,cfdMin:CFD_MIN});
     try{
       const txt=await fileToText(file);
       if(ownExport(txt)){ say("stRev",(fr)=>fr
@@ -95,7 +96,8 @@ function bindSpecFiles(target){
       if(meta.genome) sp.checked.genome=true;
       if(/^chr[\w.]+:[\d,]+[-\u2013][\d,]+/.test(meta.position||"")) sp.checked.locus=true;
       sp.loaded=true;
-      if(sp.names.indexOf(file.name)<0) sp.names.push(file.name);
+      sp.forGuide=specId;
+      if(kind==="guides") sp.nameGuides=file.name; else sp.nameOfft=file.name;
       say("stRev","");
       if(S.revDraw) S.revDraw();
     }catch(e){ say("stRev",(fr)=>fr?"Fichier illisible.":"File could not be read.",true); }
@@ -103,6 +105,18 @@ function bindSpecFiles(target){
   const g=$("revCrisporFile"), o=$("revOtFile");
   if(g) g.onchange=ev=>take(ev.target.files&&ev.target.files[0],"guides");
   if(o) o.onchange=ev=>take(ev.target.files&&ev.target.files[0],"offt");
+  /* Dragged as well as clicked, like the Design tab. Bound on every draw
+     because the markup is rebuilt each time and the listeners go with the
+     nodes they were attached to. */
+  wireDrop($("revDropGuides"),f=>take(f,"guides"));
+  wireDrop($("revDropOt"),f=>take(f,"offt"));
+  /* The names live INSIDE the zones now, where the Design tab puts them,
+     instead of on a line underneath. S.revSpec.names is the order they were
+     loaded in, which is not necessarily guides-then-off-targets, so each
+     zone is given its own name rather than a share of one list. */
+  const fr=S.lang==="fr", sp=S.revSpec;
+  showName("revGuidesName",sp&&sp.nameGuides,fr);
+  showName("revOtName",sp&&sp.nameOfft,fr);
 }
 
 export async function revLookup(){
@@ -121,7 +135,18 @@ export async function revLookup(){
   /* Cleared with the pane: a stale closure would redraw the PREVIOUS guide
      on the next language switch, which is the same stale-state defect the
      five other tabs were fixed for. */
-  S.revDraw=null; S.rev=null; S.revSpec=null;
+  S.revDraw=null; S.rev=null;
+  /* The loaded CRISPOR files survive a re-run of the SAME guide. Clearing
+     them unconditionally was harmless while the table was drawn anyway - it
+     only downgraded the verdict to "non évaluée" - but now that the table
+     waits for a file, it blanked the whole page. The Délivrance and Nucléase
+     selectors live on this tab precisely so a reader can watch the T-run and
+     first-base rows change between two deliveries; re-dropping both files to
+     do that is not a comparison. Identity is the gene, the spacer and the
+     species, which is what the file is matched on: change any of them and it
+     no longer describes what is on screen. */
+  const specId=[gene,raw,species].join("|");
+  if(!(S.revSpec&&S.revSpec.forGuide===specId)) S.revSpec=null;
   if(!gene){ needGene("stRev"); return; }
   if(raw.length<SL){ say("stRev",(fr)=>fr?`Séquence trop courte : ${raw.length} nt utilisables, ${SL} minimum pour ${nz.label}.`:`Sequence too short: ${raw.length} usable nt, ${SL} required for ${nz.label}.`,true); return; }
   $("goRev").disabled=true;
@@ -359,15 +384,17 @@ export async function revLookup(){
              rendered from S.revSpec, never from the inputs themselves, so a
              language switch - which rebuilds this whole block - keeps what
              was loaded and simply says it again in the other language. */
-          const sp=S.revSpec, w=spec;   // computed once, above, with the verdict
-          return `<div class="row" style="margin-top:10px;gap:10px;flex-wrap:wrap">
-            <label class="f" style="flex:1 1 210px"><span>${fr?"Fichier Guides de CRISPOR":"CRISPOR Guides file"}</span>
-              <input id="revCrisporFile" type="file" accept=".tsv,.txt,.xls,.xlsx,.csv"></label>
-            <label class="f" style="flex:1 1 210px"><span>${fr?"Fichier Off-targets":"Off-targets file"}</span>
-              <input id="revOtFile" type="file" accept=".tsv,.txt,.xls,.xlsx,.csv"></label>
-          </div>
-          ${sp&&sp.names.length?`<div class="sorthint" style="margin-top:6px">${
-            (fr?"Charg\u00e9\u00a0: ":"Loaded: ")+sp.names.join(", ")}</div>`:""}
+          const w=spec;   // computed once, above, with the verdict
+          /* The same zones as the Design tab, from the same module. These were
+             two bare file inputs: the same errand wearing a different face,
+             and the only one of the two that could not take a dragged file -
+             a plain input does not look droppable, so nobody tries. */
+          return `${dropZone({id:"revDropGuides",inputId:"revCrisporFile",nameId:"revGuidesName",
+              title:fr?"D\u00e9posez ici le fichier Guides de CRISPOR":"Drop the CRISPOR Guides file here",
+              hint:fr?"ou cliquez pour le choisir \u2014 .xls, .xlsx, .tsv ou .txt":"or click to choose \u2014 .xls, .xlsx, .tsv or .txt"})}
+          ${dropZone({id:"revDropOt",inputId:"revOtFile",nameId:"revOtName",style:"margin-top:10px",
+              title:fr?"Puis le fichier Off-targets (recommand\u00e9)":"Then the Off-targets file (recommended)",
+              hint:fr?"Sans lui, le verdict ne pourra pas compter les sites \u00e0 z\u00e9ro, un et deux m\u00e9sappariements.":"Without it, the verdict cannot count the sites at zero, one and two mismatches."})}
           ${w?`<div class="note ${w.level}" style="margin-top:10px">${w.html}</div>`:""}`;
         })()}
         ${(()=>{
@@ -400,7 +427,22 @@ export async function revLookup(){
               ?`<b>Entraîné sur des lignées cellulaires.</b> K562 pour l'essentiel, avec une divergence médiane allant de 0,79 dans les cellules CHO à 1,25 dans les cellules ES de souris. L'équilibre entre jonction d'extrémités classique et jonction médiée par microhomologie dépend du type cellulaire et de son état de différenciation : aucune mesure n'existe pour un épithélium primaire différencié en interface air-liquide. Lisez ce chiffre comme un ordre de grandeur dans vos cellules, pas comme une prédiction calibrée.`
               :`<b>Trained on cell lines.</b> K562 for the most part, with median divergence ranging from 0.79 in CHO cells to 1.25 in mouse ES cells. The balance between classical end joining and microhomology-mediated end joining depends on cell type and differentiation state, and no measurement exists for a primary epithelium differentiated at air-liquid interface. Read this figure as an order of magnitude in your cells, not as a calibrated prediction.`}</div>
           </div>`;
-      $("revOut").innerHTML=`
+      /* Until a CRISPOR file has been read, the CRISPOR block is the WHOLE
+         page. Asked for directly: the table and the conclusion rest on the
+         locus alone, and a verdict given before the genome-wide search covers
+         half the data - the gene, not the genome. The page used to show that
+         half-verdict first and let CRISPOR amend it afterwards, which is how a
+         guide with two off-targets at zero mismatches could be headed
+         "Utilisable avec réserves" until the files arrived.
+         Everything is still COMPUTED: S.rev feeds the Excel export and the
+         Sanger and qPCR hand-offs, and the CRISPOR block itself needs the
+         located guide to say what to paste, which assembly and which PAM. Only
+         the rendering waits. */
+      const loaded=!!(S.revSpec&&S.revSpec.loaded);
+      const waiting=`<div class="note" style="margin-top:14px">${fr
+        ? "<b>Le tableau et la conclusion s\u2019afficheront d\u00e8s qu\u2019un fichier sera charg\u00e9.</b> Ce site n\u2019a regard\u00e9 que le locus de ce g\u00e8ne. Un verdict rendu avant la recherche g\u00e9nome entier porterait sur la moiti\u00e9 des donn\u00e9es\u00a0: le g\u00e8ne, pas le g\u00e9nome."
+        : "<b>The table and the conclusion appear as soon as a file is loaded.</b> This page has looked only at this gene\u2019s locus. A verdict given before the genome-wide search would rest on half the data: the gene, not the genome."}</div>`;
+      $("revOut").innerHTML = !loaded ? `${crisporBlock}${waiting}${xlRow("guide",fr)}` : `
         <div class="well" style="margin-top:14px"><table><tbody>
           ${rows.map(([k,v,tip])=>`<tr><td style="color:var(--fg-dim);width:34%"><span data-tipkey="${tip}" tabindex="0">${k}</span></td><td style="white-space:normal">${v}</td></tr>`).join("")}
         </tbody></table></div>
@@ -413,7 +455,7 @@ export async function revLookup(){
       const cp=$("cpRevSpacer");
       if(cp) cp.onclick=ev=>copy(target,"stRev",ev.currentTarget);
       /* Rebuilt on every render like the copy button, so bound here too. */
-      bindSpecFiles(target);
+      bindSpecFiles(target,specId);
     };
     S.revDraw();
   }catch(e){ say("stRev",(fr)=>F().net+" ("+e.message+")",true); }

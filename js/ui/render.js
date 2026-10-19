@@ -10,16 +10,17 @@
 */
 const emit=(name,detail)=>document.dispatchEvent(new CustomEvent(name,{detail}));
 
-import {bestExon, refHowLabel} from "../bio/model.js";
+import {EXON_PAD, bestExon, refHowLabel} from "../bio/model.js";
 import {NUC, GC_SEVERE, GC_COMFORT} from "../bio/nucleases.js";
 import {appliesTo, forecastScanned} from "../bio/forecast.js";
 import {$, copy, esc} from "../core/dom.js";
 import {F, L, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";
-import {chips as ctxChips} from "../data/variants.js";
+import {SEED_NT, chips as ctxChips} from "../data/variants.js";
 import {renderMap} from "./map.js";
 import {sortHint, sortRows, th} from "./sort.js";
 import {CFD_MIN, setAside} from "../bio/score.js";
+import {dropZone, wireDrop} from "./dropzone.js";
 
 export function renderGateTable(){
   const fr=S.lang==="fr";
@@ -28,7 +29,7 @@ export function renderGateTable(){
     ["G1b", fr?"Off-targets exoniques à 3 mismatches : signalés, pas éliminatoires":"Exonic off-targets at 3 mismatches: flagged, not disqualifying", fr?"CRISPOR, fichier Off-targets":"CRISPOR, Off-targets file"],
     ["G2", fr?"Pas de TTTT dans le spacer (terminateur Pol-III)":"No TTTT in the spacer (Pol-III terminator)", fr?"ce site":"this site"],
     ["G3", fr?"GC entre 35 % et 75 %":"GC between 35% and 75%", fr?"ce site":"this site"],
-    ["G4", fr?"Pas de SNP commun dans le PAM ni les 12 nt seed":"No common SNP in the PAM or the 12 nt seed", "CRISPOR"],
+    ["G4", fr?`Pas de SNP commun dans le PAM ni les ${SEED_NT} nt de la graine`:`No common SNP in the PAM or the ${SEED_NT} nt seed`, "CRISPOR"],
     ["G5", fr?"Coupure dans un exon codant constitutif, hors dernier exon et zone NMD":"Cut in a constitutive coding exon, outside the last exon and NMD zone", fr?"ce site":"this site"],
     ["G6", fr?"Si U6 : première base = G, sinon ajouter un G en 5′":"If U6: first base = G, otherwise prepend a G", fr?"ce site":"this site"]
   ];
@@ -259,21 +260,15 @@ export function renderCrispor(){
     <div class="note warn">${fr
       ?`<b>Vérifiez le génome sur la page CRISPOR.</b> Son titre doit indiquer <b>${S.cfg.species}</b> et un locus proche de <b>${locus}</b>. S'il affiche un autre assemblage, par exemple hg19 au lieu de hg38, les off-targets ne correspondent pas à ce design et le classement sera faux. Les coordonnées diffèrent de plusieurs centaines de milliers de bases entre assemblages.`
       :`<b>Check the genome on the CRISPOR page.</b> Its title must show <b>${S.cfg.species}</b> and a locus close to <b>${locus}</b>. If it shows another assembly, for example hg19 instead of hg38, the off-targets do not match this design and the ranking will be wrong. Coordinates differ by hundreds of thousands of bases between assemblies.`}</div>
-    <label class="f"><span>${fr?"Séquence de l'exon ciblé (± 50 pb)":"Target exon sequence (± 50 bp)"}</span>
+    <label class="f"><span>${fr?`Séquence de l'exon ciblé (± ${EXON_PAD} pb)`:`Target exon sequence (± ${EXON_PAD} bp)`}</span>
       <textarea id="fastaOut" rows="4" readonly>${fasta}</textarea></label>
     <div class="row"><button class="btn ghost" id="cpFasta" type="button">${fr?"Copier la séquence":"Copy sequence"}</button></div>
-    <label class="drop" id="dropZone">
-      <input type="file" id="crisporFile" accept=".tsv,.txt,.csv,.xls,.xlsx" hidden>
-      <b>${fr?"Déposez ici le fichier Guides de CRISPOR":"Drop the CRISPOR Guides file here"}</b>
-      <span>${fr?"ou cliquez pour le choisir — .xls, .xlsx, .tsv ou .txt":"or click to choose — .xls, .xlsx, .tsv or .txt"}</span>
-      <span class="fname" id="guidesFileName" hidden></span>
-    </label>
-    <label class="drop" id="dropOt" style="margin-top:10px">
-      <input type="file" id="otFile" accept=".tsv,.txt,.csv,.xls,.xlsx" hidden>
-      <b>${fr?"Puis le fichier Off-targets (recommandé)":"Then the Off-targets file (recommended)"}</b>
-      <span id="otState">${fr?"Sans lui, le critère G1 ne vérifie que le score CFD, pas le nombre de mismatches.":"Without it, gate G1 checks only the CFD score, not the mismatch counts."}</span>
-      <span class="fname" id="otFileName" hidden></span>
-    </label>
+    ${dropZone({id:"dropZone",inputId:"crisporFile",nameId:"guidesFileName",
+      title:fr?"Déposez ici le fichier Guides de CRISPOR":"Drop the CRISPOR Guides file here",
+      hint:fr?"ou cliquez pour le choisir — .xls, .xlsx, .tsv ou .txt":"or click to choose — .xls, .xlsx, .tsv or .txt"})}
+    ${dropZone({id:"dropOt",inputId:"otFile",nameId:"otFileName",hintId:"otState",style:"margin-top:10px",
+      title:fr?"Puis le fichier Off-targets (recommandé)":"Then the Off-targets file (recommended)",
+      hint:fr?"Sans lui, le critère G1 ne vérifie que le score CFD, pas le nombre de mismatches.":"Without it, gate G1 checks only the CFD score, not the mismatch counts."})}
     <div class="orsep">${fr?"ou":"or"}</div>
     <label class="f"><span>${fr?"Collez le tableau à la main":"Paste the table by hand"}</span>
       <textarea id="crisporIn" rows="4" placeholder="guideId&#9;targetSeq&#9;mitSpecScore&#9;cfdSpecScore&#9;…"></textarea></label>
@@ -289,17 +284,8 @@ export function renderCrispor(){
   $("goParse").onclick=()=>emit("crispor:parse");
   $("crisporFile").onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)emit("crispor:file",{file:f,kind:"guides"});};
   $("otFile").onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)emit("crispor:file",{file:f,kind:"offtargets"});};
-  const wire=(zone,fn)=>{
-    ["dragenter","dragover"].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.add("over");}));
-    ["dragleave","dragend"].forEach(ev=>zone.addEventListener(ev,e=>{e.preventDefault();zone.classList.remove("over");}));
-    zone.addEventListener("drop",e=>{
-      e.preventDefault(); zone.classList.remove("over");
-      const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];
-      if(f) fn(f);
-    });
-  };
-  wire($("dropZone"),f=>emit("crispor:file",{file:f,kind:"guides"}));
-  wire($("dropOt"),f=>emit("crispor:file",{file:f,kind:"offtargets"}));
+  wireDrop($("dropZone"),f=>emit("crispor:file",{file:f,kind:"guides"}));
+  wireDrop($("dropOt"),f=>emit("crispor:file",{file:f,kind:"offtargets"}));
   if(S.offt&&$("otState")) $("otState").textContent=F().offtLoaded(Object.keys(S.offt).length);
 }
 

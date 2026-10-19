@@ -164,9 +164,27 @@ await pg.addInitScript(c=>{
     return f(url);
   };
 },twice);
+/* The guide-check tab renders the CRISPOR block ALONE until a file has been
+ * read: the table and the conclusion rest on the locus alone, so they wait for
+ * the genome-wide search rather than offering a verdict on half the data.
+ * Every case below that reads the table therefore loads one first, and loads
+ * it through the real input - setInputFiles fires the same change event a user
+ * does, so fileToText, guideRows, lookupRow and metaMismatch all run on the
+ * way. The file carries no "# Genome" header, so there is no assembly to
+ * check, which is what this harness wants: a synthetic chromosome has no
+ * assembly name to agree with. */
+const loadSpec=async(spacer)=>{
+  await pg.setInputFiles("#revCrisporFile",{
+    name:"guides_synth.tsv", mimeType:"text/tab-separated-values",
+    buffer:Buffer.from("guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tDoench '16-Score\n"+
+                       "1\t"+spacer+"AGG\t88\t91\t61\n")});
+  await pg.waitForFunction(()=>!!document.querySelector("#revOut .well table"),
+                           null,{timeout:8000});
+};
+
 await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
 await pg.click('[data-tab="guide"]');
-const dupOut=await pg.evaluate(async sp=>{
+await pg.evaluate(async sp=>{
   /* The reload emptied the form, so this case fills it itself rather than
      inheriting whatever a previous case happened to leave behind. */
   document.getElementById("revGene").value="SYNTH";
@@ -175,8 +193,120 @@ const dupOut=await pg.evaluate(async sp=>{
   document.getElementById("goRev").click();
   for(let i=0;i<60&&document.getElementById("goRev").disabled;i++) await new Promise(r=>setTimeout(r,50));
   await new Promise(r=>setTimeout(r,80));
-  return document.getElementById("revOut").textContent;
 },dup);
+/* The gate, measured where it happens. Before any file: the CRISPOR block and
+   nothing else - no table, no Conclusion, and a line saying why rather than a
+   blank. After one: both appear. Asserted on the live DOM rather than on the
+   source, because "the table is hidden" is a statement about the page. */
+const beforeSpec=await pg.evaluate(()=>{
+  const o=document.getElementById("revOut"), t=o.textContent||"";
+  return {table:!!o.querySelector(".well table"),
+          conclusion:/Conclusion\s*:/.test(t),
+          zones:o.querySelectorAll("label.drop").length,
+          xl:o.querySelectorAll("[data-xl]").length,
+          explains:/afficheront d\u00e8s qu|appear as soon as a file/.test(t)};
+});
+add("before any CRISPOR file, the table and the conclusion are not shown",
+    !beforeSpec.table&&!beforeSpec.conclusion,beforeSpec);
+add("...and the page says why, instead of looking empty",
+    beforeSpec.explains&&beforeSpec.zones>=2,beforeSpec);
+/* ...and the export they reach carries a verdict with nothing loaded. The
+   unit assertion for this counts assignments of S.rev in the source, which a
+   later `if(!loaded) S.rev.verdict=""` satisfies while breaking the workbook
+   in exactly the state the gate introduces. Read the value instead. */
+const revBefore=await pg.evaluate(async()=>{
+  const {S}=await import("/js/core/state.js");
+  return S.rev?{verdict:S.rev.verdict,spacer:S.rev.spacer,gene:S.rev.gene,cut:S.rev.cut}:null;
+});
+add("...and S.rev carries a usable verdict with no file loaded",
+    !!revBefore&&!!revBefore.verdict&&!!revBefore.spacer&&revBefore.cut!=null,revBefore);
+await loadSpec(dup);
+const afterSpec=await pg.evaluate(()=>{
+  const o=document.getElementById("revOut"), t=o.textContent||"";
+  return {table:!!o.querySelector(".well table"),
+          conclusion:/Conclusion\s*:/.test(t),
+          stillSaysNotAssessed:/Sp\u00e9cificit\u00e9 non \u00e9valu\u00e9e|Specificity not assessed/.test(t),
+          cfdSpelledOut:/Cutting Frequency Determination/.test(t)};
+});
+add("...and loading one brings them both out",
+    afterSpec.table&&afterSpec.conclusion,afterSpec);
+add("...without the conclusion still calling specificity unassessed",
+    !afterSpec.stillSaysNotAssessed,afterSpec);
+add("...and CFD is spelled out somewhere the reader can see it",
+    afterSpec.cfdSpelledOut,afterSpec);
+/* Gating the table took the export buttons with it on the first attempt:
+   xlRow() IS the two [data-xl] controls, and it sat inside the gated branch,
+   so S.rev was fully built and had no way out. Measured on the DOM, in the
+   state where it went wrong. */
+add("the export buttons are reachable before any file is loaded",
+    beforeSpec.xl===2,beforeSpec);
+/* The headline of this change - the guide-check tab takes a dragged file -
+   was pinned by counting wireDrop() call sites, which two no-op handlers
+   satisfy. Dispatch a real drop and read what it produced. */
+const dropped=await pg.evaluate(async sp=>{
+  const zone=document.getElementById("revDropGuides");
+  const dt=new DataTransfer();
+  dt.items.add(new File(["guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\n1\t"+sp+"AGG\t77\t81\n"],
+                        "dragged.tsv",{type:"text/tab-separated-values"}));
+  zone.dispatchEvent(new DragEvent("drop",{bubbles:true,cancelable:true,dataTransfer:dt}));
+  for(let i=0;i<60;i++){ await new Promise(r=>setTimeout(r,50));
+    if(document.querySelector("#revOut .well table")) break; }
+  return {table:!!document.querySelector("#revOut .well table"),
+          name:(document.getElementById("revGuidesName")||{}).textContent||""};
+},dup);
+add("a file DROPPED on the zone is read, not only a clicked one",
+    dropped.table&&/dragged\.tsv/.test(dropped.name),dropped);
+/* ...and a re-run of the SAME guide keeps what was loaded. Clearing
+   S.revSpec unconditionally was harmless while the table was drawn anyway;
+   with the table waiting on a file it blanked the page, so touching the
+   Délivrance selector - which exists on this tab so the T-run and first-base
+   rows can be compared between deliveries - cost both files. */
+const nameBeforeReRun=await pg.evaluate(()=>
+  (document.getElementById("revGuidesName")||{}).textContent||"");
+const reRun=await pg.evaluate(async()=>{
+  const sel=document.getElementById("revDeliv");
+  sel.value=[...sel.options].map(o=>o.value).find(v=>v!==sel.value)||sel.value;
+  document.getElementById("goRev").click();
+  for(let i=0;i<80&&document.getElementById("goRev").disabled;i++) await new Promise(r=>setTimeout(r,50));
+  await new Promise(r=>setTimeout(r,120));
+  const o=document.getElementById("revOut");
+  return {table:!!o.querySelector(".well table"),
+          xl:o.querySelectorAll("[data-xl]").length,
+          name:(document.getElementById("revGuidesName")||{}).textContent||""};
+});
+/* Whatever was loaded last, not a particular filename: the drop case above
+   legitimately replaces it, and pinning the name made a correct test fail. */
+add("re-running the same guide keeps the loaded file and the table",
+    reRun.table&&reRun.xl===2&&!!reRun.name&&reRun.name===nameBeforeReRun,
+    {reRun,nameBeforeReRun});
+/* ...but a DIFFERENT guide must not inherit it: the file is matched on the
+   spacer, so it stops describing what is on screen. Asserted on S.revSpec
+   rather than on the DOM, because a one-base-different spacer may not locate
+   at all in this synthetic chromosome - and then an empty pane would pass
+   the DOM check for entirely the wrong reason. */
+const other=await pg.evaluate(async sp=>{
+  const {S}=await import("/js/core/state.js");
+  document.getElementById("revSeq").value=sp;
+  document.getElementById("goRev").click();
+  for(let i=0;i<80&&document.getElementById("goRev").disabled;i++) await new Promise(r=>setTimeout(r,50));
+  await new Promise(r=>setTimeout(r,120));
+  return {spec:S.revSpec===null,
+          name:(document.getElementById("revGuidesName")||{}).textContent||""};
+},"A"+dup.slice(1));
+add("...while a different guide does not inherit it",
+    other.spec&&!other.name,other);
+/* Put the pane back the way the cases below expect to find it. The altered
+   spacer does not locate in this synthetic chromosome, so leaving it there
+   hands the next six assertions an error pane and they fail for a reason
+   that has nothing to do with what they test. */
+await pg.evaluate(async sp=>{
+  document.getElementById("revSeq").value=sp;
+  document.getElementById("goRev").click();
+  for(let i=0;i<80&&document.getElementById("goRev").disabled;i++) await new Promise(r=>setTimeout(r,50));
+  await new Promise(r=>setTimeout(r,120));
+},dup);
+await loadSpec(dup);
+const dupOut=await pg.evaluate(()=>document.getElementById("revOut").textContent);
 add("a spacer occurring twice in the locus is reported as such",
     /2 occurrences/.test(dupOut),dupOut.slice(0,200));
 

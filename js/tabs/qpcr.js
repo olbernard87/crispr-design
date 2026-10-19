@@ -787,7 +787,7 @@ export function renderVerify(){
             :`<span class="chip c-warn">${fr?"amplicon à cheval":"amplicon spans"}</span>`)}</div>
       <div><span data-tipkey="q.gdna" tabindex="0">${fr?"Produit sur ADN génomique":"Product on gDNA"}</span> <b>${
           p.gBlock?(fr?"aucun":"none"):(p.gSize>5000?"> 5 kb":p.gSize+" "+bp())}</b> ${gChip(p,fr)}</div>
-      <div>ΔTm <b>${dTm.toFixed(1)} °C</b> ${dTm>1.5?`<span class="chip c-warn">${fr?"écart supérieur à 1,5 °C":"over 1.5 °C apart"}</span>`:""}</div>
+      <div>ΔTm <b>${dTm.toFixed(1)} °C</b> ${dTm>Q_DTM_MAX?`<span class="chip c-warn">${fr?`écart supérieur à ${String(Q_DTM_MAX).replace(".",",")} °C`:`over ${Q_DTM_MAX} °C apart`}</span>`:""}</div>
       ${p.dimer?`<div><span class="chip c-fail">${fr?"dimère en 3′ entre les deux amorces":"3′ dimer between the two primers"}</span></div>`:""}
     </div>
     <div class="note"><b>${fr?"Ce que cette vérification ne fait pas.":"What this check does not do."}</b> ${fr

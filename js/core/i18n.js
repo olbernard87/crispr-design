@@ -166,6 +166,13 @@ export const siteCompat=(r,fr)=>(fr?"Compatible\u00a0: ":"Compatible with: ")+r.
    is defined and where the gate applies it. The audit only forbids cycles, so
    it would not have caught the import - ARCHITECTURE.md would. */
 export function specWords(spec,fr){
+  /* The acronym carries its tooltip wherever it appears in this
+     paragraph - the hover handler is delegated on document, so markup
+     inserted here is enough - and the readout line spells it out. It was
+     bare in both places: no full name, no tooltip, in the one paragraph a
+     reader actually stops to read. */
+  const CFDT=`<span data-tipkey="f.cfd" tabindex="0">CFD</span>`;
+  const MITT=`<span data-tipkey="f.mit" tabindex="0">MIT</span>`;
   const CFD_MIN=spec&&spec.cfdMin;
   if(!spec||!spec.loaded) return null;
   if(!spec.row&&!spec.ot) return {level:"warn",
@@ -179,8 +186,8 @@ export function specWords(spec,fr){
   const mm=ot?ot.counts.slice(0,4):(r.mm||null);
   const cfd=r.cfd, mit=r.mit;
   const bits=[];
-  if(cfd!=null) bits.push(`CFD ${cfd}`);
-  if(mit!=null) bits.push(`MIT ${mit}`);
+  if(cfd!=null) bits.push(`${CFDT} (<i>Cutting Frequency Determination</i>) ${cfd}`);
+  if(mit!=null) bits.push(`${MITT} ${mit}`);
   if(mm) bits.push((fr?"off-targets \u00e0 0/1/2/3 d\u00e9sappariements\u00a0: ":"off-targets at 0/1/2/3 mismatches: ")+mm.join(" / "));
   const read=bits.length?" "+bits.join(" \u00b7 ")+"." : "";
 
@@ -204,6 +211,12 @@ export function specWords(spec,fr){
   const sure=mm?(mm[0]||0)+(mm[1]||0):null;
   const two=mm?(mm[2]||0):null;
 
+  if(cfd==null&&!mm) return {level:"warn",
+    lead:fr?"Guide trouv\u00e9 dans le fichier CRISPOR, mais aucune colonne de sp\u00e9cificit\u00e9 n'y a \u00e9t\u00e9 reconnue."
+          :"Guide found in the CRISPOR file, but no specificity column was recognised in it.",
+    html:(fr
+    ? `<b>Guide trouv\u00e9 dans le fichier</b>, mais aucune colonne de sp\u00e9cificit\u00e9 n'y a \u00e9t\u00e9 reconnue. Chargez aussi le fichier Off-targets : lui seul porte la ventilation par d\u00e9sappariement.`
+    : `<b>Guide found in the file</b>, but no specificity column was recognised in it. Load the Off-targets file as well: only it carries the per-mismatch breakdown.`)};
   if(sure!=null&&sure>0) return {level:"fail",
     lead:fr?`CRISPOR\u00a0: ${sure} site${sure>1?"s":""} ailleurs dans le g\u00e9nome \u00e0 z\u00e9ro ou un d\u00e9sappariement. D\u00e9tail sous le tableau.`
           :`CRISPOR: ${sure} site${sure>1?"s":""} elsewhere in the genome at zero or one mismatch. Detail below the table.`,
@@ -215,36 +228,52 @@ export function specWords(spec,fr){
     lead:fr?`CRISPOR\u00a0: score CFD de ${cfd}, sous le seuil de ${CFD_MIN} retenu ici. D\u00e9tail sous le tableau.`
           :`CRISPOR: CFD score of ${cfd}, below the ${CFD_MIN} floor used here. Detail below the table.`,
     html:(fr
-    ? `<b>Sp\u00e9cificit\u00e9 insuffisante.</b> Le score CFD est sous le seuil de ${CFD_MIN} retenu ici, m\u00eame sans site tr\u00e8s proche : l'activit\u00e9 hors cible se r\u00e9partit sur beaucoup de sites.`
-    : `<b>Specificity too low.</b> The CFD score is below the ${CFD_MIN} floor used here, even with no very near site: off-target activity is spread over many sites.`)+read+exTail};
+    ? `<b>Sp\u00e9cificit\u00e9 insuffisante.</b> Le score ${CFDT} est sous le seuil de ${CFD_MIN} retenu ici, m\u00eame sans site tr\u00e8s proche : l'activit\u00e9 hors cible se r\u00e9partit sur beaucoup de sites.`
+    : `<b>Specificity too low.</b> The ${CFDT} score is below the ${CFD_MIN} floor used here, even with no very near site: off-target activity is spread over many sites.`)+read+exTail};
+
+  /* The mismatch counts come from the Off-targets file. A real CRISPOR Guides
+     TSV carries offtargetCount as a single total, so r.mm stays null and this
+     function used to fall through to "pass" - announcing "aucun site \u00e0 moins de
+     trois d\u00e9sappariements" about data it had never read. The drop zone a few
+     lines above says the opposite in the same breath: "Sans lui, le verdict ne
+     pourra pas compter les sites \u00e0 z\u00e9ro, un et deux m\u00e9sappariements." The page
+     contradicted itself, and the gate added today made this the FIRST verdict
+     a reader ever sees on this tab. Same defect as the CFD one below it, on a
+     different field: a value that was never read is not a value that passed. */
+  if(!mm) return {level:"warn",
+    lead:fr?`CRISPOR\u00a0: le fichier Off-targets n'a pas \u00e9t\u00e9 charg\u00e9, donc les sites \u00e0 z\u00e9ro, un et deux m\u00e9sappariements n'ont pas \u00e9t\u00e9 compt\u00e9s.`
+          :`CRISPOR: the Off-targets file was not loaded, so the sites at zero, one and two mismatches have not been counted.`,
+    html:(fr
+    ? `<b>Sp\u00e9cificit\u00e9 v\u00e9rifi\u00e9e \u00e0 moiti\u00e9.</b> Le ${CFDT} est lu${cfd!=null&&cfd>=CFD_MIN?` et passe le seuil de ${CFD_MIN}`:""}, mais le fichier Off-targets manque\u00a0: le nombre de sites \u00e0 z\u00e9ro, un et deux d\u00e9sappariements n'a pas \u00e9t\u00e9 lu. Un ${CFDT} \u00e9lev\u00e9 dit \u00ab peu d'activit\u00e9 hors cible au total \u00bb, pas \u00ab aucun site proche \u00bb\u00a0\u2014 c'est pr\u00e9cis\u00e9ment ce que ce d\u00e9compte apporte.`
+    : `<b>Specificity half checked.</b> The ${CFDT} has been read${cfd!=null&&cfd>=CFD_MIN?` and clears the ${CFD_MIN} floor`:""}, but the Off-targets file is missing: the number of sites at zero, one and two mismatches has not been read. A high ${CFDT} says "little off-target activity in total", not "no near site" \u2014 which is exactly what that count adds.`)+read};
 
   if(two!=null&&two>0) return {level:"warn",
     lead:fr?`CRISPOR\u00a0: ${two} site${two>1?"s":""} \u00e0 deux d\u00e9sappariements, mais un CFD de ${cfd}. Le d\u00e9compte et le mod\u00e8le ne disent pas la m\u00eame chose \u2014 d\u00e9tail sous le tableau.`
           :`CRISPOR: ${two} site${two>1?"s":""} at two mismatches, but a CFD of ${cfd}. The count and the model disagree \u2014 detail below the table.`,
     html:(fr
-    ? `<b>\u00c0 trancher exp\u00e9rimentalement.</b> ${two} site${two>1?"s":""} \u00e0 deux d\u00e9sappariements, mais un CFD de ${cfd} : le d\u00e9compte et le mod\u00e8le ne disent pas la m\u00eame chose. Le d\u00e9compte traite tous les sites \u00e0 deux d\u00e9sappariements \u00e0 l'identique ; le CFD p\u00e8se la position et la nature de chaque d\u00e9sappariement, et conclut ici \u00e0 une activit\u00e9 hors cible faible. La r\u00e8gle de s\u00e9lection de l'onglet Design \u00e9carterait ce guide, parce qu'elle choisit parmi des dizaines de candidats ; vous, vous avez celui-ci en main. Le d\u00e9partage se fait en s\u00e9quen\u00e7ant ces ${two} site${two>1?"s":""}.`
-    : `<b>To be settled at the bench.</b> ${two} site${two>1?"s":""} at two mismatches, but a CFD of ${cfd}: the count and the model disagree. The count treats every two-mismatch site alike; CFD weighs where each mismatch falls and what it is, and here concludes off-target activity is low. The Design tab's selection rule would set this guide aside, because it is choosing among dozens of candidates; you have this one in hand. Sequencing those ${two} site${two>1?"s":""} settles it.`)+read+exTail};
+    ? `<b>\u00c0 trancher exp\u00e9rimentalement.</b> ${two} site${two>1?"s":""} \u00e0 deux d\u00e9sappariements, mais un ${CFDT} de ${cfd} : le d\u00e9compte et le mod\u00e8le ne disent pas la m\u00eame chose. Le d\u00e9compte traite tous les sites \u00e0 deux d\u00e9sappariements \u00e0 l'identique ; le ${CFDT} p\u00e8se la position et la nature de chaque d\u00e9sappariement, et conclut ici \u00e0 une activit\u00e9 hors cible faible. La r\u00e8gle de s\u00e9lection de l'onglet Design \u00e9carterait ce guide, parce qu'elle choisit parmi des dizaines de candidats ; vous, vous avez celui-ci en main. Le d\u00e9partage se fait en s\u00e9quen\u00e7ant ces ${two} site${two>1?"s":""}.`
+    : `<b>To be settled at the bench.</b> ${two} site${two>1?"s":""} at two mismatches, but a ${CFDT} of ${cfd}: the count and the model disagree. The count treats every two-mismatch site alike; ${CFDT} weighs where each mismatch falls and what it is, and here concludes off-target activity is low. The Design tab's selection rule would set this guide aside, because it is choosing among dozens of candidates; you have this one in hand. Sequencing those ${two} site${two>1?"s":""} settles it.`)+read+exTail};
 
   if(ex) return {level:"warn",
     lead:fr?`CRISPOR\u00a0: rien \u00e0 moins de trois d\u00e9sappariements, mais ${ot.exon3} site${ot.exon3>1?"s":""} \u00e0 trois tombe${ot.exon3>1?"nt":""} dans un exon. D\u00e9tail sous le tableau.`
           :`CRISPOR: nothing below three mismatches, but ${ot.exon3} site${ot.exon3>1?"s":""} at three fall${ot.exon3>1?"":"s"} inside an exon. Detail below the table.`,
     html:(fr
-    ? `<b>Propre, \u00e0 une r\u00e9serve pr\u00e8s.</b> Rien \u00e0 moins de trois d\u00e9sappariements et le CFD passe le seuil de ${CFD_MIN}.`
-    : `<b>Clean, with one reservation.</b> Nothing below three mismatches and the CFD clears the ${CFD_MIN} floor.`)+read+exTail};
+    ? `<b>Propre, \u00e0 une r\u00e9serve pr\u00e8s.</b> Rien \u00e0 moins de trois d\u00e9sappariements${cfd!=null?` et le ${CFDT} passe le seuil de ${CFD_MIN}`:`\u00a0; le ${CFDT} n\u2019a pas \u00e9t\u00e9 lu`}.`
+    : `<b>Clean, with one reservation.</b> Nothing below three mismatches${cfd!=null?` and the ${CFDT} clears the ${CFD_MIN} floor`:`; the ${CFDT} was not read`}.`)+read+exTail};
 
-  if(cfd==null&&!mm) return {level:"warn",
-    lead:fr?"Guide trouv\u00e9 dans le fichier CRISPOR, mais aucune colonne de sp\u00e9cificit\u00e9 n'y a \u00e9t\u00e9 reconnue."
-          :"Guide found in the CRISPOR file, but no specificity column was recognised in it.",
-    html:(fr
-    ? `<b>Guide trouv\u00e9 dans le fichier</b>, mais aucune colonne de sp\u00e9cificit\u00e9 n'y a \u00e9t\u00e9 reconnue. Chargez aussi le fichier Off-targets : lui seul porte la ventilation par d\u00e9sappariement.`
-    : `<b>Guide found in the file</b>, but no specificity column was recognised in it. Load the Off-targets file as well: only it carries the per-mismatch breakdown.`)};
+
 
   return {level:"pass",
-    lead:fr?`Sp\u00e9cificit\u00e9 v\u00e9rifi\u00e9e sur CRISPOR\u00a0: aucun site \u00e0 moins de trois d\u00e9sappariements, CFD de ${cfd}.`
-          :`Specificity checked on CRISPOR: no site below three mismatches, CFD of ${cfd}.`,
+    /* The CFD clause only when there IS a CFD. It comes from the Guides
+       file, and `loaded` is set by either file, so a reader who drops only
+       the Off-targets one - which the second zone explicitly invites - used
+       to be told "CFD de undefined" and, in the note below, that a score
+       that was never read "passes the floor". */
+    lead:fr?`Sp\u00e9cificit\u00e9 v\u00e9rifi\u00e9e sur CRISPOR\u00a0: aucun site \u00e0 moins de trois d\u00e9sappariements${cfd!=null?`, CFD de ${cfd}`:""}.`
+          :`Specificity checked on CRISPOR: no site below three mismatches${cfd!=null?`, CFD of ${cfd}`:""}.`,
     html:(fr
-    ? `<b>Sp\u00e9cificit\u00e9 satisfaisante.</b> Aucun site \u00e0 moins de trois d\u00e9sappariements, et le CFD passe le seuil de ${CFD_MIN}.`
-    : `<b>Specificity is good.</b> No site below three mismatches, and the CFD clears the ${CFD_MIN} floor.`)+read};
+    ? `<b>Sp\u00e9cificit\u00e9 satisfaisante.</b> Aucun site \u00e0 moins de trois d\u00e9sappariements${cfd!=null?`, et le ${CFDT} passe le seuil de ${CFD_MIN}`:`. Le ${CFDT} n\u2019a pas \u00e9t\u00e9 lu\u00a0: chargez aussi le fichier Guides`}.`
+    : `<b>Specificity is good.</b> No site below three mismatches${cfd!=null?`, and the ${CFDT} clears the ${CFD_MIN} floor`:`. The ${CFDT} was not read: load the Guides file as well`}.`)+read};
 }
 
 /* The assembly box, which used to be shown on every guide check whatever the

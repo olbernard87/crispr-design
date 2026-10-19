@@ -2006,8 +2006,16 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
   ok(`a CFD under the floor is called insufficient, and the floor is interpolated (${CFD_MIN})`,
      low.level==="fail"&&low.html.includes(String(CFD_MIN)),low.html.slice(0,80));
   const clean=specWords({...base,row:{cfd:88,mit:76},ot:{counts:[0,0,0,9],exon3:0,exon3Genes:[]}},true);
+  /* Read as the user reads it, tags stripped: the acronym now carries a
+     tooltip span and its full name, so "CFD 88" is no longer adjacent in the
+     source while still being adjacent on screen. The property is that each
+     score is stated beside its own label, not that the markup between them is
+     absent. */
+  const asRead=h=>String(h).replace(/<[^>]*>/g,"").replace(/\s+/g," ");
   ok("a clean guide is stated as clean, with its numbers",
-     clean.level==="pass"&&/CFD 88/.test(clean.html)&&/MIT 76/.test(clean.html),clean.html.slice(0,70));
+     clean.level==="pass"
+     &&/CFD[^.]{0,40}\b88\b/.test(asRead(clean.html))
+     &&/MIT 76/.test(asRead(clean.html)),asRead(clean.html).slice(0,110));
   /* Measured on Olivier's own CASP4 files: three sites at TWO mismatches with
      CFD 93, and one exonic three-mismatch site in CASP5 - the paralogue. Two
      things the old wording got wrong and this pins: two mismatches is not the
@@ -2102,13 +2110,125 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
        (g.match(/specWords\(/g)||[]).length);
   }
 
+  /* ---- a score that was never read is not a score that passed ----
+     `loaded` is set by EITHER file, and the second zone explicitly invites
+     dropping the Off-targets one on its own. cfd comes from the Guides file,
+     so that path used to print "CFD de undefined" in the Conclusion and, in
+     the note, that a score nobody had read "passes the floor". */
+  for(const [name,spec] of [
+      ["clean, off-targets file only",{...base,row:null,ot:{counts:[0,0,0,1],exon3:0,exon3Genes:[]}}],
+      ["one exonic hit, off-targets file only",{...base,row:null,ot:{counts:[0,0,0,2],exon3:1,exon3Genes:["KRT5"]}}]]){
+    for(const fr of [true,false]){
+      const w=specWords(JSON.parse(JSON.stringify(spec)),fr);
+      const text=(w.html+" "+w.lead).replace(/<[^>]*>/g,"");
+      ok(`${name} (${fr?"fr":"en"}): never prints an absent score`,
+         !/undefined|NaN|null/.test(text),text.slice(0,120));
+      ok(`${name} (${fr?"fr":"en"}): does not claim an unread CFD cleared the floor`,
+         !/passe le seuil|clears the .* floor/.test(text),text.slice(0,120));
+      ok(`${name} (${fr?"fr":"en"}): says the Guides file is what is missing`,
+         /pas \u00e9t\u00e9 lu|was not read/.test(text),text.slice(0,120));
+    }
+  }
+  /* ---- a count that was never read is not a count that passed ----
+     The mismatch counts come from the Off-targets file. A real CRISPOR Guides
+     TSV carries offtargetCount as one total, so r.mm stays null, and this
+     function used to fall through to "pass" - stating "aucun site à moins de
+     trois désappariements" about data it had never seen, while the drop zone
+     on the same screen said the verdict could not count those sites without
+     the other file. The gate added today made that the FIRST verdict a reader
+     sees on this tab. Same defect as the CFD one, on a different field. */
+  for(const fr of [true,false]){
+    const w=specWords({...base,row:{cfd:91,mit:84,mm:null},ot:null},fr);
+    const t=(w.html+" "+w.lead).replace(/<[^>]*>/g,"");
+    ok(`a Guides file alone does not claim the near sites were counted (${fr?"fr":"en"})`,
+       w.level==="warn"&&!/aucun site \u00e0 moins de trois|no site below three/.test(t),
+       {level:w.level,t:t.slice(0,110)});
+    ok(`...and says which file is missing (${fr?"fr":"en"})`,
+       /Off-targets/.test(t),t.slice(0,110));
+  }
+  /* ...but an eliminating CFD still eliminates, with or without that file.
+     The first version of this fix put the new branch above the gates and
+     turned a below-floor CFD into a mere reservation. */
+  ok("...while a CFD below the floor still fails without the Off-targets file",
+     specWords({...base,row:{cfd:31,mit:20,mm:null},ot:null},true).level==="fail");
+  ok("...and both files together still reach a clean pass",
+     specWords({...base,row:{cfd:91,mit:84},ot:{counts:[0,0,0,2],exon3:0,exon3Genes:[]}},true).level==="pass");
+
+  /* ...while a CFD that WAS read is still reported. The guard above must not
+     have been bought by silencing the clause everywhere. */
+  {
+    const w=specWords({...base,row:{cfd:91,mit:84},ot:{counts:[0,0,0,1],exon3:0,exon3Genes:[]}},true);
+    ok("...and a CFD that was read is still stated",
+       /passe le seuil/.test(w.html)&&/CFD de 91/.test(w.lead),w.lead);
+  }
+
   /* The panel has to offer the two files, and a new run must forget the old
      ones - otherwise a verdict from the previous guide survives into the next. */
   const g=readFileSync("js/tabs/guide.js","utf8");
+  /* The ids now reach the markup through ui/dropzone.js rather than being
+     typed here, so the check follows them to the call instead of pinning the
+     spelling of a <label> that no longer exists. */
   ok("the panel offers both files, Guides and Off-targets",
-     /id="revCrisporFile"/.test(g)&&/id="revOtFile"/.test(g));
-  ok("...and a new check forgets what the previous one loaded",
-     /S\.revSpec=null;/.test(g));
+     /inputId:"revCrisporFile"/.test(g)&&/inputId:"revOtFile"/.test(g));
+  /* ---- the table waits for CRISPOR ----
+     Asked for directly, and it reverses what this tab used to do: the ten
+     rows and the Conclusion rest on the locus alone, so a verdict given
+     before the genome-wide search covers the gene and not the genome. The
+     page used to show that half-verdict first and let CRISPOR amend it,
+     which is how a guide with two off-targets at zero mismatches could be
+     headed "Utilisable avec réserves" until the files arrived.
+     Everything is still COMPUTED - S.rev feeds the Excel export and the
+     Sanger and qPCR hand-offs, and the CRISPOR block needs the located guide
+     to say what to paste and on which assembly. Only the rendering waits. */
+  ok("the guide-check tab asks whether a CRISPOR file has been read",
+     /const loaded=!!\(S\.revSpec&&S\.revSpec\.loaded\);/.test(g));
+  /* The PROPERTY, not the spelling: the ungated branch carries the CRISPOR
+     block and the explanation and no table. Written as the exact template
+     first, which then failed the moment the export row was added back to that
+     branch - a correct change reported as a defect, for the third time in this
+     file. */
+  {
+    const m=/\$\("revOut"\)\.innerHTML\s*=\s*!loaded\s*\?\s*`([^`]*)`/.exec(g);
+    ok("...and renders the CRISPOR block alone until one has",
+       !!m&&/\$\{crisporBlock\}/.test(m[1])&&/\$\{waiting\}/.test(m[1])
+       &&!/<table/.test(m[1])&&!/\$\{verdict\}/.test(m[1]),
+       m?m[1].slice(0,90):null);
+    /* ...but the export row is NOT part of what waits. Gating the table took
+       the two export buttons with it, because xlRow() IS those buttons and it
+       sat inside the gated branch: S.rev was built and unreachable, with
+       nothing on screen to say an export existed. Both branches now carry it. */
+    ok("...while the export buttons stay reachable with no file loaded",
+       !!m&&/\$\{xlRow\("guide",fr\)\}/.test(m[1]),m?m[1].slice(-60):null);
+  }
+  ok("...saying so in both languages, rather than leaving a blank page",
+     /Le tableau et la conclusion s/.test(g)&&/The table and the conclusion appear/.test(g));
+  /* The computation must NOT be gated with the rendering: a reader who loads
+     nothing can still hand this guide to the Sanger or qPCR tab. */
+  /* ONE assignment, and it precedes the gate. Checking only that the first
+     one precedes it let a second assignment after the gate through, which is
+     exactly the shape the mistake would take: a well-meant "rebuild S.rev now
+     that we know what was loaded" that leaves the hand-offs reading a
+     half-built object whenever nothing was. */
+  {
+    const n=(g.match(/S\.rev=\{/g)||[]).length;
+    ok("...while S.rev is still built, so the hand-offs and the export survive",
+       n===1&&g.indexOf("S.rev={")>0
+       &&g.indexOf("S.rev={")<g.indexOf("const loaded=!!(S.revSpec"),
+       {assignments:n,rev:g.indexOf("S.rev={"),gate:g.indexOf("const loaded=!!(S.revSpec")});
+  }
+
+  /* A new check forgets the loaded files only when they no longer describe
+     what is on screen. Clearing unconditionally was harmless while the table
+     was drawn regardless; with the table waiting on a file it blanked the
+     page, so changing Délivrance or Nucléase - the two selectors that exist
+     on this tab so a reader can watch the T-run and first-base rows move -
+     cost both files. Identity is gene, spacer and species: what the file is
+     matched on. */
+  ok("...and a new check forgets what the previous one loaded, if it no longer applies",
+     /const specId=\[gene,raw,species\]\.join\("\|"\);/.test(g)
+     &&/if\(!\(S\.revSpec&&S\.revSpec\.forGuide===specId\)\) S\.revSpec=null;/.test(g));
+  ok("...and keeps them when the same guide is checked again",
+     /sp\.forGuide=specId;/.test(g)&&/bindSpecFiles\(target,specId\)/.test(g));
   /* Written as the PROPERTY, not as the old spelling of the line. This used
      to pin the exact text `const sp=S.revSpec, w=sp?specWords(sp,fr):null;`
      and so failed the moment that call moved up beside the verdict - a
@@ -2404,7 +2524,45 @@ G("The CRISPOR step waits to be told, and says what it was given");
      /\$\("goParse"\)\.onclick/.test(r)&&/crispor:parse/.test(r));
 
   ok("both uploads have somewhere to show their file name",
-     /id="guidesFileName"/.test(r)&&/id="otFileName"/.test(r));
+     /nameId:"guidesFileName"/.test(r)&&/nameId:"otFileName"/.test(r));
+  /* One drop zone, built in one place. The two tabs offered the same errand
+     with two different faces, and only the Design one accepted a dragged file
+     - the guide-check tab had bare inputs, which do not look droppable, so
+     nobody tried. Both now call ui/dropzone.js, and neither types the accept
+     list: they had already drifted into two spellings of the same five
+     extensions, which is how a sixth gets added to one and not the other. */
+  {
+    const dz=readFileSync("js/ui/dropzone.js","utf8");
+    const gg=readFileSync("js/tabs/guide.js","utf8");
+    for(const [name,src] of [["the Design tab",r],["the guide-check tab",gg]]){
+      /* EVERY zone, not exactly two. Pinning the count made a correct third
+         drop zone fail three assertions at once; the property is that no zone
+         is hand-written beside the shared ones. */
+      const built=(src.match(/dropZone\(\{/g)||[]).length;
+      const handWritten=(src.match(/<label class="drop"/g)||[]).length;
+      ok(`${name} builds its zones from the shared module`,
+         /from "\.\.?\/?(?:\.\.\/)?ui\/dropzone\.js"|from "\.\/dropzone\.js"/.test(src)
+         &&built>=2&&handWritten===0,{built,handWritten});
+      ok(`${name} does not type the accept list`,
+         !/accept="\.tsv/.test(src)&&!/accept=\\?"\.[a-z]/.test(src),null);
+      ok(`${name} accepts a dragged file, not only a clicked one`,
+         (src.match(/wireDrop\(/g)||[]).length>=built,
+         {wired:(src.match(/wireDrop\(/g)||[]).length,built});
+    }
+    ok("the shared zone names its accept list once",
+       (dz.match(/export const ACCEPT=/g)||[]).length===1&&/accept="\$\{ACCEPT\}"/.test(dz));
+  }
+  /* Both guide sheets of the project workbook, not only the fallback one.
+     The spacer length was interpolated into the "Guides candidats" header -
+     reached only when there is no ranked list - while gHead, which feeds
+     "Guides classés" and "Guides écartés", still said 20 nt over 21- and
+     23-nt sequences. */
+  {
+    const pj=readFileSync("js/io/project.js","utf8");
+    ok("every project-workbook guide header reads the spacer length from the nuclease",
+       !/"Spacer \d+ nt"/.test(pj)&&(pj.match(/Spacer \$\{NUC\(/g)||[]).length===2,
+       {typed:(pj.match(/"Spacer \d+ nt"/g)||[]),read:(pj.match(/Spacer \$\{NUC\(/g)||[]).length});
+  }
   ok("...the loaders record it",/S\.fileGuides=file\.name/.test(c)&&/S\.fileOfft=file\.name/.test(c));
   ok("...and it is redrawn from state, so a language switch keeps it",
      /nm\("guidesFileName",S\.fileGuides\)/.test(r));

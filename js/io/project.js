@@ -4,6 +4,7 @@
    with the single word "none", dropping the DNase instruction the screen gave.
    io/ may import bio/, which is why the shared decision lives there. */
 import {gShort} from "../bio/gdna.js";
+import {NUC} from "../bio/nucleases.js";
 import {$, say} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
@@ -65,7 +66,7 @@ export function projectSheets(){
       g.rs2==null?"":Math.round(g.rs2),g.cfd==null?"":Math.round(g.cfd),g.mit==null?"":Math.round(g.mit),
       g.oofFinal==null?"":Math.round(g.oofFinal),g.mm?g.mm.join("/"):"",
       g.notScored?(fr?"non évalué":"not assessed"):(g.gateFail?(fr?"écarté ":"rejected ")+g.gateFail:(g.finalRank<=S.cfg.n?(fr?"choix ":"choice ")+g.finalRank:(fr?"réserve":"backup")))];
-  const gHead=[[fr?"Rang":"Rank","S",fr?"Spacer 20 nt":"Spacer 20 nt","PAM",fr?"Brin":"Strand","RS2","CFD","MIT","OOF","0/1/2/3 MM",fr?"Verdict":"Verdict"]];
+  const gHead=[[fr?"Rang":"Rank","S",`Spacer ${NUC(S.cfg&&S.cfg.nuc).spacer} nt`,"PAM",fr?"Brin":"Strand","RS2","CFD","MIT","OOF","0/1/2/3 MM",fr?"Verdict":"Verdict"]];
   if(S.final&&S.final.length){
     add(fr?"Guides classés":"Ranked guides",
         gHead.concat(S.final.filter(g=>g.finalRank).map(gRow)));
@@ -73,7 +74,7 @@ export function projectSheets(){
         gHead.concat(S.final.filter(g=>!g.finalRank).map(gRow)),true);
   }
   if(!(S.final&&S.final.length)&&S.guides&&S.guides.length) add(fr?"Guides candidats":"Candidate guides",
-    [[fr?"Rang":"Rank",fr?"Brin":"Strand",fr?"Spacer 20 nt":"Spacer 20 nt","PAM","GC %","OOF",fr?"Coupure":"Cut",fr?"Critères":"Gates"]]
+    [[fr?"Rang":"Rank",fr?"Brin":"Strand",`Spacer ${NUC(S.cfg&&S.cfg.nuc).spacer} nt`,"PAM","GC %","OOF",fr?"Coupure":"Cut",fr?"Critères":"Gates"]]
     .concat(S.guides.map(g=>[g.rank,g.strand,(g.needG?"g":"")+g.spacer,g.pam,Math.round(g.gc),g.oof==null?"":Math.round(g.oof),g.cut+1,(g.fails.concat(g.warns||[]).join(",")||"ok")])));
 
   /* Which guide these primers validate, on the first line. The sheet listed
