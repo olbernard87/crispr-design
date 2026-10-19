@@ -18,6 +18,13 @@ import {jget} from "./ucsc.js";
  * question there is strain versus reference, which these tracks cannot answer.
  */
 
+/* The seed: the PAM-proximal window where a mismatch collapses activity.
+   Named because three user-facing sentences state it - two here and the G4
+   row of the gate table - and tools/prose.mjs cannot see a typed copy of it:
+   its ALLOW list carried an entry claiming "this tool does not compute a seed
+   length anywhere", which was false the day it was written. */
+export const SEED_NT=12;
+
 const SNP_TRACK={hg38:"dbSnp155Common"};
 
 const rows=j=>{ const k=Object.keys(j||{}).find(x=>Array.isArray(j[x])); return k?j[k]:[]; };
@@ -85,7 +92,7 @@ export function annotate(g,ctx,nucKey){
          seed costs far more than one at the far end. Which end that is follows
          from the layout above, not from the nuclease alone. */
       const off = pamFirst ? v.s-sp0 : sp1-v.e;                // 0 = touching PAM
-      inSpacer.push(Object.assign({},v,{off,seed:off<12}));
+      inSpacer.push(Object.assign({},v,{off,seed:off<SEED_NT}));
     }
     g.snpPam=inPam;
     g.snpSpacer=inSpacer;
@@ -115,8 +122,8 @@ export function chips(g,fr){
     const seed=g.snpSpacer.filter(v=>v.seed);
     const cls=seed.length?"c-warn":"c-mut";
     out.push(`<span class="chip ${cls}" data-tip="${
-      fr?`${g.snpSpacer.length} variant${g.snpSpacer.length>1?"s":""} commun${g.snpSpacer.length>1?"s":""} sous le spacer (${g.snpSpacer.map(v=>`${v.id} à ${v.off+1} nt du PAM`).join(", ")}).${seed.length?" Au moins un est dans la graine, les 12 nt côté PAM, où un mésappariement fait chuter l'activité : attendez-vous à une efficacité très inégale entre donneurs." : " Tous sont du côté opposé au PAM, où un mésappariement est mieux toléré — l'effet devrait rester limité."} Sans objet sur une lignée isogénique.`
-         :`${g.snpSpacer.length} common variant${g.snpSpacer.length>1?"s":""} under the spacer (${g.snpSpacer.map(v=>`${v.id} at ${v.off+1} nt from the PAM`).join(", ")}).${seed.length?" At least one sits in the seed, the 12 nt next to the PAM, where a mismatch collapses activity: expect efficiency to vary sharply between donors." : " All are on the PAM-distal side, where a mismatch is better tolerated — the effect should stay limited."} Irrelevant on an isogenic line.`
+      fr?`${g.snpSpacer.length} variant${g.snpSpacer.length>1?"s":""} commun${g.snpSpacer.length>1?"s":""} sous le spacer (${g.snpSpacer.map(v=>`${v.id} à ${v.off+1} nt du PAM`).join(", ")}).${seed.length?` Au moins un est dans la graine, les ${SEED_NT} nt côté PAM, où un mésappariement fait chuter l'activité : attendez-vous à une efficacité très inégale entre donneurs.` : " Tous sont du côté opposé au PAM, où un mésappariement est mieux toléré — l'effet devrait rester limité."} Sans objet sur une lignée isogénique.`
+         :`${g.snpSpacer.length} common variant${g.snpSpacer.length>1?"s":""} under the spacer (${g.snpSpacer.map(v=>`${v.id} at ${v.off+1} nt from the PAM`).join(", ")}).${seed.length?` At least one sits in the seed, the ${SEED_NT} nt next to the PAM, where a mismatch collapses activity: expect efficiency to vary sharply between donors.` : " All are on the PAM-distal side, where a mismatch is better tolerated — the effect should stay limited."} Irrelevant on an isogenic line.`
     }" tabindex="0">${g.snpSpacer.length} SNP</span>`);
   }
   if(g.rep)

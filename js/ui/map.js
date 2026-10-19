@@ -131,8 +131,8 @@ export function renderMap(){
     <div class="sorthint"><span data-tipkey="g.map" tabindex="0">${fr?"Modèle du gène — longueur des exons proportionnelle entre eux, introns à largeur fixe. Cliquez un exon pour le cibler."
                              :"Gene model — exon lengths proportional to each other, introns at fixed width. Click an exon to target it."}</span></div>
     ${track2?`<div class="well" style="padding:4px 6px 2px;margin-top:10px">${track2}</div>
-    <div class="sorthint">${fr?"Exon ciblé à l'échelle réelle, avec ${EXON_PAD} pb de part et d'autre. Chaque trait est un site de coupure."
-                             :"Target exon at true scale, with ${EXON_PAD} bp either side. Each tick is a cut site."}</div>${legend}`:""}`;
+    <div class="sorthint">${fr?`Exon ciblé à l'échelle réelle, avec ${EXON_PAD} pb de part et d'autre. Chaque trait est un site de coupure.`
+                             :`Target exon at true scale, with ${EXON_PAD} bp either side. Each tick is a cut site.`}</div>${legend}`:""}`;
 
   host.querySelectorAll(".exbox").forEach(r=>{
     r.onclick=()=>{const n=+r.getAttribute("data-exon"); if(n&&(!S.exon||S.exon.n!==n)) emit("exon:choose",{n});};
