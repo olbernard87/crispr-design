@@ -347,7 +347,7 @@ export async function revLookup(){
           <li>${fr?"Copiez le protospacer avec son PAM ci-dessous.":"Copy the protospacer with its PAM below."}</li>
           <li>${fr?'Ouvrez <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> et collez-le dans l\'étape 1.':'Open <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> and paste it into step 1.'}</li>
           <li>${fr?"Étape 2, génome : ":"Step 2, genome: "}<b>${species}</b>. ${fr?"Étape 3, PAM : ":"Step 3, PAM: "}<b>${nz.crispor}</b>.</li>
-          <li>${fr?"Sur la page de résultats, lisez le nombre d'off-targets à 0, 1, 2 et 3 mésappariements, et le score MIT/CFD.":"On the results page, read the off-target counts at 0, 1, 2 and 3 mismatches, and the MIT/CFD score."}</li>
+          <li>${fr?"Sur la page de résultats, lisez le nombre d'off-targets à 0, 1, 2 et 3 mésappariements, et les scores MIT et CFD (<i>Cutting Frequency Determination</i>).":"On the results page, read the off-target counts at 0, 1, 2 and 3 mismatches, and the MIT and CFD (<i>Cutting Frequency Determination</i>) scores."}</li>
         </ol>
         <label class="f"><span>${fr?"Protospacer + PAM à coller":"Protospacer + PAM to paste"}</span>
           <input id="revCrispor" readonly value="${target}" style="font-family:var(--font-mono);letter-spacing:.05em"></label>

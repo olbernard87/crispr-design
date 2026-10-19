@@ -19,12 +19,12 @@ import {S} from "../core/state.js";
 import {chips as ctxChips} from "../data/variants.js";
 import {renderMap} from "./map.js";
 import {sortHint, sortRows, th} from "./sort.js";
-import {setAside} from "../bio/score.js";
+import {CFD_MIN, setAside} from "../bio/score.js";
 
 export function renderGateTable(){
   const fr=S.lang==="fr";
   const rows=[
-    ["G1", fr?"CFD specificity ≥ 50 et zéro off-target à 0, 1 ou 2 mismatches":"CFD specificity ≥ 50 and zero off-target at 0, 1 or 2 mismatches", fr?"CRISPOR, fichiers Guides + Off-targets":"CRISPOR, Guides + Off-targets files"],
+    ["G1", fr?`Spécificité CFD (<i>Cutting Frequency Determination</i>) ≥ ${CFD_MIN} et zéro off-target à 0, 1 ou 2 mismatches`:`CFD (<i>Cutting Frequency Determination</i>) specificity ≥ ${CFD_MIN} and zero off-target at 0, 1 or 2 mismatches`, fr?"CRISPOR, fichiers Guides + Off-targets":"CRISPOR, Guides + Off-targets files"],
     ["G1b", fr?"Off-targets exoniques à 3 mismatches : signalés, pas éliminatoires":"Exonic off-targets at 3 mismatches: flagged, not disqualifying", fr?"CRISPOR, fichier Off-targets":"CRISPOR, Off-targets file"],
     ["G2", fr?"Pas de TTTT dans le spacer (terminateur Pol-III)":"No TTTT in the spacer (Pol-III terminator)", fr?"ce site":"this site"],
     ["G3", fr?"GC entre 35 % et 75 %":"GC between 35% and 75%", fr?"ce site":"this site"],
@@ -319,8 +319,8 @@ function verdictWhy(g,fr){
       : `${w.v} off-target${s} at 2 mismatches or fewer (${d[0]} identical, ${d[1]} at 1 MM, ${d[2]} at 2 MM)`;
   };
   const cfdPart=w=>fr
-    ? `la spécificité CFD vaut ${w.v.toFixed(0)}, sous le seuil de 50`
-    : `CFD specificity is ${w.v.toFixed(0)}, below the threshold of 50`;
+    ? `la spécificité CFD vaut ${w.v.toFixed(0)}, sous le seuil de ${CFD_MIN}`
+    : `CFD specificity is ${w.v.toFixed(0)}, below the threshold of ${CFD_MIN}`;
 
   if(g.gateFail){
     const r=(g.why||[]).map(w=>w.k==="cfd"?cfdPart(w):mmPart(w));
@@ -342,13 +342,13 @@ function verdictWhy(g,fr){
      half of G1, and asserting it would be the worst kind of false reassurance. */
   const cfdTxt=g.cfd==null?"—":g.cfd.toFixed(0);
   const pass=g.unverified==="MM"
-    ? (fr?`Passe la seule moitié de G1 vérifiable ici : spécificité CFD ${cfdTxt} (seuil 50). Le détail par nombre de mismatches manque dans le tableau collé, donc l'absence d'off-target proche n'est pas établie — chargez le fichier Off-targets de CRISPOR pour la contrôler.`
-         :`Passes the only half of G1 that can be checked here: CFD specificity ${cfdTxt} (threshold 50). The per-mismatch breakdown is missing from the pasted table, so the absence of close off-targets is not established — load CRISPOR's Off-targets file to check it.`)
+    ? (fr?`Passe la seule moitié de G1 vérifiable ici : spécificité CFD ${cfdTxt} (seuil ${CFD_MIN}). Le détail par nombre de mismatches manque dans le tableau collé, donc l'absence d'off-target proche n'est pas établie — chargez le fichier Off-targets de CRISPOR pour la contrôler.`
+         :`Passes the only half of G1 that can be checked here: CFD specificity ${cfdTxt} (threshold ${CFD_MIN}). The per-mismatch breakdown is missing from the pasted table, so the absence of close off-targets is not established — load CRISPOR's Off-targets file to check it.`)
     : g.unverified==="CFD"
     ? (fr?`Aucun off-target à 0, 1 ou 2 mismatches. En revanche le score CFD manque dans le tableau collé, donc cette moitié de G1 n'est pas vérifiée.`
          :`No off-target at 0, 1 or 2 mismatches. The CFD score, however, is missing from the pasted table, so that half of G1 is unverified.`)
-    : (fr?`Passe les deux conditions du critère G1 : spécificité CFD ${cfdTxt} (seuil 50) et aucun off-target à 0, 1 ou 2 mismatches.`
-         :`Passes both G1 conditions: CFD specificity ${cfdTxt} (threshold 50) and no off-target at 0, 1 or 2 mismatches.`);
+    : (fr?`Passe les deux conditions du critère G1 : spécificité CFD ${cfdTxt} (seuil ${CFD_MIN}) et aucun off-target à 0, 1 ou 2 mismatches.`
+         :`Passes both G1 conditions: CFD specificity ${cfdTxt} (threshold ${CFD_MIN}) and no off-target at 0, 1 or 2 mismatches.`);
   const rank=(g.finalRank&&g.finalRank<=n)
     ? (fr?`Classé n° ${g.finalRank} et donc exporté.`:`Ranked #${g.finalRank} and therefore exported.`)
     // Not "it passes everything": with half of G1 unverified that would be false.

@@ -2121,6 +2121,60 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
      &&!/specWords\([^)]*\b(files?|input|value)\b/.test(g));
 }
 
+G("An acronym is spelled out where the reader first meets it");
+/* "CFD" appeared in the gate table, the Method page, the CRISPOR instructions
+   and a column header without ever being expanded anywhere a reader could see
+   it - the full name lived only in a hover tooltip, which is not text. It is
+   now written out once per PATH: the gate table for the Design workflow, the
+   Method page for someone reading how the score is built, and the CRISPOR
+   instructions for the guide-check tab, which never passes through the Design
+   tab. After that first use the acronym stands alone, because expanding it at
+   every occurrence would be noise. */
+{
+  const FULL=/Cutting Frequency Determination/;
+  const sites=[
+    ["the gate table (Design workflow)","js/ui/render.js",
+     /\["G1",[\s\S]{0,400}?\],/],
+    ["the Method page, French","index.html", /<p id="m-p5">[\s\S]{0,900}?<\/p>/],
+    ["the Method page, English","js/core/tips.js", /"m-p5":"[\s\S]{0,900}?",/],
+    ["the CRISPOR instructions","js/tabs/guide.js", /<ol style="padding-left:19px[\s\S]{0,1400}?<\/ol>/]];
+  for(const [name,file,re] of sites){
+    const src=readFileSync(file,"utf8");
+    const m=re.exec(src);
+    ok(`${name}: the block was found`,!!m,file);
+    if(!m) continue;
+    ok(`${name}: CFD is spelled out`,FULL.test(m[0]),m[0].slice(0,110));
+    /* Both halves, not just whichever one the regex happened to reach first.
+       The two bilingual blocks carry fr and en in the same span. */
+    if(/render\.js|guide\.js/.test(file))
+      ok(`${name}: ...in both languages`,
+         (m[0].match(FULL)||[]).length>0&&(m[0].match(/Cutting Frequency Determination/g)||[]).length>=2,
+         (m[0].match(/Cutting Frequency Determination/g)||[]).length);
+  }
+
+  /* And the threshold beside it is read, never typed. js/ui/render.js carried
+     FOUR copies of the value - "≥ 50", "sous le seuil de 50", "(seuil 50)"
+     twice - none of which tools/prose.mjs can see, because that guard only
+     fires on a number carrying a unit and a bare threshold carries none.
+     Checked by stripping every ${…} span, as prose.mjs does, and looking for
+     the value in what is left. */
+  {
+    const strip=t=>{ let out="",i=0;
+      while(i<t.length){ if(t[i]==="$"&&t[i+1]==="{"){ let d=1; i+=2;
+          while(i<t.length&&d){ if(t[i]==="{")d++; else if(t[i]==="}")d--; i++; }
+          out+="\u0000"; continue; }
+        out+=t[i++]; }
+      return out; };
+    const v=String(CFD_MIN), bare=new RegExp("(?<![\\d.,])"+v+"(?![\\d.,%])");
+    for(const f of ["js/ui/render.js","js/core/tips.js","js/tabs/guide.js","js/core/i18n.js"]){
+      const text=strip(readFileSync(f,"utf8").replace(/\/\*[\s\S]*?\*\//g,""));
+      const hit=bare.exec(text);
+      ok(`${f} reads the CFD floor instead of typing it`,!hit,
+         hit?text.slice(Math.max(0,hit.index-70),hit.index+40).replace(/\s+/g," "):null);
+    }
+  }
+}
+
 G("A FORECasT label is readable without opening indel.cpp");
 /* The panel printed SelfTarget's internal identifiers raw - D8_L-4C2R7 and
    nothing else. The author of the page could not read his own output, which
