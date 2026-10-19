@@ -287,7 +287,23 @@ export async function revLookup(){
       // unconstrained (NUC.u6G is false) and the advice would be wrong.
       if(nz.u6G&&u6&&spacer[0]!=="G") nt.push(fr?"Première base différente de G : ajoutez un G en 5′ pour une expression sous U6.":"First base is not G: prepend a G for U6 expression.");
       if(nz.stagger) nt.push(fr?`${nz.label} coupe en quinconce, loin du PAM, et laisse des extrémités cohésives. Le site de coupure affiché est la position du premier brin coupé, et le score out-of-frame — bâti sur un modèle de microhomologie pour coupure franche — n'est ici qu'indicatif.`:`${nz.label} cuts in a staggered fashion, far from the PAM, leaving sticky ends. The cut site shown is the position of the first strand cut, and the out-of-frame score — built on a blunt-cut microhomology model — is only indicative here.`);
-      nt.push(fr?"Spécificité non évaluée : seule une recherche génome entier par CRISPOR dira si ce guide coupe ailleurs.":"Specificity not assessed: only a genome-wide CRISPOR search will tell whether this guide cuts elsewhere.");
+      /* The specificity result belongs in the Conclusion, not only in the
+         panel below it. This line used to be pushed unconditionally, so the
+         verdict went on announcing "Spécificité non évaluée" after the CRISPOR
+         files had been read and answered. Reproduced in Chrome on Olivier's
+         own CASP4 guide, chr11:104,948,572-104,948,591: fed two sites at zero
+         mismatches and a CFD of 31, the panel below read "Inutilisable tel
+         quel" while the chip above still read "Utilisable avec réserves" -
+         the page contradicting itself, two blocks apart, on the only question
+         that decides whether the guide gets ordered.
+         Computed once here and handed to the CRISPOR block below, so the two
+         cannot drift: one call, one answer, rendered twice. */
+      const spec=S.revSpec?specWords(S.revSpec,fr):null;
+      if(!spec)
+        nt.push(fr?"Spécificité non évaluée : seule une recherche génome entier par CRISPOR dira si ce guide coupe ailleurs.":"Specificity not assessed: only a genome-wide CRISPOR search will tell whether this guide cuts elsewhere.");
+      else if(spec.level==="fail") bl.push(spec.lead);
+      else if(spec.level==="warn") iss.push(spec.lead);
+      else nt.push(spec.lead);
   
       const vClass=bl.length?"c-fail":(iss.length>=2?"c-warn":(iss.length?"c-warn":"c-pass"));
       const vText=bl.length?(fr?"Inutilisable tel quel":"Unusable as is")
@@ -343,7 +359,7 @@ export async function revLookup(){
              rendered from S.revSpec, never from the inputs themselves, so a
              language switch - which rebuilds this whole block - keeps what
              was loaded and simply says it again in the other language. */
-          const sp=S.revSpec, w=sp?specWords(sp,fr):null;
+          const sp=S.revSpec, w=spec;   // computed once, above, with the verdict
           return `<div class="row" style="margin-top:10px;gap:10px;flex-wrap:wrap">
             <label class="f" style="flex:1 1 210px"><span>${fr?"Fichier Guides de CRISPOR":"CRISPOR Guides file"}</span>
               <input id="revCrisporFile" type="file" accept=".tsv,.txt,.xls,.xlsx,.csv"></label>

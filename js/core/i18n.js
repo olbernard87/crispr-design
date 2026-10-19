@@ -168,7 +168,10 @@ export const siteCompat=(r,fr)=>(fr?"Compatible\u00a0: ":"Compatible with: ")+r.
 export function specWords(spec,fr){
   const CFD_MIN=spec&&spec.cfdMin;
   if(!spec||!spec.loaded) return null;
-  if(!spec.row&&!spec.ot) return {level:"warn", html:fr
+  if(!spec.row&&!spec.ot) return {level:"warn",
+    lead:fr?"Ce guide n'est pas dans le fichier CRISPOR charg\u00e9 \u2014 la sp\u00e9cificit\u00e9 reste inconnue."
+          :"This guide is not in the CRISPOR file you loaded \u2014 specificity is still unknown.",
+    html:fr
     ? `<b>Ce guide n'est pas dans le fichier charg\u00e9.</b> Aucune ligne n'y porte ce spacer, ni sur un brin ni sur l'autre. Le plus souvent, CRISPOR a tourn\u00e9 sur une autre s\u00e9quence que celle-ci, ou sur un autre assemblage \u2014 v\u00e9rifiez l'encadr\u00e9 ci-dessus. Tant que ce point n'est pas r\u00e9gl\u00e9, la sp\u00e9cificit\u00e9 de ce guide reste <b>inconnue</b> : ce n'est pas un bon r\u00e9sultat, c'est une absence de r\u00e9sultat.`
     : `<b>This guide is not in the file you loaded.</b> No row carries this spacer, on either strand. Most often CRISPOR was run on a different sequence from this one, or on a different assembly \u2014 check the box above. Until that is settled the specificity of this guide is <b>unknown</b>: that is not a clean result, it is the absence of one.`};
 
@@ -201,27 +204,45 @@ export function specWords(spec,fr){
   const sure=mm?(mm[0]||0)+(mm[1]||0):null;
   const two=mm?(mm[2]||0):null;
 
-  if(sure!=null&&sure>0) return {level:"fail", html:(fr
+  if(sure!=null&&sure>0) return {level:"fail",
+    lead:fr?`CRISPOR\u00a0: ${sure} site${sure>1?"s":""} ailleurs dans le g\u00e9nome \u00e0 z\u00e9ro ou un d\u00e9sappariement. D\u00e9tail sous le tableau.`
+          :`CRISPOR: ${sure} site${sure>1?"s":""} elsewhere in the genome at zero or one mismatch. Detail below the table.`,
+    html:(fr
     ? `<b>Inutilisable tel quel.</b> ${sure} site${sure>1?"s":""} ailleurs dans le g\u00e9nome \u00e0 z\u00e9ro ou un d\u00e9sappariement : la coupure y est aussi probable que sur la cible.`
     : `<b>Unusable as is.</b> ${sure} site${sure>1?"s":""} elsewhere in the genome at zero or one mismatch: a cut there is as likely as on target.`)+read+exTail};
 
-  if(cfd!=null&&cfd<CFD_MIN) return {level:"fail", html:(fr
+  if(cfd!=null&&cfd<CFD_MIN) return {level:"fail",
+    lead:fr?`CRISPOR\u00a0: score CFD de ${cfd}, sous le seuil de ${CFD_MIN} retenu ici. D\u00e9tail sous le tableau.`
+          :`CRISPOR: CFD score of ${cfd}, below the ${CFD_MIN} floor used here. Detail below the table.`,
+    html:(fr
     ? `<b>Sp\u00e9cificit\u00e9 insuffisante.</b> Le score CFD est sous le seuil de ${CFD_MIN} retenu ici, m\u00eame sans site tr\u00e8s proche : l'activit\u00e9 hors cible se r\u00e9partit sur beaucoup de sites.`
     : `<b>Specificity too low.</b> The CFD score is below the ${CFD_MIN} floor used here, even with no very near site: off-target activity is spread over many sites.`)+read+exTail};
 
-  if(two!=null&&two>0) return {level:"warn", html:(fr
+  if(two!=null&&two>0) return {level:"warn",
+    lead:fr?`CRISPOR\u00a0: ${two} site${two>1?"s":""} \u00e0 deux d\u00e9sappariements, mais un CFD de ${cfd}. Le d\u00e9compte et le mod\u00e8le ne disent pas la m\u00eame chose \u2014 d\u00e9tail sous le tableau.`
+          :`CRISPOR: ${two} site${two>1?"s":""} at two mismatches, but a CFD of ${cfd}. The count and the model disagree \u2014 detail below the table.`,
+    html:(fr
     ? `<b>\u00c0 trancher exp\u00e9rimentalement.</b> ${two} site${two>1?"s":""} \u00e0 deux d\u00e9sappariements, mais un CFD de ${cfd} : le d\u00e9compte et le mod\u00e8le ne disent pas la m\u00eame chose. Le d\u00e9compte traite tous les sites \u00e0 deux d\u00e9sappariements \u00e0 l'identique ; le CFD p\u00e8se la position et la nature de chaque d\u00e9sappariement, et conclut ici \u00e0 une activit\u00e9 hors cible faible. La r\u00e8gle de s\u00e9lection de l'onglet Design \u00e9carterait ce guide, parce qu'elle choisit parmi des dizaines de candidats ; vous, vous avez celui-ci en main. Le d\u00e9partage se fait en s\u00e9quen\u00e7ant ces ${two} site${two>1?"s":""}.`
     : `<b>To be settled at the bench.</b> ${two} site${two>1?"s":""} at two mismatches, but a CFD of ${cfd}: the count and the model disagree. The count treats every two-mismatch site alike; CFD weighs where each mismatch falls and what it is, and here concludes off-target activity is low. The Design tab's selection rule would set this guide aside, because it is choosing among dozens of candidates; you have this one in hand. Sequencing those ${two} site${two>1?"s":""} settles it.`)+read+exTail};
 
-  if(ex) return {level:"warn", html:(fr
+  if(ex) return {level:"warn",
+    lead:fr?`CRISPOR\u00a0: rien \u00e0 moins de trois d\u00e9sappariements, mais ${ot.exon3} site${ot.exon3>1?"s":""} \u00e0 trois tombe${ot.exon3>1?"nt":""} dans un exon. D\u00e9tail sous le tableau.`
+          :`CRISPOR: nothing below three mismatches, but ${ot.exon3} site${ot.exon3>1?"s":""} at three fall${ot.exon3>1?"":"s"} inside an exon. Detail below the table.`,
+    html:(fr
     ? `<b>Propre, \u00e0 une r\u00e9serve pr\u00e8s.</b> Rien \u00e0 moins de trois d\u00e9sappariements et le CFD passe le seuil de ${CFD_MIN}.`
     : `<b>Clean, with one reservation.</b> Nothing below three mismatches and the CFD clears the ${CFD_MIN} floor.`)+read+exTail};
 
-  if(cfd==null&&!mm) return {level:"warn", html:(fr
+  if(cfd==null&&!mm) return {level:"warn",
+    lead:fr?"Guide trouv\u00e9 dans le fichier CRISPOR, mais aucune colonne de sp\u00e9cificit\u00e9 n'y a \u00e9t\u00e9 reconnue."
+          :"Guide found in the CRISPOR file, but no specificity column was recognised in it.",
+    html:(fr
     ? `<b>Guide trouv\u00e9 dans le fichier</b>, mais aucune colonne de sp\u00e9cificit\u00e9 n'y a \u00e9t\u00e9 reconnue. Chargez aussi le fichier Off-targets : lui seul porte la ventilation par d\u00e9sappariement.`
     : `<b>Guide found in the file</b>, but no specificity column was recognised in it. Load the Off-targets file as well: only it carries the per-mismatch breakdown.`)};
 
-  return {level:"pass", html:(fr
+  return {level:"pass",
+    lead:fr?`Sp\u00e9cificit\u00e9 v\u00e9rifi\u00e9e sur CRISPOR\u00a0: aucun site \u00e0 moins de trois d\u00e9sappariements, CFD de ${cfd}.`
+          :`Specificity checked on CRISPOR: no site below three mismatches, CFD of ${cfd}.`,
+    html:(fr
     ? `<b>Sp\u00e9cificit\u00e9 satisfaisante.</b> Aucun site \u00e0 moins de trois d\u00e9sappariements, et le CFD passe le seuil de ${CFD_MIN}.`
     : `<b>Specificity is good.</b> No site below three mismatches, and the CFD clears the ${CFD_MIN} floor.`)+read};
 }

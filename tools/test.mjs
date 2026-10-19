@@ -2036,6 +2036,72 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
      &&new Set([near.level,low.level,real.level,clean.level]).size===3,
      [near.level,low.level,real.level,clean.level]);
 
+  /* ---- the CRISPOR answer reaches the CONCLUSION, not only the panel ----
+     js/tabs/guide.js pushed "Spécificité non évaluée" into the verdict
+     unconditionally, so it went on saying so after the files had been read and
+     answered. Reproduced in Chrome on Olivier's own CASP4 guide: fed two sites
+     at zero mismatches and a CFD of 31, the panel read "Inutilisable tel quel"
+     while the chip above still read "Utilisable avec réserves". Every branch
+     now carries a one-line `lead` for that list, and guide.js routes it by
+     level: fail blocks, warn is a reservation, pass is a note. */
+  {
+    const cases=[
+      ["no row at all",      {...base}],
+      ["sites at 0-1 MM",    {...base,row:{cfd:88,mit:76},ot:{counts:[0,1,0,12],exon3:0,exon3Genes:[]}}],
+      ["CFD under the floor",{...base,row:{cfd:31,mit:40},ot:{counts:[0,0,0,30],exon3:0,exon3Genes:[]}}],
+      ["sites at 2 MM",      {...base,row:{cfd:93,mit:86},ot:{counts:[0,0,3,7,66],total:76,exon3:1,exon3Genes:["CASP5"]}}],
+      ["an exonic 3 MM hit", {...base,row:{cfd:88,mit:76},ot:{counts:[0,0,0,9],exon3:2,exon3Genes:["KRT5"]}}],
+      ["no specificity column",{...base,row:{rs2:60}}],
+      ["nothing near at all",{...base,row:{cfd:88,mit:76},ot:{counts:[0,0,0,9],exon3:0,exon3Genes:[]}}]];
+    const miss=[], same=[], markup=[];
+    for(const [name,spec] of cases){
+      const f=specWords(JSON.parse(JSON.stringify(spec)),true);
+      const e=specWords(JSON.parse(JSON.stringify(spec)),false);
+      if(!f||!e||!f.lead||!e.lead) { miss.push(name); continue; }
+      /* Not merely "the two strings differ": a mutation that left half the
+         English lead in French still produced two different strings and
+         sailed through. An English lead carries no accented letter and no
+         French colon spacing; a French one does carry accents. Both
+         directions, or the check only guards one language. */
+      if(f.lead===e.lead
+         ||/[\u00e0-\u00ff]/.test(e.lead)||/\u00a0[:;?!]/.test(e.lead)
+         ||!/[\u00e0-\u00ff]/.test(f.lead)) same.push(name);
+      /* It is dropped into a <li>, which this file does not escape, and it
+         sits beside plain sentences written by the gates - so it must read
+         like one, not like a fragment of the paragraph below it. */
+      if(/<[a-z/]/i.test(f.lead)||/<[a-z/]/i.test(e.lead)) markup.push(name);
+    }
+    ok("every specificity verdict carries a one-line lead for the Conclusion",
+       miss.length===0,miss);
+    ok("...written in both languages",same.length===0,same);
+    ok("...as a plain sentence, since it lands in a list beside the gates",
+       markup.length===0,markup);
+    /* The lead must say WHICH way it went. A lead identical across levels
+       would satisfy everything above and tell the reader nothing. */
+    const byLevel={};
+    for(const [,spec] of cases){
+      const w=specWords(JSON.parse(JSON.stringify(spec)),true);
+      (byLevel[w.level]=byLevel[w.level]||[]).push(w.lead);
+    }
+    ok("...and a failing guide does not get the wording of a clean one",
+       (byLevel.fail||[]).every(l=>!(byLevel.pass||[]).includes(l)),byLevel);
+
+    /* And guide.js actually routes by level instead of pushing one bucket. */
+    const g=readFileSync("js/tabs/guide.js","utf8");
+    ok("the Conclusion only says 'not assessed' when nothing has been loaded",
+       /if\(!spec\)\s*\n?\s*nt\.push\(fr\?"Sp/.test(g),
+       (g.match(/.{0,60}Sp\u00e9cificit\u00e9 non \u00e9valu/)||[])[0]);
+    for(const [lvl,bucket] of [["fail","bl"],["warn","iss"],["pass","nt"]])
+      ok(`...and a ${lvl} specificity result goes to ${bucket}`,
+         new RegExp(`spec\\.level==="${lvl}"\\) ${bucket}\\.push\\(spec\\.lead\\)|else ${bucket}\\.push\\(spec\\.lead\\)`).test(g),
+         null);
+    /* One call, one answer: asking specWords twice in one draw is how the
+       chip and the panel drift apart again. */
+    ok("the panel reuses the verdict's object instead of asking again",
+       (g.match(/specWords\(/g)||[]).length===1,
+       (g.match(/specWords\(/g)||[]).length);
+  }
+
   /* The panel has to offer the two files, and a new run must forget the old
      ones - otherwise a verdict from the previous guide survives into the next. */
   const g=readFileSync("js/tabs/guide.js","utf8");
@@ -2043,8 +2109,16 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
      /id="revCrisporFile"/.test(g)&&/id="revOtFile"/.test(g));
   ok("...and a new check forgets what the previous one loaded",
      /S\.revSpec=null;/.test(g));
+  /* Written as the PROPERTY, not as the old spelling of the line. This used
+     to pin the exact text `const sp=S.revSpec, w=sp?specWords(sp,fr):null;`
+     and so failed the moment that call moved up beside the verdict - a
+     correct change, reported as a defect. What has to hold is that the panel
+     is rebuilt from state rather than from the file inputs, which is why a
+     language switch does not lose what was loaded. */
   ok("...and the verdict is rendered from state, so a language switch keeps it",
-     /const sp=S\.revSpec, w=sp\?specWords\(sp,fr\):null;/.test(g));
+     /const spec=S\.revSpec\?specWords\(S\.revSpec,fr\):null;/.test(g)
+     &&/\bw=spec\b/.test(g)
+     &&!/specWords\([^)]*\b(files?|input|value)\b/.test(g));
 }
 
 G("A FORECasT label is readable without opening indel.cpp");
