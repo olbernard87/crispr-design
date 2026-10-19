@@ -168,13 +168,12 @@ export const siteCompat=(r,fr)=>(fr?"Compatible\u00a0: ":"Compatible with: ")+r.
 export function specWords(spec,fr){
   const CFD_MIN=spec&&spec.cfdMin;
   if(!spec||!spec.loaded) return null;
-  if(!spec.row&&!spec.ot) return {warn:true, html:fr
+  if(!spec.row&&!spec.ot) return {level:"warn", html:fr
     ? `<b>Ce guide n'est pas dans le fichier charg\u00e9.</b> Aucune ligne n'y porte ce spacer, ni sur un brin ni sur l'autre. Le plus souvent, CRISPOR a tourn\u00e9 sur une autre s\u00e9quence que celle-ci, ou sur un autre assemblage \u2014 v\u00e9rifiez l'encadr\u00e9 ci-dessus. Tant que ce point n'est pas r\u00e9gl\u00e9, la sp\u00e9cificit\u00e9 de ce guide reste <b>inconnue</b> : ce n'est pas un bon r\u00e9sultat, c'est une absence de r\u00e9sultat.`
     : `<b>This guide is not in the file you loaded.</b> No row carries this spacer, on either strand. Most often CRISPOR was run on a different sequence from this one, or on a different assembly \u2014 check the box above. Until that is settled the specificity of this guide is <b>unknown</b>: that is not a clean result, it is the absence of one.`};
 
   const r=spec.row||{}, ot=spec.ot||null;
   const mm=ot?ot.counts.slice(0,4):(r.mm||null);
-  const near=mm?(mm[0]||0)+(mm[1]||0)+(mm[2]||0):null;
   const cfd=r.cfd, mit=r.mit;
   const bits=[];
   if(cfd!=null) bits.push(`CFD ${cfd}`);
@@ -182,26 +181,78 @@ export function specWords(spec,fr){
   if(mm) bits.push((fr?"off-targets \u00e0 0/1/2/3 d\u00e9sappariements\u00a0: ":"off-targets at 0/1/2/3 mismatches: ")+mm.join(" / "));
   const read=bits.length?" "+bits.join(" \u00b7 ")+"." : "";
 
-  if(near!=null&&near>0) return {warn:true, html:(fr
-    ? `<b>Inutilisable tel quel.</b> ${near} site${near>1?"s":""} ailleurs dans le g\u00e9nome \u00e0 moins de trois d\u00e9sappariements : une coupure y est attendue, pas seulement possible.`
-    : `<b>Unusable as is.</b> ${near} site${near>1?"s":""} elsewhere in the genome at fewer than three mismatches: a cut there is expected, not merely possible.`)+read};
-
-  if(cfd!=null&&cfd<CFD_MIN) return {warn:true, html:(fr
-    ? `<b>Sp\u00e9cificit\u00e9 insuffisante.</b> Le score CFD est sous le seuil de ${CFD_MIN} retenu ici, m\u00eame sans site proche : l'activit\u00e9 hors cible se r\u00e9partit sur beaucoup de sites lointains.`
-    : `<b>Specificity too low.</b> The CFD score is below the ${CFD_MIN} floor used here, even with no near site: off-target activity is spread over many distant sites.`)+read};
-
+  /* The exonic hit is a SUFFIX, not a branch. Measured on Olivier's own CASP4
+     run: three sites at two mismatches AND one exonic three-mismatch site in
+     CASP5 - the paralogue. The old code only mentioned the exon when nothing
+     else was wrong, so the one fact that could wreck a CASP4-versus-CASP5
+     comparison was dropped precisely when the guide had other problems too. */
   const ex=ot&&ot.exon3>0;
-  const exTxt=!ex?"":(fr
-    ? ` <b>\u00c0 noter\u00a0:</b> ${ot.exon3} site${ot.exon3>1?"s":""} \u00e0 trois d\u00e9sappariements tombe${ot.exon3>1?"nt":""} dans un exon${ot.exon3Genes&&ot.exon3Genes.length?" ("+ot.exon3Genes.join(", ")+")":""}. La coupure y est rare, mais si elle a lieu elle touche une s\u00e9quence codante.`
-    : ` <b>Worth noting:</b> ${ot.exon3} site${ot.exon3>1?"s":""} at three mismatches fall${ot.exon3>1?"":"s"} inside an exon${ot.exon3Genes&&ot.exon3Genes.length?" ("+ot.exon3Genes.join(", ")+")":""}. Cleavage there is rare, but if it happens it hits a coding sequence.`);
+  const exTail=!ex?"":(fr
+    ? ` <b>\u00c0 noter\u00a0:</b> ${ot.exon3} site${ot.exon3>1?"s":""} \u00e0 trois d\u00e9sappariements tombe${ot.exon3>1?"nt":""} dans un exon${ot.exon3Genes&&ot.exon3Genes.length?" ("+ot.exon3Genes.join(", ")+")":""}. La coupure y est rare, mais si elle a lieu elle touche une s\u00e9quence codante \u2014 et un paralogue \u00e9dit\u00e9 en m\u00eame temps que la cible ruine toute comparaison entre les deux.`
+    : ` <b>Worth noting:</b> ${ot.exon3} site${ot.exon3>1?"s":""} at three mismatches fall${ot.exon3>1?"":"s"} inside an exon${ot.exon3Genes&&ot.exon3Genes.length?" ("+ot.exon3Genes.join(", ")+")":""}. Cleavage there is rare, but if it happens it hits a coding sequence \u2014 and a paralogue edited alongside the target ruins any comparison between the two.`);
 
-  if(cfd==null&&!mm) return {warn:false, html:(fr
+  /* Zero and one mismatch are not the same thing as two, and the sentence used
+     to lump all three together as "a cut there is expected". Reported by
+     Olivier on a real run: CFD 93, MIT 86, and three sites at TWO mismatches -
+     called unusable, which the numbers do not support. A site at 0 or 1
+     mismatch is cut, near enough. At 2 it depends entirely on WHERE the
+     mismatches fall, which is exactly what CFD weighs and a raw count does
+     not. When the two disagree the honest move is to say so, not to pick one. */
+  const sure=mm?(mm[0]||0)+(mm[1]||0):null;
+  const two=mm?(mm[2]||0):null;
+
+  if(sure!=null&&sure>0) return {level:"fail", html:(fr
+    ? `<b>Inutilisable tel quel.</b> ${sure} site${sure>1?"s":""} ailleurs dans le g\u00e9nome \u00e0 z\u00e9ro ou un d\u00e9sappariement : la coupure y est aussi probable que sur la cible.`
+    : `<b>Unusable as is.</b> ${sure} site${sure>1?"s":""} elsewhere in the genome at zero or one mismatch: a cut there is as likely as on target.`)+read+exTail};
+
+  if(cfd!=null&&cfd<CFD_MIN) return {level:"fail", html:(fr
+    ? `<b>Sp\u00e9cificit\u00e9 insuffisante.</b> Le score CFD est sous le seuil de ${CFD_MIN} retenu ici, m\u00eame sans site tr\u00e8s proche : l'activit\u00e9 hors cible se r\u00e9partit sur beaucoup de sites.`
+    : `<b>Specificity too low.</b> The CFD score is below the ${CFD_MIN} floor used here, even with no very near site: off-target activity is spread over many sites.`)+read+exTail};
+
+  if(two!=null&&two>0) return {level:"warn", html:(fr
+    ? `<b>\u00c0 trancher exp\u00e9rimentalement.</b> ${two} site${two>1?"s":""} \u00e0 deux d\u00e9sappariements, mais un CFD de ${cfd} : le d\u00e9compte et le mod\u00e8le ne disent pas la m\u00eame chose. Le d\u00e9compte traite tous les sites \u00e0 deux d\u00e9sappariements \u00e0 l'identique ; le CFD p\u00e8se la position et la nature de chaque d\u00e9sappariement, et conclut ici \u00e0 une activit\u00e9 hors cible faible. La r\u00e8gle de s\u00e9lection de l'onglet Design \u00e9carterait ce guide, parce qu'elle choisit parmi des dizaines de candidats ; vous, vous avez celui-ci en main. Le d\u00e9partage se fait en s\u00e9quen\u00e7ant ces ${two} site${two>1?"s":""}.`
+    : `<b>To be settled at the bench.</b> ${two} site${two>1?"s":""} at two mismatches, but a CFD of ${cfd}: the count and the model disagree. The count treats every two-mismatch site alike; CFD weighs where each mismatch falls and what it is, and here concludes off-target activity is low. The Design tab's selection rule would set this guide aside, because it is choosing among dozens of candidates; you have this one in hand. Sequencing those ${two} site${two>1?"s":""} settles it.`)+read+exTail};
+
+  if(ex) return {level:"warn", html:(fr
+    ? `<b>Propre, \u00e0 une r\u00e9serve pr\u00e8s.</b> Rien \u00e0 moins de trois d\u00e9sappariements et le CFD passe le seuil de ${CFD_MIN}.`
+    : `<b>Clean, with one reservation.</b> Nothing below three mismatches and the CFD clears the ${CFD_MIN} floor.`)+read+exTail};
+
+  if(cfd==null&&!mm) return {level:"warn", html:(fr
     ? `<b>Guide trouv\u00e9 dans le fichier</b>, mais aucune colonne de sp\u00e9cificit\u00e9 n'y a \u00e9t\u00e9 reconnue. Chargez aussi le fichier Off-targets : lui seul porte la ventilation par d\u00e9sappariement.`
     : `<b>Guide found in the file</b>, but no specificity column was recognised in it. Load the Off-targets file as well: only it carries the per-mismatch breakdown.`)};
 
-  return {warn:false, html:(fr
-    ? `<b>Aucun site proche dans le g\u00e9nome.</b> Rien \u00e0 moins de trois d\u00e9sappariements, et le CFD passe le seuil de ${CFD_MIN}.`
-    : `<b>No near site in the genome.</b> Nothing below three mismatches, and the CFD clears the ${CFD_MIN} floor.`)+read+exTxt};
+  return {level:"pass", html:(fr
+    ? `<b>Sp\u00e9cificit\u00e9 satisfaisante.</b> Aucun site \u00e0 moins de trois d\u00e9sappariements, et le CFD passe le seuil de ${CFD_MIN}.`
+    : `<b>Specificity is good.</b> No site below three mismatches, and the CFD clears the ${CFD_MIN} floor.`)+read};
+}
+
+/* The assembly box, which used to be shown on every guide check whatever the
+   state. It read as an alarm and nothing was wrong - a warning that is always
+   up is a warning nobody reads, and it sat in amber above a panel that had
+   not been given a single file yet.
+
+   It has three jobs, not one, and only the third is a warning:
+     - no file yet: an INSTRUCTION for when the reader gets to CRISPOR;
+     - a file whose header says hg38 and a locus that overlaps: we checked, so
+       say we checked and stop asking;
+     - a file with no "# Genome" or "# Position" header at all: we could NOT
+       check. Hiding the box here would claim a verification that never
+       happened, because metaMismatch answers null both when the file matches
+       and when there is nothing in it to match against.
+   A mismatching file never reaches this function: it is refused on load with
+   a message naming what it describes. */
+export function assemblyWords(spec,want,fr){
+  const sp=spec||null, g=want&&want.species, loc=want&&want.locus;
+  if(!sp||!sp.loaded) return {warn:false, instruction:true, html:fr
+    ? `Quand vous serez sur CRISPOR, v\u00e9rifiez qu'il indique bien <b>${g}</b> et un locus proche de <b>${loc}</b>. Un r\u00e9sultat calcul\u00e9 sur un autre assemblage ne concerne pas ce guide : les coordonn\u00e9es diff\u00e8rent de plusieurs centaines de milliers de bases.`
+    : `Once on CRISPOR, check that it shows <b>${g}</b> and a locus close to <b>${loc}</b>. A result computed on another assembly does not describe this guide: coordinates differ by hundreds of thousands of bases.`};
+  const c=sp.checked||{};
+  if(c.genome||c.locus) return {warn:false, html:fr
+    ? `<b>Assemblage v\u00e9rifi\u00e9.</b> L'en-t\u00eate du fichier annonce ${c.genome?`<b>${g}</b>`:"le bon g\u00e9nome"}${c.locus?(fr?" et un locus qui recouvre ce guide":""):""}.`
+    : `<b>Assembly checked.</b> The file header states ${c.genome?`<b>${g}</b>`:"the right genome"}${c.locus?" and a locus that overlaps this guide":""}.`};
+  return {warn:true, html:fr
+    ? `<b>Assemblage non v\u00e9rifiable.</b> Ce fichier ne porte ni ligne <code>#&nbsp;Genome</code> ni ligne <code>#&nbsp;Position</code>, donc rien ici n'a pu confirmer qu'il a \u00e9t\u00e9 calcul\u00e9 sur <b>${g}</b> ni sur un locus proche de <b>${loc}</b>. V\u00e9rifiez-le sur la page CRISPOR : un r\u00e9sultat issu d'un autre assemblage ne concerne pas ce guide.`
+    : `<b>Assembly could not be checked.</b> This file carries neither a <code>#&nbsp;Genome</code> nor a <code>#&nbsp;Position</code> line, so nothing here could confirm it was computed on <b>${g}</b>, or on a locus close to <b>${loc}</b>. Check it on the CRISPOR page: a result from another assembly does not describe this guide.`};
 }
 
 export const coord=n=>Number(n).toLocaleString("en-US");

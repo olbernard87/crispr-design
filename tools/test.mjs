@@ -1922,27 +1922,48 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
   /* The state this feature exists for: a file WAS loaded and the guide is not
      in it. Silence would read as a clean result. */
   ok("a guide absent from a loaded file is a warning, not silence",
-     !!absent&&absent.warn===true,absent);
+     !!absent&&absent.level==="warn",absent);
   ok("...and says the specificity is unknown rather than acceptable",
      /inconnue/.test(absent.html)&&/unknown/.test(absentEn.html)
      &&!/aucun site proche/i.test(absent.html),[absent.html.slice(0,60),absentEn.html.slice(0,60)]);
   ok("...and points at the assembly, which is the usual cause",
      /assemblage/.test(absent.html)&&/assembly/.test(absentEn.html));
-  const near=specWords({...base,row:{cfd:88,mit:76},ot:{counts:[0,1,2,12],exon3:0,exon3Genes:[]}},true);
+  const near=specWords({...base,row:{cfd:88,mit:76},ot:{counts:[0,1,0,12],exon3:0,exon3Genes:[]}},true);
   ok("a site at fewer than three mismatches is called unusable",
-     near.warn===true&&/[Ii]nutilisable/.test(near.html),near.html.slice(0,70));
+     near.level==="fail"&&/[Ii]nutilisable/.test(near.html),near.html.slice(0,70));
   const low=specWords({...base,row:{cfd:31,mit:40},ot:{counts:[0,0,0,30],exon3:0,exon3Genes:[]}},true);
   ok(`a CFD under the floor is called insufficient, and the floor is interpolated (${CFD_MIN})`,
-     low.warn===true&&low.html.includes(String(CFD_MIN)),low.html.slice(0,80));
-  const clean=specWords({...base,row:{cfd:88,mit:76},ot:{counts:[0,0,0,9],exon3:2,exon3Genes:["KRT5"]}},true);
+     low.level==="fail"&&low.html.includes(String(CFD_MIN)),low.html.slice(0,80));
+  const clean=specWords({...base,row:{cfd:88,mit:76},ot:{counts:[0,0,0,9],exon3:0,exon3Genes:[]}},true);
   ok("a clean guide is stated as clean, with its numbers",
-     clean.warn===false&&/CFD 88/.test(clean.html)&&/MIT 76/.test(clean.html),clean.html.slice(0,70));
+     clean.level==="pass"&&/CFD 88/.test(clean.html)&&/MIT 76/.test(clean.html),clean.html.slice(0,70));
+  /* Measured on Olivier's own CASP4 files: three sites at TWO mismatches with
+     CFD 93, and one exonic three-mismatch site in CASP5 - the paralogue. Two
+     things the old wording got wrong and this pins: two mismatches is not the
+     same as zero or one, and the exonic hit must be named whatever else is
+     wrong, because it is the fact that would ruin a CASP4-versus-CASP5
+     comparison. */
+  const real=specWords({...base,row:{cfd:93,mit:86},
+    ot:{counts:[0,0,3,7,66],total:76,exon3:1,exon3Genes:["CASP5"]}},true);
+  ok("three sites at two mismatches with a high CFD is weighed, not condemned",
+     real.level==="warn"&&!/Inutilisable/.test(real.html),real.html.slice(0,80));
+  ok("...and the exonic hit is named even when something else is wrong",
+     /CASP5/.test(real.html),real.html.slice(-150));
   ok("...and an exonic 3-mismatch hit names the gene it lands in",
-     /KRT5/.test(clean.html),clean.html);
-  ok("every state is written in both languages",
-     [near,low,clean].every(x=>!!x)&&
-     ["Inutilisable","Sp\u00e9cificit\u00e9 insuffisante","Aucun site proche"].every((w,i)=>
-       new RegExp(w).test([near,low,clean][i].html)));
+     /KRT5/.test(specWords({...base,row:{cfd:88},ot:{counts:[0,0,0,9],exon3:2,exon3Genes:["KRT5"]}},true).html));
+  /* Three levels now, and each must exist in both languages. The wording
+     changed with them: "Aucun site proche" became "Sp\u00e9cificit\u00e9
+     satisfaisante", because the clean case is a verdict and not a measurement. */
+  ok("every level is written in both languages, and they are three",
+     [near,low,real,clean].every(x=>!!x)&&
+     [[near,"Inutilisable","Unusable"],[low,"insuffisante","too low"],
+      [real,"trancher","settled"],[clean,"satisfaisante","is good"]]
+       .every(([o,f,e])=>new RegExp(f).test(o.html)&&new RegExp(e).test(
+         specWords(JSON.parse(JSON.stringify({...base,row:o===near?{cfd:88,mit:76}:o===low?{cfd:31,mit:40}:o===real?{cfd:93,mit:86}:{cfd:88,mit:76},
+           ot:o===near?{counts:[0,1,0,12],exon3:0,exon3Genes:[]}:o===low?{counts:[0,0,0,30],exon3:0,exon3Genes:[]}
+             :o===real?{counts:[0,0,3,7,66],total:76,exon3:1,exon3Genes:["CASP5"]}:{counts:[0,0,0,9],exon3:0,exon3Genes:[]}})),false).html))
+     &&new Set([near.level,low.level,real.level,clean.level]).size===3,
+     [near.level,low.level,real.level,clean.level]);
 
   /* The panel has to offer the two files, and a new run must forget the old
      ones - otherwise a verdict from the previous guide survives into the next. */

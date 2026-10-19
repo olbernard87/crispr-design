@@ -7,7 +7,7 @@ import {CFD_MIN} from "../bio/score.js";
 import {guideRows, lookupRow, metaMismatch, offtargetRows, ownExport, readMeta} from "../bio/crispor-rows.js";
 import {fileToText} from "../io/crispor.js";
 import {$, copy, esc, needGene, say} from "../core/dom.js";
-import {F, coord, specWords} from "../core/i18n.js";
+import {F, assemblyWords, coord, specWords} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
@@ -78,7 +78,8 @@ function bindSpecFiles(target){
       if(ownExport(txt)){ say("stRev",(fr)=>fr
         ?"Ce fichier est un export de ce site, pas un r\u00e9sultat CRISPOR."
         :"That file is an export from this site, not a CRISPOR result.",true); return; }
-      const bad=metaMismatch(readMeta(txt.split(/\r?\n/)),want);
+      const meta=readMeta(txt.split(/\r?\n/));
+      const bad=metaMismatch(meta,want);
       if(bad){ say("stRev",(fr)=>bad.kind==="genome"
         ? (fr?`Ce fichier a \u00e9t\u00e9 calcul\u00e9 sur ${bad.got}, pas sur ${bad.want}.`
              :`That file was computed on ${bad.got}, not on ${bad.want}.`)
@@ -87,6 +88,12 @@ function bindSpecFiles(target){
         return; }
       if(kind==="guides"){ const m=guideRows(txt); if(m) sp.row=lookupRow(m,spacer); }
       else { const agg=offtargetRows(txt); if(agg) sp.ot=lookupRow(agg,spacer); }
+      /* WHICH check was possible, not merely that none complained:
+         metaMismatch answers null both for a file that matches and for a file
+         with no header to match against, and those two must not look alike. */
+      sp.checked=sp.checked||{genome:false,locus:false};
+      if(meta.genome) sp.checked.genome=true;
+      if(/^chr[\w.]+:[\d,]+[-\u2013][\d,]+/.test(meta.position||"")) sp.checked.locus=true;
       sp.loaded=true;
       if(sp.names.indexOf(file.name)<0) sp.names.push(file.name);
       say("stRev","");
@@ -345,11 +352,12 @@ export async function revLookup(){
           </div>
           ${sp&&sp.names.length?`<div class="sorthint" style="margin-top:6px">${
             (fr?"Charg\u00e9\u00a0: ":"Loaded: ")+sp.names.join(", ")}</div>`:""}
-          ${w?`<div class="note${w.warn?" warn":""}" style="margin-top:10px">${w.html}</div>`:""}`;
+          ${w?`<div class="note ${w.level}" style="margin-top:10px">${w.html}</div>`:""}`;
         })()}
-        <div class="note warn" style="margin-top:10px">${fr
-          ?`<b>Vérifiez l'assemblage sur la page CRISPOR.</b> Il doit indiquer <b>${species}</b> et un locus proche de <b>${locus}</b>. Un résultat calculé sur un autre assemblage ne concerne pas ce guide : les coordonnées diffèrent de plusieurs centaines de milliers de bases.`
-          :`<b>Check the assembly on the CRISPOR page.</b> It must show <b>${species}</b> and a locus close to <b>${locus}</b>. A result computed on another assembly does not describe this guide: coordinates differ by hundreds of thousands of bases.`}</div>
+        ${(()=>{
+          const a=assemblyWords(S.revSpec,{species,locus},fr);
+          return `<div class="${a.warn?"note warn":a.instruction?"sorthint":"note"}" style="margin-top:10px">${a.html}</div>`;
+        })()}
       </div>`;
       /* Predicted repair, from FORECasT. Rendered from the value awaited above,
          so the page arrives in one piece instead of growing a block after the

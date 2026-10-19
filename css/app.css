@@ -151,6 +151,8 @@ td.num-c,th.num-c{text-align:right;font-variant-numeric:tabular-nums;font-family
 
 .note{border-left:3px solid var(--accent);background:var(--accent-soft);padding:11px 14px;border-radius:0 calc(var(--radius) - 3px) calc(var(--radius) - 3px) 0;font-size:13px;margin-top:14px}
 .note.warn{border-color:var(--warn);background:var(--warn-soft)}
+.note.pass{border-color:var(--pass);background:var(--pass-soft)}
+.note.fail{border-color:var(--fail);background:var(--fail-soft)}
 .note b{font-weight:600}
 .status{font-family:var(--font-mono);font-size:12px;color:var(--fg-dim);margin-top:12px;min-height:17px}
 .status.err{color:var(--fail)}
