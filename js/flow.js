@@ -1,5 +1,6 @@
 import {EXON_PAD, LOCUS_PAD, bestExon, buildExonModel} from "./bio/model.js";
 import {clearNear, noGeneFound} from "./ui/genes.js";
+import {syncHandoffFields} from "./ui/handoff.js";
 import {NUCLEASES, dedupeSites, gates, scanPAM} from "./bio/nucleases.js";
 import {baeOOF} from "./bio/seq.js";
 import {$, needGene, say, setStep} from "./core/dom.js";
@@ -11,6 +12,16 @@ import {annotate, fetchContext} from "./data/variants.js";
 import {renderCrispor, renderExons, renderFinal, renderGuides} from "./ui/render.js";
 import {SORT} from "./ui/sort.js";
 
+/* A result computed for ANOTHER gene is not a sheet of this project: the
+   workbook is named after S.cfg.gene, so keeping them turned "SPACA9_...xlsx"
+   into a file whose primer sheets describe DNAAF9. They are dropped when the
+   gene changes, which also puts both analyses back in the export question as
+   "to calculate" - the only way to get them for the gene actually open. */
+function dropForeignDesigns(gene){
+  if(S.primers&&S.primers.gene!==gene){ S.primers=null; const o=$("pOut"); if(o) o.innerHTML=""; }
+  if(S.qpcr&&S.qpcr.gene!==gene){ S.qpcr=null; const o=$("qOut"); if(o) o.innerHTML=""; }
+}
+
 export async function runGene(){
   const gene=$("gene").value.trim();
   // Returning silently left the button looking broken once the field stopped
@@ -18,6 +29,8 @@ export async function runGene(){
   if(!gene){ needGene("st1"); return; }
   S.cfg={gene,species:$("species").value,deliv:$("deliv").value,nuc:$("nuc").value,cells:$("cells").value,annot:$("annot").value,n:+$("nGuides").value};
   S.exon=null;S.guides=[];S.final=[];renderFinal();
+  dropForeignDesigns(gene);
+  syncHandoffFields();
   $("goGene").disabled=true;
   try{
     say("st1",(fr)=>F().searching);
@@ -88,6 +101,10 @@ export async function chooseExon(n){
     hits.sort((a,b)=>(a.fails.length-b.fails.length)||(b.pre-a.pre));
     hits.forEach((g,i)=>{g.rank=i+1;});   // stable pre-selection rank, survives sorting
     S.guides=hits;
+    /* The best candidate is only known now, so the prefill is refreshed here
+       as well as on the gene change - otherwise the two tabs carry the gene
+       with an empty or stale sgRNA until the reader notices. */
+    syncHandoffFields();
     /* Common variants and repeats under each protospacer: one query per exon
        window covers every candidate. Deliberately not awaited before the table
        is shown — the annotation is a bonus, and a slow or failing UCSC track

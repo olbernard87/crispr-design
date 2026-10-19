@@ -2746,10 +2746,23 @@ G("Export asks what to export, and both routes write the same project");
      tick in the list - it is offered as one more line that runs it first. */
   ok("...and an analysis not yet run is offered, unticked",
      /class="xlrun"/.test(sc)&&!/class="xlrun"[^>]*checked/.test(sc));
-  ok("...from the top-ranked guide",
-     /find\(x=>x\.finalRank===1\)/.test(sc));
+  /* This asked whether the string "find(x=>x.finalRank===1)" appears in
+     js/io/scope.js. It still does - inside the check for whether ANY guide
+     exists - so the assertion went on passing after the guide became a choice,
+     while no longer testing anything about which guide is used. The real
+     property is a value on the page: tools/e2e-crispor.mjs reads the picker's
+     selected option and compares it with the top-ranked spacer. What belongs
+     here is the weaker structural fact that the choice is offered at all. */
+  ok("...from a guide the reader can choose",
+     /id="xlFrom"/.test(sc)&&/function candidates\(/.test(sc));
+  /* Pinned the exact signature `setPreparer(async kinds=>`, so adding the
+     chosen guide as a second argument failed it on a correct change - the
+     third time this file has pinned a spelling instead of a property. The
+     property: scope.js hands the work to a preparer app.js registers, and
+     never reaches into the tabs itself. */
   ok("...through app.js, so io never calls into the tabs",
-     /setPreparer/.test(sc)&&/setPreparer\(async kinds=>/.test(ap)&&!/designPrimers|designQpcr/.test(sc));
+     /setPreparer/.test(sc)&&/setPreparer\(\s*async/.test(ap)
+     &&/preparer\(toRun/.test(sc)&&!/designPrimers|designQpcr/.test(sc));
   ok("...and what it adds is read from the project, not from a list of names",
      /projectSheets\(\)\.map\(x=>x\.name\)\.filter/.test(sc));
   ok("...and the reader is put back on the tab they came from",

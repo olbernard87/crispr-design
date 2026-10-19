@@ -117,13 +117,50 @@ export function projectSheets(){
     add(fr?"Primers Sanger":"Sanger primers",aoa.concat(gl.rows),false,paint.concat(gl.paint));
   }
 
-  if(S.qpcr&&S.qpcr.picked&&S.qpcr.chem!=="probe") add(fr?"Amorces qPCR":"qPCR primers",
-    forGuide(S.qpcr.spacer).concat([[fr?"Paire":"Pair",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Amplicon ADNc":"cDNA amplicon",fr?"Jonction":"Junction",fr?"Appariement 3′ nt":"3′ match nt",fr?"Produit ADNg":"gDNA product",fr?"Discrimination ADNg":"gDNA discrimination"]]
-    .concat(S.qpcr.picked.flatMap((p,i)=>[
-      [i+1,"FORWARD",p.F.seq,+p.F.tm.toFixed(1),Math.round(p.F.gc),p.amp,`${p.J.leftExon}-${p.J.rightExon}`,
-       p.run3==null?"":p.run3,p.gBlock?(fr?"aucun":"none"):p.gSize,
-       gShort(p,fr)],
-      [i+1,"REVERSE",p.R.seq,+p.R.tm.toFixed(1),Math.round(p.R.gc),"","","","",""]]))));
+  /* Olivier, looking at this sheet beside the card on screen: "add amplicon
+     size in the export sheet, as well as jonction exons if there is etc".
+     The card states eleven things about a pair; this sheet carried six. The
+     amplicon and the junction were there, but the length in nucleotides, the
+     Tm spread, how the junction is crossed, how far downstream of the cut the
+     pair sits, and the three judgements the chips make were not - so a reader
+     with only the file could not tell an amplicon that merely spans a junction
+     from a primer that sits astride it, which is the whole point of the
+     design. Everything on the card is now in the row. */
+  if(S.qpcr&&S.qpcr.picked&&S.qpcr.picked.length&&S.qpcr.chem!=="probe"){
+    const Q=S.qpcr, term=(k,a)=>glLegend([k],fr,a?{[k]:a}:null)[0].term;
+    const used=[], note=k=>{ if(used.indexOf(k)<0) used.push(k); return k; };
+    const head=[fr?"Paire":"Pair",fr?"Statut":"Status",fr?"Sens":"Direction",
+      fr?"Séquence 5'->3'":"Sequence 5'->3'",fr?"Longueur nt":"Length nt","Tm","GC %",
+      fr?"Extrémité 3'":"3' end",fr?"Plus longue répétition":"Longest run",fr?"ΔTm °C":"ΔTm °C",
+      fr?"Amplicon ADNc pb":"cDNA amplicon bp",fr?"Jonction exons":"Exon junction",
+      fr?"Franchissement":"How it is crossed",fr?"Appariement 3′ nt":"3′ match nt",
+      fr?"Produit ADNg pb":"gDNA product bp",fr?"Discrimination ADNg":"gDNA discrimination",
+      fr?"En aval de la coupure nt":"Downstream of cut nt"];
+    const lead=forGuide(Q.spacer), body=[], paint=[];
+    let r=lead.length+1;
+    Q.picked.forEach((p,i)=>{
+      const sk=i===0?"reco":(p.independent?"fallback":"variant");
+      const jk=p.spanning?"spansPrimer":"spans";
+      const dTm=+Math.abs(p.F.tm-p.R.tm).toFixed(1);
+      [["FORWARD",p.F,true],["REVERSE",p.R,false]].forEach(([lab,pr,first])=>{
+        const hot=pr.run>=END_RUN_MIN;
+        body.push([i+1,term(note(sk)),lab,pr.seq,pr.seq.length,+pr.tm.toFixed(1),Math.round(pr.gc),
+          term(note(pr.clamp?"clamp":"noclamp")),hot?term(note("run"),pr.run):pr.run,
+          first?dTm:"", first?p.amp:"", first?`${p.J.leftExon}-${p.J.rightExon}`:"",
+          first?term(note(jk)):"", first?(p.run3==null?"":p.run3):"",
+          first?(p.gBlock?(fr?"aucun":"none"):p.gSize):"", first?gShort(p,fr):"",
+          first?(p.dCut==null?"":p.dCut):""]);
+        paint.push({r,c:1,level:sk==="reco"?"pass":(sk==="fallback"?"mut":"warn")},
+                   {r,c:7,level:pr.clamp?"pass":"mut"});
+        if(hot) paint.push({r,c:8,level:"warn"});
+        if(first) paint.push({r,c:12,level:p.spanning?"pass":"warn"});
+        r++;
+      });
+    });
+    const aoa=lead.concat([head],body);
+    const gl=glossaryBlock(used,fr,aoa.length);
+    add(fr?"Amorces qPCR":"qPCR primers",aoa.concat(gl.rows),false,paint.concat(gl.paint));
+  }
 
   if(S.qpcr&&S.qpcr.chem==="probe"&&S.qpcr.okJunc) add(fr?"Jonctions qPCR":"qPCR junctions",
     [[fr?"Exons":"Exons",fr?"nt après coupure":"nt after cut",fr?"Position ARNm":"mRNA position",fr?"Coordonnée":"Coordinate",fr?"Intron":"Intron"]]

@@ -182,7 +182,10 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
     return {runs:el?[...el.querySelectorAll(".xlrun")].map(c=>({kind:c.value,checked:c.checked})):[],
             sheets:el?[...el.querySelectorAll(".xlsheet")].filter(c=>c.checked).map(c=>c.value):[],
             sheetsOff:el?[...el.querySelectorAll(".xlsheet")].filter(c=>!c.checked).map(c=>c.value):[],
-            hint:el?el.textContent.replace(/\s+/g," ").trim():""};
+            hint:el?el.textContent.replace(/\s+/g," ").trim():"",
+            from:el&&el.querySelector("#xlFrom")?el.querySelector("#xlFrom").value:null,
+            fromN:el&&el.querySelector("#xlFrom")?el.querySelector("#xlFrom").options.length:0,
+            best:(window.__crisprDesign.S.final||[]).filter(g=>g.finalRank===1).map(g=>g.spacer)[0]};
   });
   add("the rejected guides are a sheet of their own, offered unticked",
       offered.sheetsOff.indexOf("Guides \u00e9cart\u00e9s")>=0
@@ -192,8 +195,13 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
       &&offered.runs.some(r=>r.kind==="qpcr"),offered);
   add("...unticked, since each one costs a round trip",
       offered.runs.every(r=>!r.checked),offered.runs);
-  add("...and says where they will be designed from",
-      /guide n\u00b0 1/.test(offered.hint),offered.hint.slice(0,200));
+  /* This pinned the words "guide n° 1", which were true only while the guide
+     was not a choice. The property is that the question SAYS which guide the
+     pending analyses will use and proposes the top-ranked one - now a control,
+     not a sentence, so it is read as a value. */
+  add("...and says which guide they will be designed from, the best by default",
+      offered.fromN>0&&offered.from===offered.best,
+      {from:offered.from,best:offered.best,n:offered.fromN});
   add("...and they are not already sheets",
       !offered.sheets.some(n=>/Sanger/i.test(n)),offered.sheets);
 
@@ -229,6 +237,170 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
       return !!row&&/Guide valid/.test(String(row[0]))&&row[1]===ran.best;
     })(),ran.written[0]&&ran.written[0].first);
   add("...and the reader is put back where they were",ran.tabAfter===ran.tabBefore,ran);
+
+  /* The OTHER runnable analysis. Olivier: "when I click on Amorces RT-qPCR -
+     a calculer, it does not calculate them, only primers Sanger a calculer can
+     be done and exported." Same control, same code path, different value - so
+     either both work or the difference is in what the branch does. */
+  /* First the case Olivier hit: the analysis runs and keeps nothing. Forced by
+     making the lookup fail during that run only - designQpcr catches it, says
+     so on its own tab and leaves S.qpcr null, which is the same state a gene
+     with no usable exon-exon junction reaches. The export question has closed
+     by then, so without the box below the tick looks like it did nothing. */
+  const qEmpty=await pg.evaluate(async()=>{
+    window.__written=[];
+    /* The memo answers from the previous run, so breaking fetch alone changes
+       nothing - the first attempt at this test "passed" by designing the
+       primers successfully. Cold cache first, through the module's own seam. */
+    const {resetFetchCache}=await import("/js/data/cache.js");
+    resetFetchCache();
+    const real=window.fetch;
+    window.fetch=async(u)=>{ if(/getData\/track/.test(String(u))) throw new Error("coupe"); return real(u); };
+    document.querySelector('[data-xl="primers"][data-xlmode="dl"]').click();
+    await new Promise(r=>setTimeout(r,150));
+    const box=document.querySelector('#xlScope .xlrun[value="qpcr"]');
+    if(box) box.checked=true;
+    document.querySelector('[data-xlpick="sel"]').click();
+    for(let i=0;i<900;i++){ await new Promise(r=>setTimeout(r,20));
+      if(window.__written.length) break; }
+    await new Promise(r=>setTimeout(r,250));
+    window.fetch=real;
+    resetFetchCache();
+    const S=window.__crisprDesign.S;
+    const warn=[...document.querySelectorAll(".note.warn")]
+      .find(n=>n.querySelector("[data-misstab]"));
+    return {written:window.__written.slice(),
+            qpcr:S.qpcr&&S.qpcr.picked?S.qpcr.picked.length:0,
+            warn:!!warn, texte:warn?warn.textContent.replace(/\s+/g," ").trim().slice(0,170):null,
+            vers:warn?[...warn.querySelectorAll("[data-misstab]")].map(b=>b.dataset.misstab):null};
+  });
+  add("an analysis that keeps nothing still writes the rest of the workbook",
+      qEmpty.written.length===1&&qEmpty.qpcr===0,qEmpty);
+  add("...and does not leave the reader guessing: it says which one came back empty",
+      qEmpty.warn&&/RT-qPCR/.test(qEmpty.texte||""),qEmpty);
+  add("...and offers the tab that explains why",
+      !!qEmpty.vers&&qEmpty.vers.indexOf("qpcr")>=0,qEmpty.vers);
+  add("...while the sheet it could not build is not claimed to be in the file",
+      qEmpty.written.length===1&&!qEmpty.written[0].sheets.some(n=>/qPCR/i.test(n)),
+      qEmpty.written[0]&&qEmpty.written[0].sheets);
+  await pg.evaluate(()=>{const w=[...document.querySelectorAll(".note.warn [data-missclose]")];
+    w.forEach(b=>b.click());});
+
+  const q=await pg.evaluate(async()=>{
+    window.__written=[];
+    document.querySelector('[data-xl="primers"][data-xlmode="dl"]').click();
+    await new Promise(r=>setTimeout(r,150));
+    const box=document.querySelector('#xlScope .xlrun[value="qpcr"]');
+    const offered=[...document.querySelectorAll("#xlScope .xlrun")].map(c=>c.value);
+    if(!box) return {offered,box:false};
+    box.checked=true;
+    /* The guide picker: its default must be the top-ranked guide, and picking
+       another must actually change what gets designed. Asserting only that the
+       select exists would pass with a control wired to nothing. */
+    const sel=document.getElementById("xlFrom");
+    const choices=sel?[...sel.options].map(o=>o.value):[];
+    const defaut=sel?sel.value:null;
+    const second=choices.length>1?choices[1]:null;
+    if(sel&&second) sel.value=second;
+    document.querySelector('[data-xlpick="sel"]').click();
+    for(let i=0;i<900;i++){ await new Promise(r=>setTimeout(r,20));
+      if(window.__written.length) break; }
+    const S=window.__crisprDesign.S;
+    return {offered, box:true, choices, defaut, second,
+            best:(S.final||[]).filter(g=>g.finalRank===1).map(g=>g.spacer)[0],
+            written:window.__written.slice(),
+            qpcr:S.qpcr&&S.qpcr.picked?S.qpcr.picked.length:0,
+            qSeq:document.getElementById("qSeq").value,
+            qGene:document.getElementById("qGene").value,
+            stQ:(document.getElementById("stQ")||{}).textContent||""};
+  });
+  add("the RT-qPCR analysis is offered as runnable",q.offered.indexOf("qpcr")>=0,q.offered);
+  add("...from a guide the reader chooses, defaulting to the top-ranked one",
+      q.choices&&q.choices.length>0&&q.defaut===q.best,
+      {choices:q.choices,defaut:q.defaut,best:q.best});
+  add("...and it is the chosen guide that is designed, not always the first",
+      q.qSeq===q.second,{design:q.qSeq,chosen:q.second,first:q.best});
+  add("...and ticking it actually designs the primers",q.box&&q.qpcr>0,q);
+  add("...and its sheet reaches the workbook",
+      q.box&&q.written&&q.written.length===1&&q.written[0].sheets.some(n=>/qPCR/i.test(n)),
+      q.written&&q.written[0]&&q.written[0].sheets);
+}
+
+/* A SECOND gene, which is where Olivier found it: the RT-qPCR tab showed the
+   new gene's name over the previous gene's spacer - "sgRNA absent de SPACA9" -
+   and the project workbook, named after the new gene, still carried the old
+   gene's primer sheets. Both tabs must follow the gene that is actually open,
+   and a design computed for another gene must not travel with it. */
+{
+  const two=await pg.evaluate(async()=>{
+    const S=window.__crisprDesign.S;
+    const before={p:document.getElementById("pSeq").value,
+                  q:document.getElementById("qSeq").value,
+                  pg:document.getElementById("pGene").value,
+                  primers:!!S.primers, qpcr:!!S.qpcr,
+                  gene:S.cfg&&S.cfg.gene};
+    document.querySelector('[data-tab="design"]').click();
+    await new Promise(r=>setTimeout(r,120));
+    /* A different gene name on the same stubbed locus: what is under test is
+       the bookkeeping, not another UCSC answer. */
+    document.getElementById("gene").value="SYNTH2";
+    document.getElementById("goGene").click();
+    for(let i=0;i<400&&document.getElementById("goGene").disabled;i++)
+      await new Promise(r=>setTimeout(r,25));
+    await new Promise(r=>setTimeout(r,400));
+    return {before, gene:S.cfg&&S.cfg.gene,
+            pGene:document.getElementById("pGene").value,
+            qGene:document.getElementById("qGene").value,
+            pSeq:document.getElementById("pSeq").value,
+            qSeq:document.getElementById("qSeq").value,
+            guides:(S.guides||[]).length,
+            ok:(S.guides||[]).filter(g=>!g.fails.length).map(g=>g.spacer),
+            primers:!!S.primers, qpcr:!!S.qpcr};
+  });
+  add("a second gene leaves neither tab naming the previous one",
+      two.gene==="SYNTH2"&&two.pGene==="SYNTH2"&&two.qGene==="SYNTH2",two);
+  /* The property is that no spacer belonging to the PREVIOUS gene survives
+     beside the new gene's name. Whether the new name resolves at UCSC is a
+     separate question - and when it does not, the fields must still not claim
+     a guide for it. Asserting "the spacer is one of the new gene's guides"
+     made this depend on the stub answering for a second gene name, which it
+     does not; the harm Olivier saw is the STALE one, and that is what is
+     checked. */
+  add("...and neither tab keeps the previous gene's spacer beside the new name",
+      two.qSeq!==two.before.q&&two.pSeq!==two.before.p,
+      {avantP:two.before.p,apresP:two.pSeq,avantQ:two.before.q,apresQ:two.qSeq});
+  add("...and when the new gene does yield guides, the spacer is one of them",
+      two.ok.length===0||(two.ok.indexOf(two.qSeq)>=0&&two.ok.indexOf(two.pSeq)>=0),
+      {pSeq:two.pSeq,qSeq:two.qSeq,ok:two.ok.slice(0,3)});
+  add("...and a design computed for the previous gene does not travel with it",
+      two.before.primers&&two.before.qpcr&&!two.primers&&!two.qpcr,two);
+}
+
+/* Leaving a tab halfway down and coming back used to land at the top, because
+   every switch ran scrollTo(0). Measured as a position, not as the absence of
+   a call: a scrollTo(0) followed by a restore would satisfy a source check. */
+{
+  const sc=await pg.evaluate(async()=>{
+    const go=async t=>{document.querySelector(`[role="tab"][data-tab="${t}"]`).click();
+      await new Promise(r=>setTimeout(r,120));};
+    await go("design");
+    window.scrollTo(0,Math.min(600,document.body.scrollHeight));
+    await new Promise(r=>setTimeout(r,80));
+    const left=Math.round(window.scrollY);
+    await go("primers");
+    const onPrimers=Math.round(window.scrollY);
+    await go("design");
+    const back=Math.round(window.scrollY);
+    /* A tab never opened still starts at the top. */
+    await go("method");
+    const fresh=Math.round(window.scrollY);
+    return {left,onPrimers,back,fresh};
+  });
+  add("leaving a tab part-way down is a position worth keeping",sc.left>100,sc);
+  add("...and coming back puts the reader where they left it",
+      Math.abs(sc.back-sc.left)<=2,sc);
+  add("...while a tab opened for the first time still starts at the top",
+      sc.fresh===0,sc);
 }
 
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));

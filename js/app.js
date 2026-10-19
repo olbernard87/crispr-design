@@ -17,6 +17,7 @@
 import {$, copy, say, setStep} from "./core/dom.js";
 import {F, toTsv} from "./core/i18n.js";
 import {S} from "./core/state.js";
+import {rememberPrefill} from "./ui/handoff.js";
 import {VERSION} from "./version.js";
 import {wireGeneMemory} from "./ui/genes.js";
 import {METHOD_FR, METHOD_IDS, applyLang, hideTip, showTip, tipEl} from "./core/tips.js";
@@ -43,6 +44,7 @@ async function handOff(kind,spacer){
   if(!spacer) return;
   if(kind==="sanger"){
     $("pGene").value=gene; $("pSpecies").value=sp; $("pSeq").value=spacer;
+    rememberPrefill({pGene:gene,pSpecies:sp,pSeq:spacer});
     if($("pAnnot")) $("pAnnot").value=an;
     document.querySelector('[data-tab="primers"]').click();
     $("viewPrimers").scrollIntoView({block:"start"});
@@ -51,6 +53,7 @@ async function handOff(kind,spacer){
     await designPrimers();
   }else{
     $("qGene").value=gene; $("qSpecies").value=sp; $("qSeq").value=spacer;
+    rememberPrefill({qGene:gene,qSpecies:sp,qSeq:spacer});
     document.querySelector('[data-tab="qpcr"]').click();
     $("viewQpcr").scrollIntoView({block:"start"});
     say("stQ",(fr)=>fr?`Depuis le guide ${spacer} — conception en cours…`
@@ -88,13 +91,29 @@ document.addEventListener("click",e=>{
   e.preventDefault();
   handOff(b.getAttribute("data-handoff"), b.getAttribute("data-seq"));
 });
+/* Where the reader was, per tab. Every switch used to scrollTo(0): leaving the
+   Design tab halfway down a guide table to check a primer, then coming back,
+   put them at the top of the page with the table they were reading several
+   screens below. Olivier: "when going to Sanger or RT-qPCR, then when going
+   back to Design tab, the page is displayed from the top, it should be where I
+   left". A tab never visited still opens at the top, which is what the
+   scrollTo was right about. */
+const TAB_Y={};
 document.querySelectorAll('[role="tab"]').forEach(b=>{
   b.onclick=()=>{
+    const cur=document.querySelector('[role="tab"][aria-selected="true"]');
+    /* Clicking the tab you are already on is not a navigation: it must not
+       throw away the position it would then restore. */
+    if(cur===b) return;
+    if(cur&&cur.dataset.tab) TAB_Y[cur.dataset.tab]=window.scrollY;
     document.querySelectorAll('[role="tab"]').forEach(x=>x.setAttribute("aria-selected", x===b?"true":"false"));
     const views={design:"viewDesign",guide:"viewGuide",primers:"viewPrimers",excision:"viewExc",base:"viewBase",prime:"viewPrime",qpcr:"viewQpcr",method:"viewMethod",donate:"viewDonate"};
     Object.entries(views).forEach(([k,id])=>{const el=$(id); if(el) el.hidden=b.dataset.tab!==k;});
     hideTip();
-    window.scrollTo({top:0,behavior:"instant"});
+    /* After the views are swapped, so the page has its new height and the
+       browser clamps a position the shorter tab cannot reach. */
+    const y=TAB_Y[b.dataset.tab];
+    window.scrollTo({top:y==null?0:y,behavior:"instant"});
   };
 });
 document.addEventListener("click",e=>{
@@ -179,12 +198,16 @@ $("cpTsv").onclick=e=>copy(toTsv(tableRows()),"st5",e.currentTarget);
    workbook is exactly what the tab shows - and the tab really does show it
    afterwards, which is the point of offering it. The active tab is restored:
    a download should not leave the reader somewhere they did not ask to go. */
-setPreparer(async kinds=>{
+/* `from` is the spacer the reader picked in the export question. Absent - no
+   choice offered, or an older caller - it falls back to the top-ranked guide,
+   which is what this always did. */
+setPreparer(async (kinds,from)=>{
   const g=(S.final||[]).find(x=>x.finalRank===1)
         ||(S.guides||[]).find(x=>!x.fails.length);
-  if(!g) return;
+  const spacer=from||(g&&g.spacer);
+  if(!spacer) return;
   const back=document.querySelector('[role="tab"][aria-selected="true"]');
-  for(const k of kinds) await handOff(k,g.spacer);
+  for(const k of kinds) await handOff(k,spacer);
   if(back) back.click();
 });
 

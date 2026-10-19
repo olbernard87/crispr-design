@@ -276,7 +276,7 @@ export async function designQpcr(){
   /* Cleared before the run, so a failure cannot leave the previous result in
      state. applyLang re-renders every tab that holds one, so a language switch
      after a failed run used to paint the old success back over the error. */
-  S.qpcr=null;
+  S.qpcr=null; S.qpcrRun=null;
   if(!gene){ needGene("stQ"); return; }
   /* Kept whole: raw.slice(0,20) used to cut a SaCas9 or Cas12a guide down to
      SpCas9 length, and the cut it then placed fed J.at > cutM below - a
@@ -406,6 +406,13 @@ export async function designQpcr(){
       say("stQ","");
       $("qOut").innerHTML=`<div class="note warn">${emptyWhy(gate,mr.length,cutM,fr,
         T.junc.length,T.junc.filter(J=>cutM<0||J.at>cutM).length)}</div>`;
+      /* A run that reaches here HAS finished - it searched every combination
+         and kept none, and the box above says which constraint removed the
+         most. S.qpcr stays null because there is no design to hold, so the
+         export question could not tell this apart from a run that fell over,
+         and told Olivier his analysis "did not finish" when it had. This records
+         the attempt and its gene; nothing reads it as a result. */
+      S.qpcrRun={gene,species,empty:true};
       return;
     }
     out.sort((x,y)=>x.pen-y.pen);
@@ -612,7 +619,6 @@ export function renderQpcr(){
         r++;
       });
     });
-    if(Q.picked.some(p=>!p.spanning)) note("spans");
     const ctx=[[],
       [fr?"Gène":"Gene",Q.gene],[fr?"Espèce":"Species",Q.species],
       [fr?"Transcrit de référence":"Reference transcript",Q.ref],

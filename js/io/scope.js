@@ -28,16 +28,106 @@ export function setPreparer(fn){ preparer=fn; }
    the top-ranked guide, before the workbook is written. Off by default - each
    one costs a round trip to UCSC, and a download should not silently become a
    ten-second wait. */
+/* One table for what a runnable analysis is called, where it lives, and how to
+   tell whether it produced anything. Three places need it - the tick's label,
+   the decision to offer the tick at all, and the warning when a tick produced
+   nothing - and three copies would be three chances to disagree. */
+const RUNS={
+  sanger:{tab:"primers", view:"viewPrimers",
+          ran:()=>!!S.primers,
+          done:()=>!!(S.primers&&S.primers.picked&&S.primers.picked.length),
+          fr:"Primers Sanger", en:"Sanger primers"},
+  /* An empty `picked` is an ARRAY, and an empty array is truthy. Asking
+     `!!S.qpcr.picked` judged a run that kept NOTHING to be a run that
+     succeeded: the sheet never reached the workbook, and the tick stopped being
+     offered afterwards, so the analysis could not even be retried. Length, not
+     existence. With a hydrolysis probe the site designs no primers at all - it
+     lists the usable junctions, and that list is the result. */
+  qpcr  :{tab:"qpcr", view:"viewQpcr",
+          /* S.qpcr holds a DESIGN, so it is null both when the run fell over
+             and when it finished having kept nothing. S.qpcrRun marks the
+             second, which is the common case and the one worth saying. */
+          ran:()=>!!(S.qpcr||S.qpcrRun),
+          done:()=>!!(S.qpcr&&((S.qpcr.picked&&S.qpcr.picked.length)
+                    ||(S.qpcr.chem==="probe"&&S.qpcr.okJunc&&S.qpcr.okJunc.length))),
+          fr:"Amorces RT-qPCR", en:"RT-qPCR primers"}
+};
+const RUN_ORDER=["sanger","qpcr"];
+
+/* Which guide a pending analysis is designed FROM. It was always guide n° 1,
+   silently - Olivier: "for primers Sanger and amorces PCR to be calculated,
+   the user should choose for which sequence. By default use like now the best
+   candidate." The top-ranked guide is not always the one you order: guides
+   inside one tier are separated by less than the resolution of the predictors,
+   and the reader may be choosing on position in the exon or on ease of
+   validation. The ranked list, best first, so the default is unchanged. */
+function candidates(){
+  const fr=S.lang==="fr";
+  const keep=(S.final||[]).filter(g=>g.finalRank).sort((a,b)=>a.finalRank-b.finalRank);
+  if(keep.length) return keep.map(g=>({spacer:g.spacer,
+    label:(fr?`Choix n° ${g.finalRank}`:`Choice #${g.finalRank}`)+" — "+g.spacer}));
+  /* Before a CRISPOR file has been read there is no ranking, only the guides
+     that pass the gates computable without a genome. Offer those rather than
+     nothing: the hand-off worked from them already. */
+  return (S.guides||[]).filter(g=>!g.fails.length).slice(0,12)
+    .map((g,i)=>({spacer:g.spacer, label:(fr?`Candidat ${i+1}`:`Candidate ${i+1}`)+" — "+g.spacer}));
+}
+
 function runnable(){
   const g=(S.final||[]).find(x=>x.finalRank===1)
         ||(S.guides||[]).find(x=>!x.fails.length);
   if(!g) return [];
-  const fr=S.lang==="fr", out=[];
-  if(!(S.primers&&S.primers.picked&&S.primers.picked.length))
-    out.push({kind:"sanger",label:fr?"Primers Sanger \u2014 \u00e0 calculer":"Sanger primers \u2014 run now"});
-  if(!(S.qpcr&&S.qpcr.picked))
-    out.push({kind:"qpcr",label:fr?"Amorces RT-qPCR \u2014 \u00e0 calculer":"RT-qPCR primers \u2014 run now"});
-  return out;
+  const fr=S.lang==="fr";
+  return RUN_ORDER.filter(k=>!RUNS[k].done()).map(k=>({kind:k,
+    label:(fr?RUNS[k].fr:RUNS[k].en)+(fr?" \u2014 \u00e0 calculer":" \u2014 run now")}));
+}
+
+/* An analysis can run perfectly and still produce nothing. Olivier ticked the
+   RT-qPCR line on SAXO2: the design ran, and no pair satisfied every constraint
+   at once - its own tab says so at length, naming the constraint that
+   eliminated the most combinations and what to change. But the export question
+   had already closed, the workbook was written without that sheet, and NOTHING
+   on screen said why. From where he stood, the tick had simply done nothing.
+   The file is still written - the other sheets in it are real - and this box
+   names which analysis came back empty, says whether it even finished, and
+   offers the tab that holds the reason. */
+function missed(kinds,btn){
+  if(!kinds.length||!btn||!btn.parentNode||typeof document==="undefined") return;
+  const fr=S.lang==="fr";
+  const line=k=>{
+    const name=fr?RUNS[k].fr:RUNS[k].en, ran=RUNS[k].ran();
+    return `<div${kinds.length>1?' style="margin-top:6px"':""}><b>${name} ${
+      fr?"\u2014 rien \u00e0 exporter.":"\u2014 nothing to export."}</b> ${fr
+      ? (ran?"L'analyse a tourn\u00e9 et n'a retenu aucune paire : sur ce guide, aucune combinaison ne satisfait toutes les contraintes \u00e0 la fois."
+            :"L'analyse ne s'est pas termin\u00e9e.")
+      : (ran?"The analysis ran and kept no pair: on this guide, no combination satisfies every constraint at once."
+            :"The analysis did not finish.")}</div>`;
+  };
+  const box=document.createElement("div");
+  box.className="note warn";
+  box.setAttribute("role","note");
+  box.innerHTML=`${kinds.map(line).join("")}
+    <div style="margin-top:8px">${fr
+      ? `Le classeur a \u00e9t\u00e9 \u00e9crit <b>sans cette feuille</b> ; le reste de votre s\u00e9lection y est. ${
+          kinds.length>1?"Chaque onglet concern\u00e9 donne sa raison exacte et ce qu'il faut changer."
+                        :"L'onglet donne la raison exacte et ce qu'il faut changer."}`
+      : `The workbook was written <b>without that sheet</b>; the rest of your selection is in it. ${
+          kinds.length>1?"Each tab concerned gives its own reason and what to change."
+                        :"Its tab gives the exact reason and what to change."}`}</div>
+    <div class="row" style="margin-top:10px">
+      ${kinds.map(k=>`<button type="button" class="btn ghost" data-misstab="${k}">${fr
+        ? `Voir l'onglet ${RUNS[k].fr}`:`Open the ${RUNS[k].en} tab`}</button>`).join("")}
+      <button type="button" class="btn ghost" data-missclose="1">${fr?"Fermer":"Dismiss"}</button>
+    </div>`;
+  box.querySelectorAll("[data-misstab]").forEach(b=>{ b.onclick=()=>{
+    const r=RUNS[b.dataset.misstab];
+    const t=document.querySelector(`[data-tab="${r.tab}"]`);
+    if(t){ t.click(); const v=$(r.view); if(v&&v.scrollIntoView) v.scrollIntoView({block:"start"}); }
+    box.remove();
+  };});
+  box.querySelector("[data-missclose]").onclick=()=>box.remove();
+  const host=btn.closest(".row")||btn;
+  host.insertAdjacentElement("afterend",box);
 }
 
 /* The question is a list of ticks, not a yes/no: a reader who has run three
@@ -52,7 +142,7 @@ function runnable(){
 export function askScope(btn,writeOne){
   wire();
   const fr=S.lang==="fr";
-  const sheets=projectSheets(), todo=runnable();
+  const sheets=projectSheets(), todo=runnable(), cand=todo.length?candidates():[];
   if(sheets.length<2&&!todo.length){ writeOne(); return; }
   pendingOne=writeOne; pendingBtn=btn;
   const host=btn.closest(".row")||btn;
@@ -66,9 +156,15 @@ export function askScope(btn,writeOne){
     <div class="xlpicks">${sheets.map(x=>
       `<label><input type="checkbox" class="xlsheet" value="${x.name.replace(/"/g,"&quot;")}"${x.off?"":" checked"}> ${x.name}</label>`).join("")}
       ${todo.map(t=>`<label><input type="checkbox" class="xlrun" value="${t.kind}"> ${t.label}</label>`).join("")}</div>
+    ${todo.length&&cand.length?`<label class="f" style="margin-top:8px;max-width:420px">
+      <span>${fr?"\u00c0 calculer depuis le guide":"Design what is pending from guide"}</span>
+      <select id="xlFrom">${cand.map((c,i)=>
+        `<option value="${c.spacer}"${i?"":" selected"}>${c.label}</option>`).join("")}</select></label>`:""}
     ${todo.length?`<div class="sorthint" style="margin-top:6px">${fr
-      ? "Ce qui est \u00e0 calculer l'est depuis le guide n\u00b0 1, et le r\u00e9sultat reste affich\u00e9 dans son onglet."
-      : "Anything to run is designed from guide #1, and the result stays on its own tab."}</div>`:""}
+      ? `Le r\u00e9sultat reste affich\u00e9 dans son onglet.${cand.length>1?" Le premier choix est propos\u00e9 par d\u00e9faut ; \u00e0 l'int\u00e9rieur d'un m\u00eame niveau, l'ordre n'est pas une information."
+        :""}`
+      : `The result stays on its own tab.${cand.length>1?" The first choice is the default; within one tier, the order is not information."
+        :""}`}</div>`:""}
     <div class="row" style="margin-top:8px">
       <button class="btn" type="button" data-xlpick="sel">${fr?"Télécharger la sélection":"Download the selection"}</button>
       <button class="btn ghost" type="button" data-xlpick="one">${fr?"Cette page seulement":"This page only"}</button>
@@ -91,6 +187,9 @@ function wire(){
     const el=$("xlScope");
     const picked=el?[...el.querySelectorAll(".xlsheet")].filter(c=>c.checked).map(c=>c.value):[];
     const toRun=el?[...el.querySelectorAll(".xlrun")].filter(c=>c.checked).map(c=>c.value):[];
+    /* Read BEFORE the panel is removed: the select lives inside it. */
+    const fromSel=el&&el.querySelector("#xlFrom");
+    const from=fromSel?fromSel.value:null;
     if(el) el.remove();
     const pick=p.dataset.xlpick, one=pendingOne, btn=pendingBtn;
     pendingOne=null; pendingBtn=null;
@@ -101,9 +200,14 @@ function wire(){
        from a list of names written here: a sheet renamed in io/project.js would
        otherwise silently stop being exported. */
     const before=projectSheets().map(x=>x.name);
-    Promise.resolve(preparer(toRun)).then(()=>{
+    /* Which ticked analyses came back with nothing is asked of the state, not
+       inferred from the sheet list: a sheet can be absent because the analysis
+       found nothing OR because it was renamed, and those must not look alike. */
+    const empty=()=>toRun.filter(k=>RUNS[k]&&!RUNS[k].done());
+    Promise.resolve(preparer(toRun,from)).then(()=>{
       const added=projectSheets().map(x=>x.name).filter(n=>before.indexOf(n)<0);
       exportProject(picked.concat(added),btn);
-    }).catch(()=>exportProject(picked,btn));
+      missed(empty(),btn);
+    }).catch(()=>{ exportProject(picked,btn); missed(empty(),btn); });
   });
 }

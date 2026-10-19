@@ -3,6 +3,7 @@ export {ownExport};
 import {$, say, setStep} from "../core/dom.js";
 import {F, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";
+import {syncHandoffFields} from "../ui/handoff.js";
 import {CFD_MIN, scoreSet, setAside} from "../bio/score.js";
 import {renderFinal} from "../ui/render.js";
 import {SORT} from "../ui/sort.js";
@@ -193,6 +194,11 @@ export function parseCrispor(rawIn){
   let k=0; out.forEach(g=>{ if(!setAside(g)) g.finalRank=++k; });
   SORT.final=null;
   S.final=out;renderFinal();setStep(5);
+  /* The ranking changes which guide is "the best one": before the CRISPOR file
+     it is the first that passes the local gates, after it the one ranked n° 1.
+     The two hand-off tabs are prefilled from that, so they are refreshed here
+     as well - a field the reader typed is left alone either way. */
+  syncHandoffFields();
   /* Bring the END of step 5 into view, not its top. The ranking table is the
      first thing drawn and the reader was left looking at it, with the exon
      verdict, the order line and the shortfall note below the fold - the three
