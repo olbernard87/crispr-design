@@ -3677,6 +3677,28 @@ G("The exon is judged where the ordering decision is made");
   ok("...and so does the Design tab's conclusion",/exonWords\(S\.exon,fr\)/.test(rr));
   /* ...and it is said BEFORE the order is given. A blocker read after
      "Commandez les choix n° 1 à 3" is a blocker read too late. */
+  /* An exon in the NMD-escape zone is not the same kind of wrong as a cut in
+     an untranslated region. The last exon is a deliberate target when the aim
+     is a truncated protein rather than a silenced gene, so the note states
+     that trade-off and leaves the decision to the reader; a UTR cut has no
+     such case - nothing is gained, the protein is untouched - and the
+     sentence stays directive. Gated on cl>0 so the two cannot be confused.
+     Measured in Chrome: exon 18 of HMMR shows it, the same exon forced to
+     cl=0 does not, and the directive survives both. */
+  {
+    const code=rr.replace(/\/\*[\s\S]*?\*\//g,"");
+    ok("a deliberate C-terminal truncation is offered only where it is possible",
+       /if\(!bad\|\|!\(S\.exon\.cl>0&&S\.exon\.nmdRisk\)\) return "";/.test(code),
+       (code.match(/if\(!bad[^\n]*/)||[])[0]);
+    for(const [lang,re] of [["fr",/choix d\u00e9fendable/],["en",/defensible choice/]])
+      ok(`...and that sentence exists in ${lang}`,re.test(rr));
+    /* ...while the instruction to pick another exon is not softened away: a
+       knockout on this exon still does not work. */
+    for(const [lang,re] of [["fr",/Pour une extinction, choisissez-en un autre/],
+                            ["en",/For a knockout, pick another one/]])
+      ok(`...without dropping the knockout instruction in ${lang}`,re.test(rr));
+  }
+
   {
     /* Compared on the CODE, comments stripped: the comment explaining this
        very change quotes "Commandez les choix" above the call, so the naive

@@ -480,9 +480,23 @@ export function renderFinal(){
               :`Exon ${S.exon.n} will work, with reservations.`)}</b>
        ${bad?`<ul style="margin:5px 0 0;padding-left:19px">${li(ew.blocking)}</ul>`:""}
        ${ew.reservations.length?`<div style="margin-top:5px">${fr?"Réserves":"Reservations"}<ul style="margin:3px 0 0;padding-left:19px">${li(ew.reservations)}</ul></div>`:""}
+       ${(()=>{
+         /* An exon in the NMD-escape zone is not the same kind of wrong as a
+            cut in an untranslated region. The last exon is a deliberate target
+            when the aim is to truncate a C-terminal domain rather than to
+            silence the gene - so the note states the trade-off and leaves the
+            decision where it belongs. A UTR cut has no such case: nothing is
+            gained, the protein is untouched, and the sentence stays directive.
+            Olivier's position, asked and answered: the reader may design on a
+            risky exon knowingly; the tool's job is to make sure they know. */
+         if(!bad||!(S.exon.cl>0&&S.exon.nmdRisk)) return "";
+         return `<div style="margin-top:6px">${fr
+           ? "Si vous visez une protéine tronquée plut\u00f4t qu'un gène éteint, c'est un choix défendable et vous pouvez poursuivre : un stop ici laisse un transcrit stable et une protéine amputée de son extrémité C-terminale. Pour une extinction, non."
+           : "If you are after a truncated protein rather than a silenced gene, this is a defensible choice and you can go on: a stop here leaves a stable transcript and a protein missing its C-terminal end. For a knockout, it is not."}</div>`;
+       })()}
        <div style="margin-top:6px">${bad
-         ? (fr?"Le classement ci-dessus compare les guides <i>entre eux</i> dans cet exon ; il ne dit rien de l'exon. Choisissez-en un autre à l'étape 2 avant de commander."
-              :"The ranking above compares the guides <i>with each other</i> inside this exon; it says nothing about the exon. Pick another one at step 2 before ordering.")
+         ? (fr?"Le classement ci-dessus compare les guides <i>entre eux</i> dans cet exon ; il ne dit rien de l'exon. Pour une extinction, choisissez-en un autre à l'étape 2 avant de commander."
+              :"The ranking above compares the guides <i>with each other</i> inside this exon; it says nothing about the exon. For a knockout, pick another one at step 2 before ordering.")
          : (fr?"Le classement ci-dessus compare les guides entre eux ; ces réserves valent pour tous."
               :"The ranking above compares the guides with each other; these reservations apply to all of them.")}</div>
      </div>`;
