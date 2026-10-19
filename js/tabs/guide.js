@@ -7,7 +7,7 @@ import {CFD_MIN} from "../bio/score.js";
 import {guideRows, lookupRow, metaMismatch, offtargetRows, ownExport, readMeta} from "../bio/crispor-rows.js";
 import {fileToText} from "../io/crispor.js";
 import {$, copy, esc, needGene, say} from "../core/dom.js";
-import {F, assemblyWords, coord, specWords} from "../core/i18n.js";
+import {F, assemblyWords, coord, exonWords, specWords} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {dropZone, showName, wireDrop} from "../ui/dropzone.js";
@@ -284,14 +284,13 @@ export async function revLookup(){
       const bl=[], iss=[], nt=[];
       if(!validPam) bl.push(fr?`Aucun PAM ${nz.pam} ${nz.side===3?"en 3′":"en 5′"} : ${nz.label} ne peut pas couper ici.`:`No ${nz.pam} PAM at the ${nz.side===3?"3′":"5′"} end: ${nz.label} cannot cut here.`);
       if(nHits>1) iss.push(fr?`Ce spacer apparaît ${nHits} fois dans le locus de ${gene} (± 2 kb). Tout ce qui suit décrit la première occurrence ; les autres ne sont pas analysées, et une telle répétition annonce en général beaucoup d'off-targets.`:`This spacer occurs ${nHits} times in the ${gene} locus (± 2 kb). Everything below describes the first occurrence; the others are not analysed, and that kind of repetition usually means many off-targets.`);
-      if(!exon) bl.push(fr?"La coupure tombe hors exon : un indel intronique ne décale aucun cadre de lecture.":"The cut falls outside any exon: an intronic indel shifts no reading frame.");
-      else{
-        if(exon.cl===0) bl.push(fr?"La coupure tombe en région non traduite : la protéine n'est pas affectée.":"The cut falls in an untranslated region: the protein is unaffected.");
-        if(exon.nmdRisk) bl.push(fr?"Exon en zone d'échappement au NMD : le transcrit muté reste stable malgré le codon stop prématuré.":"Exon in the NMD-escape zone: the mutant transcript stays stable despite the premature stop.");
-        if(exon.cl>0&&!exon.mod3) iss.push(fr?`Longueur codante de l'exon multiple de 3 : si l'exon est sauté, la délétion reste en phase et la protéine peut rester fonctionnelle.`:`Exon coding length is a multiple of 3: if the exon is skipped, the deletion stays in frame and the protein may remain functional.`);
-        if(exon.cl>0&&exon.frac<0.7) iss.push(fr?`Exon présent dans seulement ${exon.nTx}/${exon.nTot} transcrits : une partie des isoformes échappe à l'édition.`:`Exon present in only ${exon.nTx}/${exon.nTot} transcripts: some isoforms escape editing.`);
-        if(exon.cl>0&&exon.pos<0.10) iss.push(fr?`Coupure à ${Math.round(100*exon.pos)} % de la CDS : un ATG alternatif en aval peut relancer la traduction.`:`Cut at ${Math.round(100*exon.pos)}% of the CDS: a downstream alternative ATG may restart translation.`);
-        if(exon.cl>0&&exon.pos>0.65) iss.push(fr?`Coupure à ${Math.round(100*exon.pos)} % de la CDS : la protéine tronquée conserve l'essentiel de ses domaines.`:`Cut at ${Math.round(100*exon.pos)}% of the CDS: the truncated protein keeps most of its domains.`);
+      /* The same judgements the Design tab now states about its chosen exon,
+         from the same function, so the two tabs cannot word them differently
+         or disagree about which one blocks. */
+      {
+        const ew=exonWords(exon,fr);
+        ew.blocking.forEach(t=>bl.push(t));
+        ew.reservations.forEach(t=>iss.push(t));
       }
       /* GC was a blocker here and a mere warning in gates() on the Design tab,
          so the same spacer could be offered as a ranked candidate on one tab

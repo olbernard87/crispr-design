@@ -14,7 +14,7 @@ import {EXON_PAD, bestExon, refHowLabel} from "../bio/model.js";
 import {NUC, GC_SEVERE, GC_COMFORT} from "../bio/nucleases.js";
 import {appliesTo, forecastScanned} from "../bio/forecast.js";
 import {$, copy, esc} from "../core/dom.js";
-import {F, L, coord} from "../core/i18n.js";
+import {F, L, coord, exonWords} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {SEED_NT, chips as ctxChips} from "../data/variants.js";
 import {renderMap} from "./map.js";
@@ -457,6 +457,36 @@ export function renderFinal(){
     : "";
   $("finalWell").innerHTML=`<div class="well"><table><thead><tr>${head.map((h,i)=>th("final",i,h,hcls[i],hk[i])).join("")}</tr></thead><tbody>${body}</tbody></table></div>${sortHint()}
    ${outBtn}
+   ${(()=>{
+     /* What is wrong with the EXON, said where the ordering decision is made.
+        These judgements apply identically to every guide inside one exon,
+        which is why they never entered the ranking - and is exactly why the
+        ranking cannot be the only thing on screen. Reported on HMMR exon 18:
+        the exon table flagged it "risque" at step 2, the conclusion here read
+        "Commandez les choix n° 1 à 3", and the same guide pasted into the
+        guide-check tab came back "Inutilisable tel quel". One function now
+        writes both, so they cannot say different things again.
+        Placed FIRST, above every other note: a blocker found after the order
+        has been read is a blocker found too late. */
+     const ew=exonWords(S.exon,fr);
+     if(!ew.blocking.length&&!ew.reservations.length) return "";
+     const li=a=>a.map(t=>`<li>${t}</li>`).join("");
+     const bad=ew.blocking.length;
+     return `<div class="note ${bad?"fail":"warn"}">
+       <b>${bad
+         ? (fr?`L'exon ${S.exon.n} ne permet pas un knock-out par décalage de cadre.`
+              :`Exon ${S.exon.n} cannot give a frameshift knockout.`)
+         : (fr?`L'exon ${S.exon.n} se prête au knock-out, avec des réserves.`
+              :`Exon ${S.exon.n} will work, with reservations.`)}</b>
+       ${bad?`<ul style="margin:5px 0 0;padding-left:19px">${li(ew.blocking)}</ul>`:""}
+       ${ew.reservations.length?`<div style="margin-top:5px">${fr?"Réserves":"Reservations"}<ul style="margin:3px 0 0;padding-left:19px">${li(ew.reservations)}</ul></div>`:""}
+       <div style="margin-top:6px">${bad
+         ? (fr?"Le classement ci-dessus compare les guides <i>entre eux</i> dans cet exon ; il ne dit rien de l'exon. Choisissez-en un autre à l'étape 2 avant de commander."
+              :"The ranking above compares the guides <i>with each other</i> inside this exon; it says nothing about the exon. Pick another one at step 2 before ordering.")
+         : (fr?"Le classement ci-dessus compare les guides entre eux ; ces réserves valent pour tous."
+              :"The ranking above compares the guides with each other; these reservations apply to all of them.")}</div>
+     </div>`;
+   })()}
    ${S.flat&&nOk>1?`<div class="note warn">${fr
      ?`<b>Ce classement ne sépare rien.</b> Tous les guides retenus tiennent dans moins de 4 points sur 100, soit en dessous de la résolution des prédicteurs d'efficacité. Prenez-les comme équivalents et départagez-les sur autre chose : position dans l'exon, variant commun ou répétition sous le protospacer, facilité de la PCR de validation.`
      :`<b>This ranking separates nothing.</b> Every kept guide falls within 4 points out of 100, below the resolution of the efficiency predictors. Treat them as equivalent and choose on something else: position in the exon, a common variant or repeat under the protospacer, ease of the validation PCR.`}</div>`:""}

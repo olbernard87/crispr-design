@@ -3639,6 +3639,57 @@ eq("small exons keep exactly the old window",
 ok("the window only ever widens, never narrows",
    [100,500,840,841,2000].every(l=>delWindow(l).max>=900));
 
+G("The exon is judged where the ordering decision is made");
+/* The Design tab chose an exon, ranked the guides inside it, and said nothing
+   about the exon. Reported on HMMR exon 18: the exon table flagged it risky at
+   step 2, the conclusion at step 5 read "Commandez les choix n° 1 à 3", and
+   the SAME guide pasted into the guide-check tab came back "Inutilisable tel
+   quel" - the two tabs contradicting each other on whether the experiment can
+   work at all. These judgements apply identically to every guide inside one
+   exon, which is why they never entered the ranking, and is exactly why the
+   ranking could not be the only thing on screen. */
+{
+  const {exonWords}=await import("../js/core/i18n.js");
+  const ok3=(name,exon,nb,nr)=>{
+    for(const fr of [true,false]){
+      const w=exonWords(exon,fr);
+      ok(`${name} (${fr?"fr":"en"}): ${nb} blocking, ${nr} reservation(s)`,
+         w.blocking.length===nb&&w.reservations.length===nr,
+         {b:w.blocking.length,r:w.reservations.length,first:(w.blocking[0]||w.reservations[0]||"").slice(0,60)});
+    }
+    const f=exonWords(exon,true), e=exonWords(exon,false);
+    ok(`${name}: both languages, and not the same text twice`,
+       f.blocking.every((t,i)=>t!==e.blocking[i])&&f.reservations.every((t,i)=>t!==e.reservations[i]));
+  };
+  ok3("a cut outside any exon",null,1,0);
+  ok3("an untranslated exon",{cl:0,frac:1,pos:.5,mod3:true,nmdRisk:false},1,0);
+  /* HMMR exon 18, the case reported: the last exon, 99 % of the CDS. */
+  ok3("the NMD-escape zone at the end of the CDS",
+      {cl:300,frac:0.82,pos:0.99,mod3:true,nmdRisk:true,nTx:9,nTot:11},1,1);
+  ok3("a clean mid-CDS exon",{cl:300,frac:1,pos:0.4,mod3:false,nmdRisk:false,nTx:11,nTot:11},0,1);
+  ok3("an exon with nothing to say",{cl:300,frac:1,pos:0.4,mod3:true,nmdRisk:false,nTx:11,nTot:11},0,0);
+
+  /* One function, two callers: the tabs cannot word it differently or
+     disagree about which judgement blocks. */
+  const gg=readFileSync("js/tabs/guide.js","utf8"), rr=readFileSync("js/ui/render.js","utf8");
+  ok("the guide-check tab reads those judgements from the shared function",
+     /exonWords\(exon,fr\)/.test(gg)&&!/if\(exon\.nmdRisk\) bl\.push/.test(gg));
+  ok("...and so does the Design tab's conclusion",/exonWords\(S\.exon,fr\)/.test(rr));
+  /* ...and it is said BEFORE the order is given. A blocker read after
+     "Commandez les choix n° 1 à 3" is a blocker read too late. */
+  {
+    /* Compared on the CODE, comments stripped: the comment explaining this
+       very change quotes "Commandez les choix" above the call, so the naive
+       indexOf found the explanation instead of the note and failed on correct
+       placement. */
+    const code=rr.replace(/\/\*[\s\S]*?\*\//g,"");
+    ok("...above the line that tells the reader what to order",
+       code.indexOf("exonWords(S.exon,fr)")>=0
+       &&code.indexOf("exonWords(S.exon,fr)")<code.indexOf("Commandez les choix"),
+       {exon:code.indexOf("exonWords(S.exon,fr)"),order:code.indexOf("Commandez les choix")});
+  }
+}
+
 G("Sanger pairs are exported by choice, like the RT-qPCR ones");
 /* The RT-qPCR tab let the reader tick which pairs leave in the file; this one
    exported all of them with no say in the matter - the same errand with two

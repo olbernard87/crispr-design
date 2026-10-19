@@ -161,6 +161,34 @@ export const siteCompat=(r,fr)=>(fr?"Compatible\u00a0: ":"Compatible with: ")+r.
    For a single pasted spacer it almost always means something else - CRISPOR
    was run on another sequence, or on another assembly - and saying nothing
    would let a reader believe the silence was a clean result. */
+
+/* The exon-level judgements, written once and read by both tabs.
+ *
+ * These were inline in js/tabs/guide.js and nowhere else. The Design tab
+ * chose an exon, ranked the guides inside it, and said nothing about the
+ * exon - so a guide in the NMD-escape zone came out "Choix n\u00b0 1" there
+ * while the same guide, pasted into the guide-check tab, came back
+ * "Inutilisable tel quel". Reported on HMMR exon 18: the last exon, at the
+ * far end of the CDS, flagged risky in the exon table at step 2 and then
+ * unmentioned in the conclusion at step 5.
+ * They apply identically to every guide inside one exon, which is why they
+ * never belonged in the ranking - and is no reason to leave them unsaid.
+ *
+ * Pure: it takes the exon row as data, so core/ still imports nothing from
+ * bio/, and each caller phrases the result its own way.
+ */
+export function exonWords(exon,fr){
+  const B=[], R=[];
+  if(!exon){ B.push(fr?"La coupure tombe hors exon : un indel intronique ne décale aucun cadre de lecture.":"The cut falls outside any exon: an intronic indel shifts no reading frame."); return {blocking:B,reservations:R}; }
+    if(exon.cl===0) B.push(fr?"La coupure tombe en région non traduite : la protéine n'est pas affectée.":"The cut falls in an untranslated region: the protein is unaffected.");
+    if(exon.nmdRisk) B.push(fr?"Exon en zone d'échappement au NMD : le transcrit muté reste stable malgré le codon stop prématuré.":"Exon in the NMD-escape zone: the mutant transcript stays stable despite the premature stop.");
+    if(exon.cl>0&&!exon.mod3) R.push(fr?`Longueur codante de l'exon multiple de 3 : si l'exon est sauté, la délétion reste en phase et la protéine peut rester fonctionnelle.`:`Exon coding length is a multiple of 3: if the exon is skipped, the deletion stays in frame and the protein may remain functional.`);
+    if(exon.cl>0&&exon.frac<0.7) R.push(fr?`Exon présent dans seulement ${exon.nTx}/${exon.nTot} transcrits : une partie des isoformes échappe à l'édition.`:`Exon present in only ${exon.nTx}/${exon.nTot} transcripts: some isoforms escape editing.`);
+    if(exon.cl>0&&exon.pos<0.10) R.push(fr?`Coupure à ${Math.round(100*exon.pos)} % de la CDS : un ATG alternatif en aval peut relancer la traduction.`:`Cut at ${Math.round(100*exon.pos)}% of the CDS: a downstream alternative ATG may restart translation.`);
+    if(exon.cl>0&&exon.pos>0.65) R.push(fr?`Coupure à ${Math.round(100*exon.pos)} % de la CDS : la protéine tronquée conserve l'essentiel de ses domaines.`:`Cut at ${Math.round(100*exon.pos)}% of the CDS: the truncated protein keeps most of its domains.`);
+  return {blocking:B, reservations:R};
+}
+
 /* The CFD floor arrives in the spec rather than being imported: core/ is the
    bottom layer and must not reach up into bio/, which is where the threshold
    is defined and where the gate applies it. The audit only forbids cycles, so
