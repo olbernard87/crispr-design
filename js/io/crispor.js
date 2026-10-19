@@ -1,12 +1,13 @@
-import {RC} from "../bio/seq.js";
+import {guideRows, lookupRow, metaMismatch, offtargetRows, ownExport, readMeta} from "../bio/crispor-rows.js";
+export {ownExport};
 import {$, say, setStep} from "../core/dom.js";
 import {F, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";
-import {scoreSet, setAside} from "../bio/score.js";
+import {CFD_MIN, scoreSet, setAside} from "../bio/score.js";
 import {renderFinal} from "../ui/render.js";
 import {SORT} from "../ui/sort.js";
 
-async function fileToText(file){
+export async function fileToText(file){
   const buf=await file.arrayBuffer();
   const u=new Uint8Array(buf.slice(0,8));
   const isZip=u[0]===0x50&&u[1]===0x4B;                                // .xlsx
@@ -25,26 +26,6 @@ async function fileToText(file){
    it a moment later. Two different answers, no indication which was which.
    Now both files are loaded, their names are shown, and the user presses the
    button when the inputs are the ones they meant. */
-/* crispr-design's own Excel export was called <GENE>_guides_<genome>.xlsx and
-   this drop zone asks for "the Guides file": the two names met in the same
-   Downloads folder, and the export came back in here. Reported by Olivier with
-   HMMR_guides_hg38.xlsx loaded and the ranking answering "no column
-   recognised" - true, and useless, because the real answer is "this is one of
-   OUR files". The export is now named <GENE>_crispr-design_<genome>.xlsx
-   (js/app.js), and recognised here whatever it is called, since the old files
-   are already on disk. Matched on the header io/export.js writes and on the
-   provenance string stamped in its last column, in both languages. */
-export function ownExport(text){
-  const t=String(text||"").slice(0,8000);
-  if(/crispr-design\.fr/i.test(t)) return true;
-  /* The length belongs to the nuclease - 20 for SpCas9, 21 for SaCas9, 23 for
-     Cas12a - so matching a literal 20 stopped recognising our own export the
-     moment the header started telling the truth. That failure is the one this
-     detector exists to prevent: the user pastes our workbook into the CRISPOR
-     box and is told no columns were recognised. */
-  return /\bScore S\b/.test(t)&&/Spacer \d+ nt (À COMMANDER|TO ORDER)/i.test(t);
-}
-
 export async function loadCrisporFile(file){
   try{
     say("st4",(fr)=>F().reading(file.name));
@@ -71,66 +52,15 @@ export function showLoadedFiles(){
   set("otFileName",S.fileOfft);
 }
 
-function readMeta(lines){
-  const meta={};
-  lines.forEach(l=>{
-    const m=/^#\s*(Genome|Position|Name|PAM)\b[\t ,;]+(.+)$/i.exec(l);
-    if(m) meta[m[1].toLowerCase()]=m[2].trim().replace(/[\t,;].*$/,"");
-  });
-  return meta;
-}
-
+/* Formats what js/bio/crispor-rows.js reports. The reason travels as data
+   so the guide-check tab can phrase the same mismatch its own way. */
 function metaProblem(meta){
-  if(meta.genome && meta.genome.toLowerCase()!==S.cfg.species.toLowerCase())
-    return F().wrongGenome(meta.genome,S.cfg.species);
-  const mp=/^(chr[\w.]+):([\d,]+)[-–]([\d,]+)/.exec(meta.position||"");
-  if(mp){
-    const c=mp[1], a=+mp[2].replace(/,/g,""), b=+mp[3].replace(/,/g,"");
-    const myA=S.seqStart, myB=S.seqStart+S.seq.length;
-    // Overlap, not equality: UCSC is 0-based and CRISPOR prints 1-based, so
-    // an exact comparison would reject a perfectly valid file by one base.
-    if(!((c===S.ref.chrom)&&(Math.min(b,myB)-Math.max(a,myA)>0)))
-      return F().wrongLocus(`${c}:${coord(a)}–${coord(b)}`,
-        `${S.ref.chrom}:${coord(myA+1)}–${coord(myB)}`);
-  }
-  return null;
-}
-
-function parseOfftargets(text){
-  const lines=text.split(/\r?\n/);
-  const hi=lines.findIndex(l=>/guideseq/i.test(l)&&/mismatchcount/i.test(l));
-  if(hi<0) return null;
-  const h=lines[hi].split("\t").map(s=>s.trim().toLowerCase());
-  const iG=h.indexOf("guideseq"), iM=h.indexOf("mismatchcount"), iL=h.indexOf("locusdesc");
-  if(iG<0||iM<0) return null;
-  const agg={};
-  for(let i=hi+1;i<lines.length;i++){
-    const c=lines[i].split("\t");
-    if(c.length<3) continue;
-    const seq=String(c[iG]||"").toUpperCase().replace(/[^ACGT]/g,"");
-    if(seq.length<20) continue;
-    const mm=parseInt(c[iM],10);
-    if(!isFinite(mm)) continue;
-    const key=seq.slice(0,20);
-    const a=agg[key]||(agg[key]={counts:[0,0,0,0,0],exon3:0,exon3Genes:[],total:0});
-    if(mm<=4) a.counts[mm]++;
-    a.total++;
-    /* Keep the GENE an exonic off-target lands in, not just the count. For a
-       paralogous family the 3-mismatch hits concentrate in the paralogue's
-       coding sequence precisely because of conservation, so "2 exonic 3MM" and
-       "3MM exonic in KRT5" are different pieces of information: one is a
-       number, the other tells you the experiment may co-edit the gene you are
-       comparing against. CRISPOR carries it in locusDesc and it was discarded. */
-    if(mm===3 && iL>=0){
-      const d=String(c[iL]||"").trim();
-      if(/^exon/i.test(d)){
-        a.exon3++;
-        const g=d.replace(/^exon[:\s]*/i,"").split(/[\s,;(]/)[0].trim();
-        if(g&&!/^\d+$/.test(g)&&a.exon3Genes.indexOf(g)<0&&a.exon3Genes.length<4) a.exon3Genes.push(g);
-      }
-    }
-  }
-  return Object.keys(agg).length?agg:null;
+  const r=metaMismatch(meta,{species:S.cfg.species,chrom:S.ref&&S.ref.chrom,
+                             from:S.seqStart,to:S.seqStart+(S.seq?S.seq.length:0)});
+  if(!r) return null;
+  if(r.kind==="genome") return F().wrongGenome(r.got,r.want);
+  return F().wrongLocus(`${r.got.chrom}:${coord(r.got.from)}\u2013${coord(r.got.to)}`,
+    `${r.want.chrom}:${coord(r.want.from+1)}\u2013${coord(r.want.to)}`);
 }
 
 export async function loadOfftargetFile(file){
@@ -140,7 +70,7 @@ export async function loadOfftargetFile(file){
     const lines=txt.split(/\r?\n/);
     const bad=metaProblem(readMeta(lines));
     if(bad){ say("st4",(fr)=>bad,true); return; }
-    const agg=parseOfftargets(txt);
+    const agg=offtargetRows(txt);
     if(!agg){ say("st4",(fr)=>F().offtFail,true); return; }
     S.offt=agg;
     S.fileOfft=file.name;
@@ -162,43 +92,14 @@ export function parseCrispor(rawIn){
   if(bad){say("st4",(fr)=>bad,true);return;}
   const locusNote=meta.position?(meta.genome||S.cfg.species):"";
   S.guidesRaw=raw;
-  let hdrIdx=lines.findIndex(l=>/targetseq|guideseq|guideid/i.test(l));
-  if(hdrIdx<0) hdrIdx=0;
-  const split=l=>l.split(/\t|(?:\s{2,})/).map(x=>x.trim());
-  const hdr=split(lines[hdrIdx]).map(h=>h.toLowerCase());
-  const find=(...pats)=>hdr.findIndex(h=>pats.some(p=>h.includes(p)));
-  const iSeq=find("targetseq","guideseq","sequence");
-  const iCfd=find("cfdspec","cfd spec","cfd");
-  const iMit=find("mitspec","mit spec","mit");
-  const iDoe=find("doench","rule set","azimuth","deephf");
-  const iOof=find("out-of-frame","outofframe","out of frame");
-  const iOff=find("offtargetcount","off-target count","mismatch");
-  if(iSeq<0){say("st4",(fr)=>F().parseFail,true);return;}
-
-  const map=new Map();
-  for(let i=hdrIdx+1;i<lines.length;i++){
-    const c=split(lines[i]);
-    if(c.length<2) continue;
-    let s=(c[iSeq]||"").toUpperCase().replace(/[^ACGT]/g,"");
-    if(s.length>20) s=s.slice(0,20);
-    if(s.length!==20) continue;
-    const num=j=>{if(j<0||c[j]==null)return null;const v=parseFloat(String(c[j]).replace(",","."));return isFinite(v)?v:null;};
-    // CRISPOR's results page shows a per-mismatch breakdown ("0 - 0 - 1 - 12");
-    // its downloadable TSV gives offtargetCount as a single total. Three or
-    // more numbers means a real breakdown; one number is only a total and
-    // must never be read as "n off-targets at 0 mismatches".
-    const mmTxt=iOff>=0?String(c[iOff]||""):"";
-    const nums=(mmTxt.match(/\d+/g)||[]).map(Number);
-    const mm=nums.length>=3?nums.slice(0,4):null;
-    const offTotal=nums.length===1?nums[0]:null;
-    map.set(s,{cfd:num(iCfd),mit:num(iMit),rs2:num(iDoe),oof:num(iOof),mm,offTotal});
-  }
+  const map=guideRows(raw);
+  if(!map){say("st4",(fr)=>F().parseFail,true);return;}
   if(!map.size){say("st4",(fr)=>F().noRows,true);return;}
 
   const pool=S.guides.filter(g=>!g.fails.length);
   let matched=0;
   const out=pool.map(g=>{
-    const r=map.get(g.spacer)||map.get(RC(g.spacer))||null;
+    const r=lookupRow(map,g.spacer);
     if(r) matched++;
     const cfd=r?r.cfd:null, mit=r?r.mit:null, rs2=r?r.rs2:null;
     /* Always our own out-of-frame score, never the pasted one.
@@ -229,7 +130,7 @@ export function parseCrispor(rawIn){
     let gateFail=null, unverified=null, notScored=false; const why=[];
     if(!r) notScored=true;
     else{
-      if(cfd!=null&&cfd<50){ gateFail="G1"; why.push({k:"cfd",v:cfd}); }
+      if(cfd!=null&&cfd<CFD_MIN){ gateFail="G1"; why.push({k:"cfd",v:cfd}); }
       else if(cfd==null) unverified="CFD";
       if(mm){
         const near=(mm[0]||0)+(mm[1]||0)+(mm[2]||0);

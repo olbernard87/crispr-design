@@ -49,7 +49,7 @@ import {EXON_CLEAR, bestPair, delWindow, minPossibleDel, sharedPcr} from "../js/
 import {dimer3,primerStats} from "../js/bio/primers.js";
 import {tMax, polyRank, typeIIS, nickFromPam, RTT_MAX as RTT_MAX_LIVE, PBS_LENGTHS, PE3_MIN, PE3_MAX, PE3_GOOD_MIN} from "../js/tabs/prime.js";
 import {BE_EDITOR,BE_WINDOW} from "../js/tabs/base.js";
-import {scoreSet, WEIGHTS, setAside} from "../js/bio/score.js";
+import {CFD_MIN, scoreSet, WEIGHTS, setAside} from "../js/bio/score.js";
 import {chips} from "../js/data/variants.js";
 import {existsSync, readFileSync, readdirSync} from "fs";
 import {buildHash,storedVersion,pkgVersion} from "./stamp.mjs";
@@ -1847,6 +1847,112 @@ G("Every term exists in both languages, whichever way it is bound");
   const leftFrench=keys.filter(k=>typeof T.en[k]==="string"&&FRENCH.test(T.en[k]));
   ok("no English entry is left in French",leftFrench.length===0,
      leftFrench.map(k=>k+": "+String(T.en[k]).slice(0,60)));
+}
+
+G("A CRISPOR file answers for one pasted guide, or says it cannot");
+/* The Design flow asks which of a pool survive gate G1. The guide-check tab
+   has one guide and ranks nothing, so the reading moved to
+   js/bio/crispor-rows.js and each caller phrases the same facts its own way.
+   What is specific here is the MATCH - one spacer looked up in a file built
+   for a whole exon - and the third state that follows from it. */
+{
+  const CR=await import("../js/bio/crispor-rows.js");
+  const SPACER="CTGGAAGATCGGCTTCCAGC";
+  const guides=["# Genome\thg38","# Position\tchr12:6363000-6364000",
+    "guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tDoench '16-Score\tofftargetCount",
+    `g1\t${SPACER}AGG\t76\t88\t61\t0 - 0 - 0 - 9`,
+    "g2\tAAAACCCCGGGGTTTTACGT CGG\t12\t31\t40\t0 - 1 - 2 - 30"].join("\n");
+  const map=CR.guideRows(guides);
+  ok("the Guides file is read into a table keyed by the 20 nt spacer",
+     !!map&&map.size===2&&map.has(SPACER),map&&[...map.keys()]);
+  ok("...carrying CFD, MIT, Doench and the per-mismatch breakdown",
+     (()=>{const r=map.get(SPACER);
+       return r.cfd===88&&r.mit===76&&r.rs2===61&&String(r.mm)==="0,0,0,9";})(),
+     map.get(SPACER));
+  /* A single offtargetCount is a TOTAL, never "n at 0 mismatches". */
+  const one=CR.guideRows(["targetSeq\tofftargetCount",`${SPACER}\t42`].join("\n"));
+  ok("a single off-target number is read as a total, not as a breakdown",
+     one.get(SPACER).mm===null&&one.get(SPACER).offTotal===42,one.get(SPACER));
+
+  const RCS="GCTGGAAGCCGATCTTCCAG";       // reverse complement of SPACER
+  ok("the reverse complement really is the other strand of this spacer",
+     RC2(SPACER)===RCS,RC2(SPACER));
+  /* The match that makes a single-guide lookup possible: CRISPOR reports the
+     protospacer on the strand it found, which is the reverse complement of
+     what the user pasted about half the time. */
+  ok("a guide is found from the strand the user pasted, or from the other one",
+     CR.lookupRow(map,SPACER)!==null&&CR.lookupRow(map,RCS)!==null
+     &&CR.lookupRow(map,"ACGTACGTACGTACGTACGT")===null);
+
+  const offt=["guideSeq\tmismatchCount\tlocusDesc",
+    `${SPACER}\t3\texon:KRT5`,`${SPACER}\t3\texon:KRT5`,
+    `${SPACER}\t3\tintron:FOO`,`${SPACER}\t4\tintergenic`].join("\n");
+  const agg=CR.offtargetRows(offt);
+  ok("the Off-targets file is aggregated per spacer, with the exonic gene kept",
+     !!agg&&agg[SPACER].total===4&&agg[SPACER].counts[3]===3
+     &&agg[SPACER].exon3===2&&agg[SPACER].exon3Genes.join()==="KRT5",agg&&agg[SPACER]);
+
+  /* Meta travels as DATA, so two tabs with different expectations can each
+     phrase the same mismatch in their own words. */
+  const meta=CR.readMeta(guides.split("\n"));
+  ok("a file computed on another assembly is reported as such",
+     CR.metaMismatch(meta,{species:"mm39"}).kind==="genome");
+  ok("a file describing another locus is reported as such",
+     CR.metaMismatch(meta,{species:"hg38",chrom:"chr7",from:1,to:2}).kind==="locus");
+  ok("...and a file that overlaps the guide is not reported at all",
+     CR.metaMismatch(meta,{species:"hg38",chrom:"chr12",from:6363400,to:6363500})===null);
+  ok("our own workbook pasted back in is recognised, not called unparsable",
+     CR.ownExport("Rang\tVerdict\tScore S\tSpacer 20 nt \u00c0 COMMANDER"));
+  /* readMeta truncates a meta value at the first comma, so a position written
+     "chr12:6,363,000-6,364,000" reaches metaMismatch as "chr12:6" and matches
+     nothing. The coordinate regex accepts commas that readMeta can never
+     deliver - a dead branch, pinned here rather than relied upon, because the
+     day readMeta stops truncating this assertion is what will say so. */
+  ok("a comma-formatted position is truncated before it reaches the check",
+     CR.readMeta(["# Position\tchr1:1,000-2,000"]).position==="chr1:1"
+     &&CR.metaMismatch(CR.readMeta(["# Position\tchr1:1,000-2,000"]),
+                       {species:"hg38",chrom:"chr9",from:1,to:2})===null,
+     CR.readMeta(["# Position\tchr1:1,000-2,000"]).position);
+
+  /* The four sentences. */
+  const {specWords}=await import("../js/core/i18n.js");
+  const base={loaded:true,cfdMin:50,names:["g.tsv"]};
+  ok("nothing loaded says nothing",specWords({loaded:false},true)===null);
+  const absent=specWords({...base},true), absentEn=specWords({...base},false);
+  /* The state this feature exists for: a file WAS loaded and the guide is not
+     in it. Silence would read as a clean result. */
+  ok("a guide absent from a loaded file is a warning, not silence",
+     !!absent&&absent.warn===true,absent);
+  ok("...and says the specificity is unknown rather than acceptable",
+     /inconnue/.test(absent.html)&&/unknown/.test(absentEn.html)
+     &&!/aucun site proche/i.test(absent.html),[absent.html.slice(0,60),absentEn.html.slice(0,60)]);
+  ok("...and points at the assembly, which is the usual cause",
+     /assemblage/.test(absent.html)&&/assembly/.test(absentEn.html));
+  const near=specWords({...base,row:{cfd:88,mit:76},ot:{counts:[0,1,2,12],exon3:0,exon3Genes:[]}},true);
+  ok("a site at fewer than three mismatches is called unusable",
+     near.warn===true&&/[Ii]nutilisable/.test(near.html),near.html.slice(0,70));
+  const low=specWords({...base,row:{cfd:31,mit:40},ot:{counts:[0,0,0,30],exon3:0,exon3Genes:[]}},true);
+  ok(`a CFD under the floor is called insufficient, and the floor is interpolated (${CFD_MIN})`,
+     low.warn===true&&low.html.includes(String(CFD_MIN)),low.html.slice(0,80));
+  const clean=specWords({...base,row:{cfd:88,mit:76},ot:{counts:[0,0,0,9],exon3:2,exon3Genes:["KRT5"]}},true);
+  ok("a clean guide is stated as clean, with its numbers",
+     clean.warn===false&&/CFD 88/.test(clean.html)&&/MIT 76/.test(clean.html),clean.html.slice(0,70));
+  ok("...and an exonic 3-mismatch hit names the gene it lands in",
+     /KRT5/.test(clean.html),clean.html);
+  ok("every state is written in both languages",
+     [near,low,clean].every(x=>!!x)&&
+     ["Inutilisable","Sp\u00e9cificit\u00e9 insuffisante","Aucun site proche"].every((w,i)=>
+       new RegExp(w).test([near,low,clean][i].html)));
+
+  /* The panel has to offer the two files, and a new run must forget the old
+     ones - otherwise a verdict from the previous guide survives into the next. */
+  const g=readFileSync("js/tabs/guide.js","utf8");
+  ok("the panel offers both files, Guides and Off-targets",
+     /id="revCrisporFile"/.test(g)&&/id="revOtFile"/.test(g));
+  ok("...and a new check forgets what the previous one loaded",
+     /S\.revSpec=null;/.test(g));
+  ok("...and the verdict is rendered from state, so a language switch keeps it",
+     /const sp=S\.revSpec, w=sp\?specWords\(sp,fr\):null;/.test(g));
 }
 
 G("A FORECasT label is readable without opening indel.cpp");

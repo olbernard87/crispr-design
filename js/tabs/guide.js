@@ -3,8 +3,11 @@ import {clearNear, noGeneFound} from "../ui/genes.js";
 import {NUC, pamRegex, tRun} from "../bio/nucleases.js";
 import {GC, RC, baeOOF} from "../bio/seq.js";
 import {appliesTo, explainIndel, forecastGuide} from "../bio/forecast.js";
+import {CFD_MIN} from "../bio/score.js";
+import {guideRows, lookupRow, metaMismatch, offtargetRows, ownExport, readMeta} from "../bio/crispor-rows.js";
+import {fileToText} from "../io/crispor.js";
 import {$, copy, esc, needGene, say} from "../core/dom.js";
-import {F, coord} from "../core/i18n.js";
+import {F, coord, specWords} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
@@ -54,6 +57,47 @@ export function guideGeom(dna,spacer,nucKey){
           validPam:pam.length===PL&&pamRegex(nz.pam).test(pam)};
 }
 
+/* The two CRISPOR files, read into S.revSpec.
+
+   Parsing lives in js/bio/crispor-rows.js, shared with the Design flow, so a
+   column CRISPOR renames is recognised in one place rather than two. What is
+   specific here is the MATCH: one pasted spacer looked up in a file built for
+   a whole exon, on either strand, and the three states that follow from it.
+
+   The result is kept in state rather than in the DOM because this panel is
+   rebuilt on every render and on every language switch. */
+function bindSpecFiles(target){
+  const spacer=String(target||"").toUpperCase().replace(/[^ACGT]/g,"").slice(0,20);
+  const want=S.rev?{species:S.rev.species,chrom:S.rev.chrom,
+                    from:S.rev.gStart,to:S.rev.gEnd+1}:null;
+  const take=async (file,kind)=>{
+    if(!file) return;
+    const sp=S.revSpec||(S.revSpec={loaded:false,names:[],row:null,ot:null,cfdMin:CFD_MIN});
+    try{
+      const txt=await fileToText(file);
+      if(ownExport(txt)){ say("stRev",(fr)=>fr
+        ?"Ce fichier est un export de ce site, pas un r\u00e9sultat CRISPOR."
+        :"That file is an export from this site, not a CRISPOR result.",true); return; }
+      const bad=metaMismatch(readMeta(txt.split(/\r?\n/)),want);
+      if(bad){ say("stRev",(fr)=>bad.kind==="genome"
+        ? (fr?`Ce fichier a \u00e9t\u00e9 calcul\u00e9 sur ${bad.got}, pas sur ${bad.want}.`
+             :`That file was computed on ${bad.got}, not on ${bad.want}.`)
+        : (fr?`Ce fichier d\u00e9crit ${bad.got.chrom}:${coord(bad.got.from)}\u2013${coord(bad.got.to)}, qui ne recouvre pas ce guide.`
+             :`That file describes ${bad.got.chrom}:${coord(bad.got.from)}\u2013${coord(bad.got.to)}, which does not overlap this guide.`),true);
+        return; }
+      if(kind==="guides"){ const m=guideRows(txt); if(m) sp.row=lookupRow(m,spacer); }
+      else { const agg=offtargetRows(txt); if(agg) sp.ot=lookupRow(agg,spacer); }
+      sp.loaded=true;
+      if(sp.names.indexOf(file.name)<0) sp.names.push(file.name);
+      say("stRev","");
+      if(S.revDraw) S.revDraw();
+    }catch(e){ say("stRev",(fr)=>fr?"Fichier illisible.":"File could not be read.",true); }
+  };
+  const g=$("revCrisporFile"), o=$("revOtFile");
+  if(g) g.onchange=ev=>take(ev.target.files&&ev.target.files[0],"guides");
+  if(o) o.onchange=ev=>take(ev.target.files&&ev.target.files[0],"offt");
+}
+
 export async function revLookup(){
   const fr=S.lang==="fr";
   let gene=$("revGene").value.trim();
@@ -70,7 +114,7 @@ export async function revLookup(){
   /* Cleared with the pane: a stale closure would redraw the PREVIOUS guide
      on the next language switch, which is the same stale-state defect the
      five other tabs were fixed for. */
-  S.revDraw=null; S.rev=null;
+  S.revDraw=null; S.rev=null; S.revSpec=null;
   if(!gene){ needGene("stRev"); return; }
   if(raw.length<SL){ say("stRev",(fr)=>fr?`Séquence trop courte : ${raw.length} nt utilisables, ${SL} minimum pour ${nz.label}.`:`Sequence too short: ${raw.length} usable nt, ${SL} required for ${nz.label}.`,true); return; }
   $("goRev").disabled=true;
@@ -285,6 +329,24 @@ export async function revLookup(){
         <label class="f"><span>${fr?"Protospacer + PAM à coller":"Protospacer + PAM to paste"}</span>
           <input id="revCrispor" readonly value="${target}" style="font-family:var(--font-mono);letter-spacing:.05em"></label>
         <div class="row" style="margin-top:9px"><button class="btn ghost" id="cpRevSpacer" type="button">${fr?"Copier":"Copy"}</button></div>
+        ${(()=>{
+          /* The two files come back here. Both matter: the Guides file
+             carries CFD, MIT and Doench, only the Off-targets file carries
+             the per-mismatch breakdown and the exonic hits. The verdict is
+             rendered from S.revSpec, never from the inputs themselves, so a
+             language switch - which rebuilds this whole block - keeps what
+             was loaded and simply says it again in the other language. */
+          const sp=S.revSpec, w=sp?specWords(sp,fr):null;
+          return `<div class="row" style="margin-top:10px;gap:10px;flex-wrap:wrap">
+            <label class="f" style="flex:1 1 210px"><span>${fr?"Fichier Guides de CRISPOR":"CRISPOR Guides file"}</span>
+              <input id="revCrisporFile" type="file" accept=".tsv,.txt,.xls,.xlsx,.csv"></label>
+            <label class="f" style="flex:1 1 210px"><span>${fr?"Fichier Off-targets":"Off-targets file"}</span>
+              <input id="revOtFile" type="file" accept=".tsv,.txt,.xls,.xlsx,.csv"></label>
+          </div>
+          ${sp&&sp.names.length?`<div class="sorthint" style="margin-top:6px">${
+            (fr?"Charg\u00e9\u00a0: ":"Loaded: ")+sp.names.join(", ")}</div>`:""}
+          ${w?`<div class="note${w.warn?" warn":""}" style="margin-top:10px">${w.html}</div>`:""}`;
+        })()}
         <div class="note warn" style="margin-top:10px">${fr
           ?`<b>Vérifiez l'assemblage sur la page CRISPOR.</b> Il doit indiquer <b>${species}</b> et un locus proche de <b>${locus}</b>. Un résultat calculé sur un autre assemblage ne concerne pas ce guide : les coordonnées diffèrent de plusieurs centaines de milliers de bases.`
           :`<b>Check the assembly on the CRISPOR page.</b> It must show <b>${species}</b> and a locus close to <b>${locus}</b>. A result computed on another assembly does not describe this guide: coordinates differ by hundreds of thousands of bases.`}</div>
@@ -326,6 +388,8 @@ export async function revLookup(){
       // Rebuilt on every render, so bound here rather than once at startup.
       const cp=$("cpRevSpacer");
       if(cp) cp.onclick=ev=>copy(target,"stRev",ev.currentTarget);
+      /* Rebuilt on every render like the copy button, so bound here too. */
+      bindSpecFiles(target);
     };
     S.revDraw();
   }catch(e){ say("stRev",(fr)=>F().net+" ("+e.message+")",true); }

@@ -149,6 +149,61 @@ export function siteGeom(r,fr){
 }
 export const siteCompat=(r,fr)=>(fr?"Compatible\u00a0: ":"Compatible with: ")+r.labels.join(", ");
 
+/* What a CRISPOR file says about ONE guide.
+
+   The Design flow asks a different question of the same data - which of these
+   candidates survive gate G1 - and phrases it as a ranking. Here there is one
+   guide and nothing to rank, so the same facts are read out as a statement.
+
+   Three states, and the third is the one worth writing carefully. A guide
+   ABSENT from a file that was loaded is, in the Design flow, "not assessed,
+   never rejected": a partial paste must not look like a wall of failures.
+   For a single pasted spacer it almost always means something else - CRISPOR
+   was run on another sequence, or on another assembly - and saying nothing
+   would let a reader believe the silence was a clean result. */
+/* The CFD floor arrives in the spec rather than being imported: core/ is the
+   bottom layer and must not reach up into bio/, which is where the threshold
+   is defined and where the gate applies it. The audit only forbids cycles, so
+   it would not have caught the import - ARCHITECTURE.md would. */
+export function specWords(spec,fr){
+  const CFD_MIN=spec&&spec.cfdMin;
+  if(!spec||!spec.loaded) return null;
+  if(!spec.row&&!spec.ot) return {warn:true, html:fr
+    ? `<b>Ce guide n'est pas dans le fichier charg\u00e9.</b> Aucune ligne n'y porte ce spacer, ni sur un brin ni sur l'autre. Le plus souvent, CRISPOR a tourn\u00e9 sur une autre s\u00e9quence que celle-ci, ou sur un autre assemblage \u2014 v\u00e9rifiez l'encadr\u00e9 ci-dessus. Tant que ce point n'est pas r\u00e9gl\u00e9, la sp\u00e9cificit\u00e9 de ce guide reste <b>inconnue</b> : ce n'est pas un bon r\u00e9sultat, c'est une absence de r\u00e9sultat.`
+    : `<b>This guide is not in the file you loaded.</b> No row carries this spacer, on either strand. Most often CRISPOR was run on a different sequence from this one, or on a different assembly \u2014 check the box above. Until that is settled the specificity of this guide is <b>unknown</b>: that is not a clean result, it is the absence of one.`};
+
+  const r=spec.row||{}, ot=spec.ot||null;
+  const mm=ot?ot.counts.slice(0,4):(r.mm||null);
+  const near=mm?(mm[0]||0)+(mm[1]||0)+(mm[2]||0):null;
+  const cfd=r.cfd, mit=r.mit;
+  const bits=[];
+  if(cfd!=null) bits.push(`CFD ${cfd}`);
+  if(mit!=null) bits.push(`MIT ${mit}`);
+  if(mm) bits.push((fr?"off-targets \u00e0 0/1/2/3 d\u00e9sappariements\u00a0: ":"off-targets at 0/1/2/3 mismatches: ")+mm.join(" / "));
+  const read=bits.length?" "+bits.join(" \u00b7 ")+"." : "";
+
+  if(near!=null&&near>0) return {warn:true, html:(fr
+    ? `<b>Inutilisable tel quel.</b> ${near} site${near>1?"s":""} ailleurs dans le g\u00e9nome \u00e0 moins de trois d\u00e9sappariements : une coupure y est attendue, pas seulement possible.`
+    : `<b>Unusable as is.</b> ${near} site${near>1?"s":""} elsewhere in the genome at fewer than three mismatches: a cut there is expected, not merely possible.`)+read};
+
+  if(cfd!=null&&cfd<CFD_MIN) return {warn:true, html:(fr
+    ? `<b>Sp\u00e9cificit\u00e9 insuffisante.</b> Le score CFD est sous le seuil de ${CFD_MIN} retenu ici, m\u00eame sans site proche : l'activit\u00e9 hors cible se r\u00e9partit sur beaucoup de sites lointains.`
+    : `<b>Specificity too low.</b> The CFD score is below the ${CFD_MIN} floor used here, even with no near site: off-target activity is spread over many distant sites.`)+read};
+
+  const ex=ot&&ot.exon3>0;
+  const exTxt=!ex?"":(fr
+    ? ` <b>\u00c0 noter\u00a0:</b> ${ot.exon3} site${ot.exon3>1?"s":""} \u00e0 trois d\u00e9sappariements tombe${ot.exon3>1?"nt":""} dans un exon${ot.exon3Genes&&ot.exon3Genes.length?" ("+ot.exon3Genes.join(", ")+")":""}. La coupure y est rare, mais si elle a lieu elle touche une s\u00e9quence codante.`
+    : ` <b>Worth noting:</b> ${ot.exon3} site${ot.exon3>1?"s":""} at three mismatches fall${ot.exon3>1?"":"s"} inside an exon${ot.exon3Genes&&ot.exon3Genes.length?" ("+ot.exon3Genes.join(", ")+")":""}. Cleavage there is rare, but if it happens it hits a coding sequence.`);
+
+  if(cfd==null&&!mm) return {warn:false, html:(fr
+    ? `<b>Guide trouv\u00e9 dans le fichier</b>, mais aucune colonne de sp\u00e9cificit\u00e9 n'y a \u00e9t\u00e9 reconnue. Chargez aussi le fichier Off-targets : lui seul porte la ventilation par d\u00e9sappariement.`
+    : `<b>Guide found in the file</b>, but no specificity column was recognised in it. Load the Off-targets file as well: only it carries the per-mismatch breakdown.`)};
+
+  return {warn:false, html:(fr
+    ? `<b>Aucun site proche dans le g\u00e9nome.</b> Rien \u00e0 moins de trois d\u00e9sappariements, et le CFD passe le seuil de ${CFD_MIN}.`
+    : `<b>No near site in the genome.</b> Nothing below three mismatches, and the CFD clears the ${CFD_MIN} floor.`)+read+exTxt};
+}
+
 export const coord=n=>Number(n).toLocaleString("en-US");
 export const qty=n=>Number(n).toLocaleString(S.lang==="fr"?"fr-FR":"en-US");
 

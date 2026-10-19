@@ -36,6 +36,12 @@
    itself. */
 export const setAside=g=>!!(g.gateFail||g.notScored);
 
+/* The specificity floor of gate G1, named here because two places now state
+   it: the gate in js/io/crispor.js and the sentence the guide-check tab
+   writes for a single guide. A threshold spelled out in prose beside the code
+   that applies it is the defect tools/prose.mjs exists to catch. */
+export const CFD_MIN=50;
+
 export const WEIGHTS={rs2:47,cfd:29,oof:24};   // 40/25/20 renormalised to 100
 
 const finite=v=>v!=null&&isFinite(v);
