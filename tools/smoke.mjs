@@ -363,25 +363,44 @@ const ui=await pg.evaluate(async()=>{
   host.innerHTML='<button id="probeBtn">x</button>';
   document.body.appendChild(host);
   const anchor=host.querySelector("#probeBtn");
-  const count=()=>document.querySelectorAll(".note.thanks").length;
+  /* It is a <dialog> over the page now, not a .note inserted into it. */
+  const count=()=>document.querySelectorAll(".thanksdlg").length;
+  const dlg=()=>document.querySelector(".thanksdlg");
 
   S.lang="fr"; T.resetThanks();
   T.thanks(anchor);                       out.appearsOnce=count()===1;
   T.thanks(anchor);                       out.neverTwice=count()===1;
-  const box=document.querySelector(".note.thanks");
+  const box=dlg();
+  out.isDialog=box.tagName==="DIALOG";
+  out.isModal=typeof box.matches==="function"&&box.matches(":modal");
   out.hasDismiss=!!box.querySelector(".thanks-x");
   out.hasGo=!!box.querySelector(".thanks-go");
   out.frText=/servi|gratuit/i.test(box.textContent);
-  box.querySelector(".thanks-no").click(); out.dismisses=count()===0;
+
+  /* THE defect Olivier photographed: exported in French, switched to English,
+     and the box stayed French while the page around it changed. It is read
+     while OPEN, which is the state the screenshot showed - re-opening it in
+     the other language proves nothing about that. */
+  /* relabelThanks() directly, not applyLang(): this page has no gene loaded,
+     and applyLang redraws every tab that holds a result, so it dies on the
+     empty state for reasons that have nothing to do with this box. That the
+     language switch actually CALLS it is asserted in tools/e2e-crispor.mjs,
+     on a page where the switch can really be clicked. */
+  S.lang="en"; T.relabelThanks();
+  out.retranslates=/help|free/i.test(dlg().textContent)&&!/servi|gratuit/i.test(dlg().textContent);
+  S.lang="fr"; T.relabelThanks();
+  out.retranslatesBack=/servi|gratuit/i.test(dlg().textContent);
+
+  dlg().querySelector(".thanks-no").click(); out.dismisses=count()===0;
 
   S.lang="en"; T.resetThanks(); T.thanks(anchor);
-  const en=document.querySelector(".note.thanks");
+  const en=dlg();
   out.enText=/help|free/i.test(en.textContent);
   en.querySelector(".thanks-x").click();  out.xDismisses=count()===0;
 
   // The go button must reach the Dons tab, not a dead element.
   S.lang="fr"; T.resetThanks(); T.thanks(anchor);
-  document.querySelector(".note.thanks .thanks-go").click();
+  dlg().querySelector(".thanks-go").click();
   out.reachesDonate=!document.getElementById("viewDonate").hidden;
   out.closesAfterGo=count()===0;
   host.remove();
@@ -463,6 +482,17 @@ add("thank-you box appears after a download",ui.appearsOnce,ui);
 add("...and never a second time in one page load",ui.neverTwice,ui);
 add("...carries a dismiss control and a support link",ui.hasDismiss&&ui.hasGo,ui);
 add("...renders in French and in English",ui.frText&&ui.enText,ui);
+/* Olivier photographed it: the page in English, this box still in French.
+   Opening it twice, once per language, never caught that - the box is built
+   from S.lang at OPEN time, and nothing re-read it afterwards. The assertion
+   is about the box while it is open, which is the state that was wrong. */
+add("...and re-translates while open, instead of staying in the language it was opened in",
+    ui.retranslates&&ui.retranslatesBack,ui);
+/* A box over the page, not a block pushed into it: inserted in the flow it
+   moved everything below it at the moment the reader was looking at what they
+   had just exported. */
+add("...and it is a modal box over the page, not text inserted into it",
+    ui.isDialog&&ui.isModal,ui);
 add("...is dismissed by both controls",ui.dismisses&&ui.xDismisses,ui);
 add("...and its button actually reaches the Dons tab",ui.reachesDonate&&ui.closesAfterGo,ui);
 add("clipboard reports FAILURE when execCommand returns false",

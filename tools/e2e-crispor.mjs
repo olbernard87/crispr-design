@@ -477,6 +477,40 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
       sc.fresh===0,sc);
 }
 
+/* The support box, on a real page with a real language switch. Olivier
+   exported in French, clicked EN, and the box alone stayed French. The unit
+   harness proves the box can re-translate; this proves the SWITCH does it. */
+{
+  const th=await pg.evaluate(async()=>{
+    const T=await import("/js/ui/thanks.js");
+    T.resetThanks();
+    const fr=[...document.querySelectorAll(".lang button")].find(b=>b.dataset.tab===undefined&&b.dataset.lang==="fr");
+    if(fr) fr.click();
+    await new Promise(r=>setTimeout(r,200));
+    T.thanks(document.getElementById("dlXlsx"));
+    await new Promise(r=>setTimeout(r,120));
+    const read=()=>{const d=document.querySelector(".thanksdlg");
+      return d?d.textContent.replace(/\s+/g," ").trim():null;};
+    const avant=read(), tag=(document.querySelector(".thanksdlg")||{}).tagName;
+    const modal=(()=>{const d=document.querySelector(".thanksdlg");
+      return !!d&&typeof d.matches==="function"&&d.matches(":modal");})();
+    [...document.querySelectorAll(".lang button")].find(b=>b.dataset.lang==="en").click();
+    await new Promise(r=>setTimeout(r,400));
+    const apres=read();
+    const d=document.querySelector(".thanksdlg"); if(d) d.remove();
+    T.resetThanks();
+    [...document.querySelectorAll(".lang button")].find(b=>b.dataset.lang==="fr").click();
+    await new Promise(r=>setTimeout(r,300));
+    return {avant,apres,tag,modal};
+  });
+  add("the support box opens as a modal over the page",
+      th.tag==="DIALOG"&&th.modal,th);
+  add("...and clicking EN re-translates it where it stands",
+      /servi|gratuit/i.test(th.avant||"")&&/help|free/i.test(th.apres||"")
+        &&!/servi|gratuit/i.test(th.apres||""),
+      {avant:(th.avant||"").slice(0,60),apres:(th.apres||"").slice(0,60)});
+}
+
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
 await browser.close(); srv.close();
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);

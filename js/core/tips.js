@@ -14,6 +14,7 @@ import {renderPrimers} from "../tabs/primers.js";
 import {renderQpcr, renderVerify} from "../tabs/qpcr.js";
 import {renderCrispor, renderExons, renderFinal, renderGateTable, renderGuides} from "../ui/render.js";
 import {relabelSteps} from "../ui/steps.js";
+import {relabelThanks} from "../ui/thanks.js";
 
 /* The active nuclease, or SpCas9 before one is chosen: a tooltip can be opened
    from the first screen, where S.cfg does not exist yet. */
@@ -335,6 +336,7 @@ export function applyLang(){
   /* Status lines, beside the tab results below: the line that says why a run
      produced nothing is as much a result as the run itself. */
   relabelSay();
+  relabelThanks();
   relabelSteps();
   renderGateTable();
   if(S.exons.length) renderExons();

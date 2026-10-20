@@ -215,14 +215,10 @@ footer{border-top:1px solid var(--line);margin-top:40px;padding-top:16px;font-si
   .panel{padding:14px 15px}
 }
 
-/* Shown once, after a download has actually succeeded — see js/ui/thanks.js. */
-.note.thanks{position:relative;padding-right:40px;border-left-color:var(--accent)}
-.thanks-x{position:absolute;top:6px;right:8px;width:26px;height:26px;line-height:1;
-  border:0;background:transparent;color:var(--fg-faint);font-size:19px;cursor:pointer;
-  border-radius:var(--radius)}
-.thanks-x:hover{color:var(--fg);background:var(--surface-2)}
-.thanks-x:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.note.thanks .row{margin-top:10px}
+/* The support box was a .note inserted into the page; it is a <dialog> now,
+   styled at the foot of this file. The two rules that placed it in the flow
+   are gone with it - a selector kept "just in case" is a rule nobody can
+   safely change later. */
 
 /* The six tab intros carried an inline font-size, repeated six times, which no
    media query can reach without !important. They are removed: every one of
@@ -277,3 +273,22 @@ a.credit:hover,a.credit:focus-visible{text-decoration:underline}
    status line says it too, but the next message overwrites that, and the two
    CRISPOR downloads are both called "guides" by default. */
 .fname{display:block;margin-top:5px;color:var(--accent);font-weight:600}
+
+/* The support box, shown over the page after a download rather than inserted
+   into it. A <dialog> puts itself in the top layer, so no z-index is needed
+   and nothing in the page can sit above it; ::backdrop dims what is behind. */
+.thanksdlg{position:fixed;inset:0;margin:auto;width:min(520px,calc(100vw - 32px));
+  border:1px solid var(--line-strong);border-radius:var(--radius);
+  background:var(--surface);color:var(--fg);padding:20px 22px 18px;
+  font:inherit;box-shadow:0 10px 40px rgba(0,0,0,.28)}
+.thanksdlg::backdrop{background:rgba(0,0,0,.42)}
+.thanksdlg b{display:block;font-size:16px;margin-bottom:8px}
+.thanksdlg p{margin:0 0 14px;color:var(--fg-dim);line-height:1.5}
+.thanksdlg .thanks-x{position:absolute;top:8px;right:10px;width:28px;height:28px;
+  border:0;background:none;color:var(--fg-faint);font-size:20px;line-height:1;cursor:pointer}
+.thanksdlg .thanks-x:hover{color:var(--fg);background:var(--surface-2)}
+/* Keyboard users get the same affordance as the pointer: this was dropped
+   when the inline box went, which is an accessibility regression and not a
+   simplification. */
+.thanksdlg .thanks-x:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.thanksdlg .row{margin-top:10px}
