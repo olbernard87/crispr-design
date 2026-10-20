@@ -188,6 +188,49 @@ for(const h of [949,600,320]){
 }
 await pg.setViewportSize({width:1280,height:949});
 
+/* Every Method paragraph must RENDER in French and CHANGE under English.
+   The unit suite checks that both strings exist; it cannot see the page. A
+   section added to index.html but left out of METHOD_IDS renders fine in
+   French and silently stays French in English - which is exactly how the
+   base-editing and excision sections first shipped. */
+{
+  await pg.click('[data-lang="fr"]');
+  /* The ids are read from the PAGE, not from METHOD_IDS. Reading them from
+     METHOD_IDS would make the check blind to the one failure that matters:
+     a section added to index.html and never registered. */
+  const ids=await pg.evaluate(()=>{
+    document.querySelector('[data-tab="method"]')?.click();
+    return [...document.querySelectorAll('[id^="m-"]')].map(e=>e.id);
+  });
+  const reg=await pg.evaluate(()=>window.__crisprDesign.METHOD_IDS||[]);
+  if(!ids.length) add("Method ids are reachable for the language check",false,"none found");
+  else{
+    const unreg=ids.filter(i=>reg.indexOf(i)<0);
+    add("every Method element in the page is registered for translation",
+        unreg.length===0,unreg.slice(0,6));
+    const grab=()=>pg.evaluate(xs=>{
+      document.querySelector('[data-tab="method"]')?.click();
+      const o={}; for(const i of xs){const e=document.getElementById(i); o[i]=e?e.textContent.trim():null;}
+      return o;
+    },ids);
+    const fr=await grab();
+    await pg.click('[data-lang="en"]');
+    const en=await grab();
+    const missing=ids.filter(i=>fr[i]===null);
+    const empty  =ids.filter(i=>fr[i]!==null&&!fr[i]);
+    /* A few headings are the same word in both languages and are registered
+       with an identical English entry on purpose. Listed by id, so a NEW
+       untranslated section still fails instead of being absorbed. */
+    const SAME_BY_DESIGN=["m-h8"];        // "Sources"
+    const stuck  =ids.filter(i=>fr[i]&&en[i]&&en[i]===fr[i]&&SAME_BY_DESIGN.indexOf(i)<0);
+    add("every Method id is present in the page",missing.length===0,missing.slice(0,6));
+    add("...and none renders empty",empty.length===0,empty.slice(0,6));
+    add("...and every one of them changes when the language does",
+        stuck.length===0,stuck.slice(0,6));
+    await pg.click('[data-lang="fr"]');
+  }
+}
+
 add("no uncaught exception",errs.length===0,errs.slice(0,3));
 
 await browser.close(); srv.close();

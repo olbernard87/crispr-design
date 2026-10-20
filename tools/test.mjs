@@ -45,7 +45,7 @@
 
 import {gates, tRun, scanPAM, identifySite, SPACER_LENGTHS, NUCLEASES, GC_SEVERE} from "../js/bio/nucleases.js";
 import {allIdx,guideGeom,tRunCell} from "../js/tabs/guide.js";
-import {EXON_CLEAR, bestPair, delWindow, minPossibleDel, sharedPcr} from "../js/tabs/excision.js";
+import {DEL_HEADROOM, DEL_MAX_BASE, DEL_MIN, EXON_CLEAR, INTRON_KEEP, PAIR_SEP, bestPair, delWindow, minPossibleDel, sharedPcr} from "../js/tabs/excision.js";
 import {dimer3,primerStats} from "../js/bio/primers.js";
 import {TERMS as GTERMS, XL_LEVEL, chip as gchip, legend as glegend, tipEntries as gtips} from "../js/core/glossary.js";
 import {tMax, polyRank, typeIIS, nickFromPam, pamDestroyed, RTT_MAX as RTT_MAX_LIVE, PBS_LENGTHS, PE3_MIN, PE3_MAX, PE3_GOOD_MIN} from "../js/tabs/prime.js";
@@ -1822,7 +1822,10 @@ G("The Méthode page describes the tool that exists");
     const CONSTS={RTT_MAX, MMR_MAX_NT:litNum("MMR_MAX_NT"),
                   NMD_PENULT_NT, EXON_PAD, TA_QPCR, TM_MARGIN,
                   PE3_MIN, PE3_MAX, PE3_GOOD_MIN,
-                  G_TOO_LONG, G_POSSIBLE};
+                  G_TOO_LONG, G_POSSIBLE,
+                  EXON_CLEAR, INTRON_KEEP, PAIR_SEP,
+                  DEL_MIN, DEL_MAX_BASE, DEL_HEADROOM,
+                  BE_W1:BE_WINDOW.cbe[0], BE_W2:BE_WINDOW.cbe[1]};
     const enText=id=>{
       const m=blk.match(new RegExp('"'+id+'":\\s*([`"])([\\s\\S]*?)\\1\\s*,'));
       return m?m[2]:null;

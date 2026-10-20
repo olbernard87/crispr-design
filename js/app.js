@@ -364,8 +364,10 @@ wireGeneMemory();
   const e=$("f-build");
   if(e) e.textContent=label;
 }
+/* METHOD_IDS is exposed so the browser harness can assert that every Method
+   paragraph actually changes language, which the unit suite cannot see. */
 window.__crisprDesign = { S, chooseExon, runGene, designPrime, designPrimers, designQpcr,
-                          designBase, designExcision, revLookup };
+                          designBase, designExcision, revLookup, METHOD_IDS };
 
 /* ---------- boot ---------- */
 renderGateTable();
