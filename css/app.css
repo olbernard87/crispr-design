@@ -94,7 +94,20 @@ th[aria-sort="ascending"],th[aria-sort="descending"]{color:var(--accent)}
 
 /* forms */
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:13px}
-label.f{display:flex;flex-direction:column;gap:5px;min-width:0}
+/* WebKit carries a <select>'s widest OPTION into its ancestors' scrollWidth,
+   even though the control itself is width:100% and shows that text clipped.
+   Measured with tools/_overflow.mjs on Playwright's WebKit: label.f reporting
+   scrollWidth 268 for a 198 px box, propagated up through .grid, the panel,
+   the section and main.wrap to <html>, which then scrolled 8 px sideways at
+   1200 and 18 px at 360. Chromium and Firefox do not do this, which is why it
+   took running the suite on three engines to see it at all.
+   Clipped at the field, where the overflow is already invisible. NOT at
+   body{overflow-x:hidden}, which would silence every future overflow
+   everywhere - the point is to stop this one from propagating, not to stop
+   looking. overflow-x:clip rather than hidden so the control keeps its focus
+   ring: hidden would make the label a scroll container and cut the outline. */
+label.f{display:flex;flex-direction:column;gap:5px;min-width:0;overflow-x:clip}
+@supports not (overflow-x:clip){ label.f{overflow-x:hidden} }
 label.f>span{font-size:11.5px;font-weight:600;letter-spacing:.055em;text-transform:uppercase;color:var(--fg-dim)}
 input,select,textarea{background:var(--bg);border:1px solid var(--line-strong);color:var(--fg);border-radius:calc(var(--radius) - 4px);padding:8px 10px;font-family:inherit;font-size:14px;width:100%;min-width:0}
 /* Left unstyled, a placeholder takes the browser's own grey — rgb(117,117,117)

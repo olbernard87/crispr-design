@@ -81,7 +81,17 @@ async function measure(ctx,label){
   return {r,errs};
 }
 
-for(const [w,h,label] of [[390,844,"iPhone-sized"],[360,740,"Android-sized"]]){
+/* Playwright's Firefox cannot emulate a mobile device: newPage throws
+   "options.isMobile is not supported in Firefox". The whole run died there,
+   taking eleven harnesses' worth of a green report with it and reporting a
+   browser limitation as a broken site. The touch viewports are SKIPPED on
+   Firefox, loudly - the same choice tools/smoke-all.mjs already makes for an
+   engine whose binary is missing - and the desktop check below still runs,
+   because that one needs no emulation and is the half that would catch the
+   touch rules leaking. */
+const TOUCH_OK=ENGINE!=="firefox";
+if(!TOUCH_OK) console.log(`SKIP [${ENGINE}] the two touch viewports: this engine cannot emulate a mobile device (isMobile unsupported)`);
+for(const [w,h,label] of (TOUCH_OK?[[390,844,"iPhone-sized"],[360,740,"Android-sized"]]:[])){
   const {r,errs}=await measure({viewport:{width:w,height:h},deviceScaleFactor:3,isMobile:true,hasTouch:true},label);
   add(`${label} ${w}px: the page does not scroll sideways`, r.scrollW<=r.vw, {scrollW:r.scrollW,vw:r.vw});
   add(`${label} ${w}px: nothing is pushed past the right edge`, r.past.length===0, r.past);
