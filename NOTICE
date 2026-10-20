@@ -26,7 +26,9 @@ License, Version 2.0 replaces or narrows that grant.
 The page loads two dependencies from public CDNs at run time; they are not
 redistributed here and keep their own terms.
 
-  SheetJS (xlsx) 0.18.5 - Apache License, Version 2.0
+  xlsx-js-style 1.2.0 - Apache License, Version 2.0
+    (a fork of SheetJS Community Edition 0.18.5, which it credits, with cell
+    styling added on write)
   IBM Plex Sans and IBM Plex Mono, via Google Fonts - SIL Open Font License 1.1
 
 Genomic data is fetched at run time from the UCSC Genome Browser, UniProt and

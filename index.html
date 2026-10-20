@@ -412,7 +412,7 @@
 <!-- ============ METHOD ============ -->
 <section id="viewMethod" hidden class="prose">
   <h2 id="m-h1">Ce que fait ce site, et ce qu'il ne fait pas</h2>
-  <p id="m-p1">Le site calcule tout ce qui se calcule honnêtement dans un navigateur : modèles de transcrits, exons constitutifs, scan des PAM sur les deux brins, filtres de séquence, score out-of-frame de Bae et prédiction de réparation par FORECasT, le modèle d'Allen 2019 porté ici tel quel. Il ne calcule pas les off-targets : cela demande un alignement sur le génome entier. Cette étape passe par CRISPOR, et le classement final n'apparaît qu'une fois ses résultats revenus.</p>
+  <p id="m-p1">Le site calcule tout ce qui se calcule honnêtement dans un navigateur : modèles de transcrits, exons constitutifs, scan des PAM sur les deux brins, filtres de séquence, score out-of-frame de Bae et prédiction de réparation par FORECasT, le modèle d'Allen 2019 porté ici tel quel. Il dessine aussi, à partir du guide retenu, les amorces de validation Sanger et les amorces RT-qPCR, et couvre l'édition de base, l'édition prime et l'excision d'exon. Il ne calcule pas les off-targets : cela demande un alignement sur le génome entier. Cette étape passe par CRISPOR, et le classement final n'apparaît qu'une fois ses résultats revenus.</p>
 
   <h2 id="m-h2">Le choix de l'exon</h2>
   <p id="m-p2">Cibler le premier exon est l'heuristique la plus répandue et l'une des plus coûteuses. Un indel précoce laisse souvent un ATG alternatif en aval : la traduction redémarre et produit une protéine tronquée en N-terminal mais partiellement active. L'exon 1 tombe aussi fréquemment dans un îlot CpG, donc riche en GC — guides médiocres et PCR de validation difficile.</p>
@@ -473,7 +473,7 @@
   <h2 id="m-h7">Ce qui manque encore</h2>
   <ul>
     <li id="m-m1">Retour de terrain : aucune efficacité mesurée ne remonte vers le score. Tant que le site ne compare pas ses prédictions à des indels réellement observés, les poids de la formule restent défendables sans être validés.</li>
-    <li id="m-m3">Dessin automatique des amorces de validation pour TIDE / ICE autour du site de coupure.</li>
+    <li id="m-m3">Vérification de la spécificité des amorces. L'onglet Primers dessine les amorces de validation autour de la coupure et contrôle leur géométrie et leurs Tm, mais pas le fait qu'une paire n'amplifie qu'un seul endroit du génome. Ce contrôle ne peut pas être automatisé depuis le navigateur : BLAT et In-Silico PCR sont servis par un hôte UCSC qui n'autorise pas les requêtes inter-origines, contrairement à l'API utilisée pour les séquences. Le lien vers In-Silico PCR est pré-rempli ; le passage reste manuel.</li>
   </ul>
 
   <h2 id="m-h9">Comment l'onglet Prime editing calcule le pegRNA</h2>
@@ -517,7 +517,7 @@
        says who built it and with what, the licence says what a reader may do
        with it, and the two are checked by different assertions. -->
   <span id="f-licence" class="credit">Code sous licence Apache 2.0. Les portages FORECasT restent sous licence MIT.</span>
-  <span id="f-credit" class="credit">Crédit - le site crispr-design a été conçu par Olivier Bernard, PhD en JS, avec l'API REST de l'UCSC Genome Browser, SheetJS et IBM Plex.</span>
+  <span id="f-credit" class="credit">Crédit - le site crispr-design a été conçu par Olivier Bernard, PhD en JS, avec l'API REST de l'UCSC Genome Browser, xlsx-js-style (SheetJS) et IBM Plex.</span>
   <!-- The citation is one sentence: a translated lead, then the version. Two
        elements, because applyLang rewrites the text of anything it has a
        dictionary key for - a version nested inside the translated element

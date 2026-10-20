@@ -347,7 +347,15 @@ wireGeneMemory();
      Setting package.json's version and re-stamping makes it appear here and
      in every export, with no other edit. */
   const rel=VERSION.version!=="0.0.0";
-  const label=`crispr-design ${rel?"v"+VERSION.version+" · ":""}build ${VERSION.build} · ${VERSION.date}`;
+  /* The citation line asks for the version to quote in a paper, and a build
+     hash is not something a reader can cite - it is an internal fingerprint of
+     an unreleased working tree. Olivier asked for the version alone.
+     The hash is NOT lost: every exported workbook still carries
+     "v1.0.0 build xxxxxxxxxx (date)" through versionLabel(), which is where it
+     earns its keep - a sheet of results is traceable to the exact code that
+     produced it, even between releases. Before a release is tagged, the
+     footer falls back to the build, since there is no version to cite yet. */
+  const label=`crispr-design ${rel?"v"+VERSION.version:`build ${VERSION.build} · ${VERSION.date}`}`;
   /* One element, printed once: it is both the build stamp and the version the
      citation line asks the reader to quote. Filled here rather than written
      into the dictionary because applyLang overwrites the text of every element

@@ -73,7 +73,13 @@ add("every gene field starts empty",s.empty===true,s.empty);
                      ver:(document.getElementById("f-build")||{}).textContent||"",
                      sameLine:(()=>{const a=document.getElementById("f-cite"),b=document.getElementById("f-build");
                        return !!a&&!!b&&Math.abs(a.getBoundingClientRect().top-b.getBoundingClientRect().top)<4;})()});
-    const fr=read();
+    /* What the exported workbooks carry, from the same VERSION: the build hash
+       left the citation line on purpose and must survive HERE, where a result
+       sent to a colleague is traced back to the code that produced it.
+       Imported outside read(), which is not async. */
+    let verLabel="";
+    try{ verLabel=(await import("/js/io/export.js")).versionLabel(); }catch(e){}
+    const fr=Object.assign(read(),{verLabel});
     document.querySelector('[data-lang="en"]').click();
     await new Promise(r=>setTimeout(r,60));
     const en=read();
@@ -85,8 +91,20 @@ add("every gene field starts empty",s.empty===true,s.empty);
       /publication/i.test(cite.fr.lead)&&/publication/i.test(cite.en.lead),cite);
   add("...and the lead is translated",cite.fr.lead!==cite.en.lead,
       [cite.fr.lead,cite.en.lead]);
+  /* The citation line now carries the VERSION, which is what a paper can cite;
+     the build hash moved out of it, on purpose, and lives on in every exported
+     workbook through versionLabel(). Pinning "build [0-9a-f]{10}" here was
+     pinning the old wording, not the property. The property is that the line
+     names the tool and something citable - a released version when there is
+     one, the build when there is not yet. */
   add("...and the version itself is printed",
-      /crispr-design/.test(cite.fr.ver)&&/build [0-9a-f]{10}/.test(cite.fr.ver),cite.fr.ver);
+      /crispr-design/.test(cite.fr.ver)
+        &&(/v\d+\.\d+\.\d+/.test(cite.fr.ver)||/build [0-9a-f]{10}/.test(cite.fr.ver)),
+      cite.fr.ver);
+  /* And the hash is not simply gone: a result sent to a colleague must still
+     be traceable to the code that produced it. */
+  add("...while the build hash stays where a result can be traced by it",
+      /build [0-9a-f]{10}/.test(cite.fr.verLabel||""),cite.fr.verLabel);
   add("...on the same line as the sentence that asks for it",cite.fr.sameLine,cite.fr);
   add("...and a language switch does not wipe it",
       cite.en.ver===cite.fr.ver&&cite.back.ver===cite.fr.ver,

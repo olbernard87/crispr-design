@@ -69,7 +69,7 @@ const d1=v=>v==null?"":+(+v).toFixed(1);
    column still shows its title, cap 60 so a long donor oligo stays on screen
    without one column pushing every other off it.
    The margin is 4, not 2. Excel's width unit counts characters OF THE WORKBOOK'S
-   DEFAULT FONT, and SheetJS's community build cannot declare one, so the reader's
+   DEFAULT FONT, and this build declares none, so the reader's
    own default applies - Calibri 11 on older installs, Calibri 12 or Aptos Narrow
    12 on current ones. Seen in a real Excel at Calibri 12: a column asked for 22
    showed about 20.2 characters and clipped the last base of four 20 nt spacers.

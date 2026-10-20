@@ -244,7 +244,7 @@ export const METHOD_IDS=["m-h1","m-p1","m-h2","m-p2","m-p3","m-h2b","m-p2b","m-r
 
 const METHOD_EN={
  "m-h1":"What this site does, and what it does not",
- "m-p1":"The site computes everything that can honestly be computed in a browser: transcript models, constitutive exons, PAM scanning on both strands, sequence filters, the Bae out-of-frame score and repair prediction by FORECasT, Allen 2019\u0027s model ported here unchanged. It does not compute off-targets: that requires alignment against a whole genome. That step goes through CRISPOR, and the final ranking only appears once its results come back.",
+ "m-p1":"The site computes everything that can honestly be computed in a browser: transcript models, constitutive exons, PAM scanning on both strands, sequence filters, the Bae out-of-frame score and repair prediction by FORECasT, Allen 2019\u0027s model ported here unchanged. From the chosen guide it also designs the Sanger validation primers and the RT-qPCR primers, and it covers base editing, prime editing and exon excision. It does not compute off-targets: that requires alignment against a whole genome. That step goes through CRISPOR, and the final ranking only appears once its results come back.",
  "m-h2":"Choosing the exon",
  "m-p2":"Targeting the first exon is the most widespread heuristic and one of the most costly. An early indel often leaves an alternative ATG downstream: translation reinitiates and produces an N-terminally truncated but partly active protein. Exon 1 also frequently falls in a CpG island, so it is GC-rich — poor guides and difficult validation PCR.",
  "m-p3":"The rules applied here:",
@@ -266,7 +266,7 @@ const METHOD_EN={
  "m-p9":"The NGG is genomic context, not part of the crRNA. It appears throughout this site in a separate column, in red, and the Excel file keeps it separate from the spacer. Putting both in one cell is the most common way to order a 23-mer by mistake.",
  "m-h7":"Still missing",
  "m-m1":"A feedback loop: no measured efficiency ever reaches the score. Until the site compares its predictions against indels actually observed, the weights in the formula stay defensible without being validated.",
- "m-m3":"Automatic design of validation primers for TIDE / ICE around the cut site.",
+ "m-m3":"A specificity check on the primers. The Primers tab designs the validation primers around the cut and controls their geometry and their Tm, but not whether a pair amplifies a single place in the genome. That check cannot be automated from the browser: BLAT and In-Silico PCR are served by a UCSC host that does not allow cross-origin requests, unlike the API used for sequences. The In-Silico PCR link is pre-filled; the step stays manual.",
  "m-fexon":"EXON = 0.5 \u00d7 constitutivity + 0.3 \u00d7 (length \u2262 0 mod 3) + 0.2 \u00d7 CDS position",
  "m-h10":"Predicting repair",
  "m-p14":"Cutting is not silencing. An efficient cut whose repair restores the reading frame gives a shortened but often functional protein, and that is the commonest way a knockout that \u201cworked\u201d fails. Two models are shown, and they are not equivalent.",
