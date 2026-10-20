@@ -492,8 +492,10 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
     const read=()=>{const d=document.querySelector(".thanksdlg");
       return d?d.textContent.replace(/\s+/g," ").trim():null;};
     const avant=read(), tag=(document.querySelector(".thanksdlg")||{}).tagName;
-    const modal=(()=>{const d=document.querySelector(".thanksdlg");
-      return !!d&&typeof d.matches==="function"&&d.matches(":modal");})();
+    /* Same guard as tools/smoke.mjs: an engine without ":modal" throws on the
+       selector instead of answering false. */
+    const modal=(()=>{const d=document.querySelector(".thanksdlg"); if(!d) return false;
+      try{ return d.matches(":modal"); }catch(e){ return d.hasAttribute("open"); } })();
     [...document.querySelectorAll(".lang button")].find(b=>b.dataset.lang==="en").click();
     await new Promise(r=>setTimeout(r,400));
     const apres=read();

@@ -372,7 +372,12 @@ const ui=await pg.evaluate(async()=>{
   T.thanks(anchor);                       out.neverTwice=count()===1;
   const box=dlg();
   out.isDialog=box.tagName==="DIALOG";
-  out.isModal=typeof box.matches==="function"&&box.matches(":modal");
+  /* ":modal" is newer than <dialog> itself, and an engine that lacks it
+     throws a SyntaxError on the selector rather than returning false - which
+     would fail this assertion for a reason that has nothing to do with the
+     box. Fall back to the attribute showModal() sets. */
+  out.isModal=(()=>{ try{ return box.matches(":modal"); }
+                     catch(e){ return box.hasAttribute("open"); } })();
   out.hasDismiss=!!box.querySelector(".thanks-x");
   out.hasGo=!!box.querySelector(".thanks-go");
   out.frText=/servi|gratuit/i.test(box.textContent);
