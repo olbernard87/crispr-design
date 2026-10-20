@@ -50,16 +50,35 @@ await stubXlsx(pg);
 await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
 await pg.evaluate(()=>{
   window.__written=[];
+  /* Read a worksheet back as rows. The offline stand-in kept the array it was
+     handed on `__aoa`; the real SheetJS keeps addressed cells and a "!ref"
+     range, so once the library was self-hosted every content assertion here
+     read nothing. Handles both. */
+  const aoaOf=ws=>{
+    if(!ws) return null;
+    if(ws.__aoa) return ws.__aoa;
+    const ref=ws["!ref"]; if(!ref) return [];
+    const X=window.XLSX, r=X.utils.decode_range(ref), out=[];
+    for(let R=r.s.r;R<=r.e.r;R++){
+      const row=[];
+      for(let C=r.s.c;C<=r.e.c;C++){
+        const cell=ws[X.utils.encode_cell({r:R,c:C})];
+        row.push(cell?cell.v:undefined);
+      }
+      out.push(row);
+    }
+    return out;
+  };
   if(typeof window.XLSX==="undefined") window.XLSX={utils:{
     book_new:()=>({SheetNames:[],Sheets:{}}),aoa_to_sheet:a=>({__aoa:a}),
     book_append_sheet:(wb,ws,n)=>{wb.SheetNames.push(n);wb.Sheets[n]=ws;},sheet_to_csv:()=>""}};
   window.XLSX.writeFile=(wb,file)=>{ window.__written.push({file,sheets:wb.SheetNames.slice(),
-    first:wb.SheetNames.map(n=>{const w=wb.Sheets[n];return w&&w.__aoa?w.__aoa[0]:null;}),
+    first:wb.SheetNames.map(n=>{const a=aoaOf(wb.Sheets[n]);return a?a[0]:null;}),
     /* Every row, and the filled cells with their value and colour: three of
        the workbook's claims are about placement and highlighting, which a
        sheet-name list cannot express. */
-    all:wb.SheetNames.map(n=>{const w=wb.Sheets[n];
-      return w&&w.__aoa?w.__aoa.map(r=>(r||[]).map(v=>v==null?"":String(v))):null;}),
+    all:wb.SheetNames.map(n=>{const a=aoaOf(wb.Sheets[n]);
+      return a?a.map(r=>(r||[]).map(v=>v==null?"":String(v))):null;}),
     fills:wb.SheetNames.map(n=>{const w=wb.Sheets[n]; if(!w) return null;
       return Object.keys(w).filter(k=>w[k]&&w[k].s&&w[k].s.fill)
               .map(k=>({cell:k,v:String(w[k].v),rgb:w[k].s.fill.fgColor.rgb}));})}); };

@@ -26,7 +26,11 @@
      ARGB present. Reading is untouched: the CRISPOR .xls/.xlsx reader in
      js/io/crispor.js uses XLSX.read + sheet_to_csv and was checked against a
      round-tripped workbook. -->
-<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<!-- Self-hosted: this library is in the critical path of every export and of
+     reading every CRISPOR file. A third-party CDN that is slow, blocked by a
+     university proxy or gone would silently cost the site both. vendor/ holds
+     xlsx-js-style 1.2.0 exactly as published on npm; see NOTICE. -->
+<script src="vendor/xlsx.bundle.js"></script>
 
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/app.css">

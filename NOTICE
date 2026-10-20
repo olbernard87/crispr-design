@@ -23,12 +23,16 @@ License, Version 2.0 replaces or narrows that grant.
 
 --- Third-party code NOT included in this repository ---
 
-The page loads two dependencies from public CDNs at run time; they are not
-redistributed here and keep their own terms.
+One dependency is redistributed with this site, and keeps its own terms:
 
   xlsx-js-style 1.2.0 - Apache License, Version 2.0
     (a fork of SheetJS Community Edition 0.18.5, which it credits, with cell
     styling added on write)
+    Bundled unmodified at vendor/xlsx.bundle.js, exactly as published on npm.
+    Its licence text is at vendor/LICENSE-xlsx-js-style.txt.
+
+One is still loaded from a public CDN at run time and is not redistributed:
+
   IBM Plex Sans and IBM Plex Mono, via Google Fonts - SIL Open Font License 1.1
 
 Genomic data is fetched at run time from the UCSC Genome Browser, UniProt and

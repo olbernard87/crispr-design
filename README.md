@@ -93,12 +93,14 @@ so; everything else runs on all three.
 Short on purpose, and each line is here because it was decided rather than
 guessed.
 
-- **Self-host the spreadsheet library.** `index.html` loads
-  `xlsx-js-style` from `cdn.jsdelivr.net`. It is a third party in the critical
-  path of every export and of reading every CRISPOR file: if that host is slow,
-  blocked by a university proxy or gone, the site silently loses both. Put the
-  file in the repository and point the `<script>` at it. One line to change,
-  and it removes the only run-time dependency the site has.
+- ~~**Self-host the spreadsheet library.**~~ Done. `xlsx-js-style` 1.2.0 now
+  ships at `vendor/xlsx.bundle.js` and `index.html` points at it, so no third
+  party sits in the critical path of an export or of reading a CRISPOR file.
+  Self-hosting also changed what the tests exercise: three harnesses replaced
+  any REMOTE `xlsx*.js` with a small stand-in, so the sheet-content assertions
+  in `e2e-export` and `e2e-crispor` had only ever run against that stand-in.
+  They now read real worksheets through `"!ref"` and `decode_range`. Keep it
+  that way - a harness that reads `__aoa` is reading a stub.
 - **Run the suite on the three engines**, not just Chromium. This is the only
   guard against a whole class of defect - the horizontal overflow fixed in
   `2966b69` was invisible on Chromium and showed on WebKit alone. It cannot run

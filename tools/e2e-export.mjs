@@ -97,6 +97,26 @@ await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
    test. */
 const rec=await pg.evaluate(()=>{
   window.__written=[];
+  /* Read a worksheet back as rows. The stand-in used offline kept the array
+     it was handed on `__aoa`; the real SheetJS keeps addressed cells and a
+     "!ref" range instead, so reading `__aoa` returned nothing and nine
+     assertions about sheet CONTENT silently passed on a stub and failed the
+     moment the library was self-hosted. Handles both. */
+  const aoaOf=ws=>{
+    if(!ws) return null;
+    if(ws.__aoa) return ws.__aoa;
+    const ref=ws["!ref"]; if(!ref) return [];
+    const X=window.XLSX, r=X.utils.decode_range(ref), out=[];
+    for(let R=r.s.r;R<=r.e.r;R++){
+      const row=[];
+      for(let C=r.s.c;C<=r.e.c;C++){
+        const cell=ws[X.utils.encode_cell({r:R,c:C})];
+        row.push(cell?cell.v:undefined);
+      }
+      out.push(row);
+    }
+    return out;
+  };
   const had=typeof window.XLSX!=="undefined";
   if(!had) window.XLSX={utils:{
     book_new:()=>({SheetNames:[],Sheets:{}}),
@@ -110,11 +130,11 @@ const rec=await pg.evaluate(()=>{
        not by a regex over js/io/project.js. The unit suite cannot reach this:
        S.primers and S.qpcr only exist once a tab has really designed
        something, which is exactly what this harness does. */
-    head:wb.SheetNames.map(n=>{const a=wb.Sheets[n]&&wb.Sheets[n].__aoa;
+    head:wb.SheetNames.map(n=>{const a=aoaOf(wb.Sheets[n]);
       return a?a.slice(0,2).map(r=>(r||[]).map(v=>v==null?"":String(v))):null;}),
     /* The first twelve rows too: a single-tab sheet names its guide inside a
        context block, not on row 0, so two rows are not enough to see it. */
-    rows:wb.SheetNames.map(n=>{const a=wb.Sheets[n]&&wb.Sheets[n].__aoa;
+    rows:wb.SheetNames.map(n=>{const a=aoaOf(wb.Sheets[n]);
       return a?a.slice(0,12).map(r=>(r||[]).map(v=>v==null?"":String(v))):null;}),
     /* The fills. paintSheet writes a cell object keyed by address with a .s,
        so a sheet that asked for colour has addressable keys carrying one.
@@ -124,7 +144,7 @@ const rec=await pg.evaluate(()=>{
       return Object.keys(ws).filter(k=>ws[k]&&ws[k].s&&ws[k].s.fill)
                     .map(k=>ws[k].s.fill.fgColor.rgb);}),
     /* Every row, flattened, so the legend block at the foot can be found. */
-    all:wb.SheetNames.map(n=>{const a=wb.Sheets[n]&&wb.Sheets[n].__aoa;
+    all:wb.SheetNames.map(n=>{const a=aoaOf(wb.Sheets[n]);
       return a?a.map(r=>(r||[]).map(v=>v==null?"":String(v))):null;})}); };
   return {had, recording:window.XLSX.writeFile.toString().includes("__written")};
 });
