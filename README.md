@@ -83,5 +83,34 @@ bundled or loaded at run time.
 
 ## Status
 
-Not yet deployed. Verified in Chromium and in WebKit 2.52 (Safari's engine);
-Gecko not yet verified.
+Not yet deployed. The suite has now been run on all three engines: Chromium,
+WebKit (Safari's engine) and Gecko (Firefox). Firefox cannot emulate a mobile
+device, so `tools/e2e-mobile.mjs` skips its two touch viewports there and says
+so; everything else runs on all three.
+
+## Before deploying
+
+Short on purpose, and each line is here because it was decided rather than
+guessed.
+
+- **Self-host the spreadsheet library.** `index.html` loads
+  `xlsx-js-style` from `cdn.jsdelivr.net`. It is a third party in the critical
+  path of every export and of reading every CRISPOR file: if that host is slow,
+  blocked by a university proxy or gone, the site silently loses both. Put the
+  file in the repository and point the `<script>` at it. One line to change,
+  and it removes the only run-time dependency the site has.
+- **Run the suite on the three engines**, not just Chromium. This is the only
+  guard against a whole class of defect - the horizontal overflow fixed in
+  `2966b69` was invisible on Chromium and showed on WebKit alone. It cannot run
+  in the cloud development environment, whose network allowlist refuses
+  Playwright's download host, so it belongs to the machine that has the
+  browsers:
+
+      node tools/smoke-all.mjs
+      ENGINE=webkit node tools/e2e-all.mjs
+      ENGINE=firefox node tools/e2e-all.mjs
+
+  In PowerShell, set `$env:ENGINE` on its own line first - 5.1 has no `&&`.
+- **The Dons tab still says the sponsorship is not active.** That notice lives
+  in one place so it comes out in one edit when GitHub Sponsors onboarding
+  completes; check it before announcing the site.
