@@ -42,8 +42,9 @@ const CHR=Array.from({length:6000},()=>"ACGT"[Math.floor(rnd()*4)]).join("");
 const EX=[[1000,1200],[2000,2300],[3500,3700]];     // 0-based half-open
 const [PREV,TARGET,NEXT]=EX;
 
-function tx(minus){
-  return {chrom:"chr1",chromStart:1000,chromEnd:3700,thickStart:1050,thickEnd:3650,
+function tx(minus,cds){
+  const [ts,te]=cds||[1050,3650];
+  return {chrom:"chr1",chromStart:1000,chromEnd:3700,thickStart:ts,thickEnd:te,
     strand:minus?"-":"+",name:"synth.1",geneName:"SYNTH",transcriptType:"protein_coding",
     blockCount:EX.length,chromStarts:EX.map(e=>e[0]-1000).join(",")+",",
     blockSizes:EX.map(e=>e[1]-e[0]).join(",")+",",tag:"MANE_Select"};
@@ -74,7 +75,7 @@ const browser=await pw[ENGINE].launch();
 const pg=await browser.newPage();
 const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
 
-async function runCase({label,minus,nuc}){
+async function runCase({label,minus,nuc,cds,nonCoding}){
   await pg.addInitScript(({CHR,T})=>{
     window.fetch=async(url)=>{
       const u=new URL(String(url)), q=u.searchParams, body={};
@@ -83,7 +84,7 @@ async function runCase({label,minus,nuc}){
       else if(u.pathname==="/getData/sequence") body.dna=CHR.slice(+q.get("start"),+q.get("end"));
       return {ok:true,status:200,json:async()=>body};
     };
-  },{CHR,T:tx(minus)});
+  },{CHR,T:tx(minus,cds)});
   await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
   const E=await pg.evaluate(async({nuc})=>{
     document.querySelector('[data-tab="excision"]').click();
@@ -96,8 +97,9 @@ async function runCase({label,minus,nuc}){
       await new Promise(r=>setTimeout(r,20));
     await new Promise(r=>setTimeout(r,60));
     const S=window.__crisprDesign.S.exc;
-    if(!S) return {msg:(document.getElementById("eOut").textContent||"").slice(0,140)};
-    return {nuc:S.nuc,target:{n:S.target.n,start:S.target.start,end:S.target.end},
+    const prose=(document.getElementById("eOut").textContent||"").replace(/\s+/g," ");
+    if(!S) return {msg:prose.slice(0,140),prose};
+    return {prose,nuc:S.nuc,target:{n:S.target.n,start:S.target.start,end:S.target.end},
       prev:{end:S.prev.end}, next:{start:S.next.start},
       picked:S.picked.map(x=>({del:x.del,hybrid:x.hybrid,
         g1:{spacer:x.g1.spacer,pam:x.g1.pam,strand:x.g1.strand,cut:x.g1.cut},
@@ -105,6 +107,23 @@ async function runCase({label,minus,nuc}){
         pcr:x.pcr&&{F:x.pcr.F.seq,R:x.pcr.R.seq,wt:x.pcr.wt,mut:x.pcr.mut}}))};
   },{nuc});
 
+  /* A target exon entirely inside the UTR has a coding length of 0. It is
+     neither "a multiple of 3" nor "not a multiple of 3": excising it shifts no
+     frame at all. The old code tested `cl>0 && !mod3` and let cl===0 fall into
+     the else branch, which told the user the excision shifts the reading frame
+     and creates a premature stop - for an exon that codes for nothing. */
+  if(nonCoding){
+    add(`${label}: says the exon does not code`,
+        /ne code pas|does not code/.test(E.prose||""),(E.prose||"").slice(0,170));
+    add(`${label}: ...and does NOT claim the frame is shifted`,
+        !/décale le cadre|shifts the frame|Cadre de lecture décalé|Reading frame shifted/.test(E.prose||""),
+        (E.prose||"").slice(0,170));
+    /* Match the CLAIM, not the phrase: the correct text says the multiple-of-3
+       test does not apply, which contains those same words. */
+    add(`${label}: ...and does not call it a multiple of 3 either`,
+        !/est un multiple de 3|is a multiple of 3/.test(E.prose||""),(E.prose||"").slice(0,170));
+    return;
+  }
   if(!E.picked){ add(`${label}: produced pairs`,false,E.msg); return; }
   add(`${label}: produced pairs`,E.picked.length>0,E.picked.length);
   add(`${label}: targeted the middle exon with the right flanks`,
@@ -153,6 +172,9 @@ for(const minus of [false,true]){
   const who=minus?"minus gene":"plus gene";
   await runCase({label:`${who}, SpCas9`,minus,nuc:"wt"});
   await runCase({label:`${who}, SaCas9`,minus,nuc:"sa"});
+  /* CDS starting past the target exon makes that exon pure 5' UTR, cl === 0. */
+  await runCase({label:`${who}, non-coding target exon`,minus,nuc:"wt",
+                 cds:[2400,3650],nonCoding:true});
 }
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
 await browser.close(); srv.close();

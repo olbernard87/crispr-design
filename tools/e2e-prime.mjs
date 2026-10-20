@@ -298,7 +298,7 @@ for(const c of CASES){
  * The junction is placed mid-codon by starting the CDS at 1051, so exon 1
  * carries 149 coding bases and codon 50 (CDS indices 147-149) straddles it.
  */
-async function spliceCase({label,minus,edit,expectRefusal,cdsStart,cdsEnd,wantRe,wantWhat}){
+async function spliceCase({label,minus,edit,expectRefusal,cdsStart,cdsEnd,wantRe,wantWhat,alsoRe,alsoWhat}){
   const T={chrom:"chr1",chromStart:1000,chromEnd:3700,thickStart:cdsStart,thickEnd:cdsEnd,
     strand:minus?"-":"+",name:"synth.1",geneName:"SYNTH",transcriptType:"protein_coding",
     blockCount:EX.length,chromStarts:EX.map(e=>e[0]-1000).join(",")+",",
@@ -333,6 +333,7 @@ async function spliceCase({label,minus,edit,expectRefusal,cdsStart,cdsEnd,wantRe
         (wantRe||/jonction exon-exon|exon-exon junction/).test(r.text), r.text.slice(0,180));
     if(wantRe) add(`${label}: ...and does NOT blame the PAM, which cannot help here`,
         !/SpG|SpRY|Relax the PAM|Assouplir/.test(r.text), r.text.slice(0,180));
+    if(alsoRe) add(`${label}: ...and ${alsoWhat}`,alsoRe.test(r.text),r.text.slice(0,180));
   }else{
     add(`${label}: accepted`, r.designed, r.text.slice(0,110));
   }
@@ -411,7 +412,10 @@ for(const minus of [false,true]){
   await spliceCase({label:"a 72 nt insertion (3xFLAG) is beyond the RTT budget",
     minus:false, edit:"c.200_201ins"+"GACTACAAAGACGATGACGATAAA".repeat(3),
     expectRefusal:true, cdsStart, cdsEnd,
-    wantRe:/longueur de la matrice|template length/, wantWhat:"the template length, not the PAM"});
+    wantRe:/longueur de la matrice|template length/, wantWhat:"the template length, not the PAM",
+    /* Elision: the French read "La insertion" until a run in a real browser
+       showed it. Pinned here because no other assertion looks at the article. */
+    alsoRe:/L'insertion demandée fait/, alsoWhat:"the French article is elided"});
 }
 
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));

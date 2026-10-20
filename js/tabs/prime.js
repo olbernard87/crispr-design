@@ -453,9 +453,11 @@ export async function designPrime(){
          already past 74. */
       const floor=edLen+Math.min(...HOMO);
       if(edLen>0&&floor>RTT_MAX){
-        const kindFr=ed.kind==="ins"?"insertion":"délétion", kindEn=ed.kind==="ins"?"insertion":"deletion";
+        /* Carry the article with the noun: "La insertion" is wrong, and an
+           elision rule applied to a one-off template is not worth writing. */
+        const kindFr=ed.kind==="ins"?"L'insertion":"La délétion", kindEn=ed.kind==="ins"?"insertion":"deletion";
         $("xOut").innerHTML=`<div class="note warn">${fr
-          ?`La ${kindFr} demandée fait ${edLen} nt. Rien que pour l'écrire, le flap doit porter ces ${edLen} nt plus le bras d'homologie le plus court admis pour ce type d'édition (${Math.min(...HOMO)} nt), soit ${floor} nt — au-delà du RTT maximal de ${RTT_MAX} nt. Aucun protospacer et aucun PAM ne change cela : ce n'est pas un problème de portée, c'est la longueur de la matrice. Le prime editing simple n'est pas l'outil pour une édition de cette taille — voir twinPE et PRIME-Del (deux pegRNA), PASTE (intégrase) ou une recombinaison homologue classique.`
+          ?`${kindFr} demandée fait ${edLen} nt. Rien que pour l'écrire, le flap doit porter ces ${edLen} nt plus le bras d'homologie le plus court admis pour ce type d'édition (${Math.min(...HOMO)} nt), soit ${floor} nt — au-delà du RTT maximal de ${RTT_MAX} nt. Aucun protospacer et aucun PAM ne change cela : ce n'est pas un problème de portée, c'est la longueur de la matrice. Le prime editing simple n'est pas l'outil pour une édition de cette taille — voir twinPE et PRIME-Del (deux pegRNA), PASTE (intégrase) ou une recombinaison homologue classique.`
           :`The requested ${kindEn} is ${edLen} nt. To write it at all the flap must carry those ${edLen} nt plus the shortest homology arm this edit class allows (${Math.min(...HOMO)} nt), i.e. ${floor} nt — beyond the maximum RTT of ${RTT_MAX} nt. No protospacer and no PAM changes that: it is not a reach problem, it is template length. Plain prime editing is not the tool for an edit this size — see twinPE and PRIME-Del (two pegRNAs), PASTE (integrase), or classical homologous recombination.`}</div>`;
         return;
       }
