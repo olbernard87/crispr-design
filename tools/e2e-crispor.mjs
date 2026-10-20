@@ -54,7 +54,15 @@ await pg.evaluate(()=>{
     book_new:()=>({SheetNames:[],Sheets:{}}),aoa_to_sheet:a=>({__aoa:a}),
     book_append_sheet:(wb,ws,n)=>{wb.SheetNames.push(n);wb.Sheets[n]=ws;},sheet_to_csv:()=>""}};
   window.XLSX.writeFile=(wb,file)=>{ window.__written.push({file,sheets:wb.SheetNames.slice(),
-    first:wb.SheetNames.map(n=>{const w=wb.Sheets[n];return w&&w.__aoa?w.__aoa[0]:null;})}); };
+    first:wb.SheetNames.map(n=>{const w=wb.Sheets[n];return w&&w.__aoa?w.__aoa[0]:null;}),
+    /* Every row, and the filled cells with their value and colour: three of
+       the workbook's claims are about placement and highlighting, which a
+       sheet-name list cannot express. */
+    all:wb.SheetNames.map(n=>{const w=wb.Sheets[n];
+      return w&&w.__aoa?w.__aoa.map(r=>(r||[]).map(v=>v==null?"":String(v))):null;}),
+    fills:wb.SheetNames.map(n=>{const w=wb.Sheets[n]; if(!w) return null;
+      return Object.keys(w).filter(k=>w[k]&&w[k].s&&w[k].s.fill)
+              .map(k=>({cell:k,v:String(w[k].v),rgb:w[k].s.fill.fgColor.rgb}));})}); };
 });
 
 await pg.evaluate(async()=>{
@@ -324,6 +332,72 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
   add("...and its sheet reaches the workbook",
       q.box&&q.written&&q.written.length===1&&q.written[0].sheets.some(n=>/qPCR/i.test(n)),
       q.written&&q.written[0]&&q.written[0].sheets);
+}
+
+/* The workbook's three claims about placement and highlighting. Olivier, with
+   the cell circled in Excel: the arrow pointed away from the row it marked;
+   the Summary named the gene and the exon but none of the three sequences you
+   actually order; and nothing in the ranked table said which line the primers
+   had been built from - which matters more now that any ranked guide can be
+   chosen in the export question. */
+{
+  const w=await pg.evaluate(async()=>{
+    window.__written=[];
+    document.querySelector('[data-tab="design"]').click();
+    await new Promise(r=>setTimeout(r,120));
+    document.getElementById("dlXlsx").click();
+    await new Promise(r=>setTimeout(r,200));
+    document.querySelector('[data-xlpick="sel"]').click();
+    for(let i=0;i<600;i++){ await new Promise(r=>setTimeout(r,20));
+      if(window.__written.length) break; }
+    const S=window.__crisprDesign.S;
+    return {w:window.__written[0]||null,
+            sanger:S.primers&&S.primers.spacer, qpcr:S.qpcr&&S.qpcr.spacer,
+            best:(S.final||[]).filter(g=>g.finalRank===1).map(g=>g.spacer)[0]};
+  });
+  const sheet=n=>{const i=(w.w&&w.w.sheets||[]).findIndex(x=>n.test(x));
+                  return i<0?null:{rows:w.w.all[i],fills:w.w.fills[i]};};
+
+  const ex=sheet(/Exons/i);
+  const marker=ex?(ex.rows.map(r=>r[0]).find(t=>/dessinés ici|designed here/.test(t))||""):"";
+  add("the exon marker's arrow follows the words, pointing at its own row",
+      /(dessinés ici|designed here)\s*▶$/.test(marker.trim()),marker);
+  add("...and no arrow is left pointing the other way",
+      !/◀/.test((ex?ex.rows:[]).map(r=>r.join("")).join("")),marker);
+
+  const su=sheet(/Résumé|Summary/i);
+  const flat=su?su.rows.map(r=>r.join("|")).join("\n"):"";
+  add("the summary carries the sequences to order, which it never did",
+      /À COMMANDER|TO ORDER/.test(flat)&&/sgRNA n° 1|sgRNA #1/.test(flat),
+      (su?su.rows.slice(-6):[]).map(r=>r.join(" | ")));
+  /* ONLY the first of each: the full lists have sheets of their own, and a
+     summary that repeats them is not a summary. */
+  const count=re=>(su?su.rows.filter(r=>re.test(r[0])).length:0);
+  add("...one guide and one pair of each, not the whole lists",
+      count(/sgRNA/)===1&&count(/Sanger/)===2&&count(/RT-qPCR/)===2,
+      {sgRNA:count(/sgRNA/),sanger:count(/Sanger/),qpcr:count(/RT-qPCR/)});
+
+  const gs=sheet(/Guides class|Ranked guides|Guides candidats|Candidate guides/i);
+  const green=(gs&&gs.fills)||[];
+  add("the guide the primers were built from is marked green in the guide table",
+      green.length>0&&green.every(c=>c.rgb==="FFE4F3E9"),green);
+  /* The value, not the count: marking the wrong row would satisfy a count.
+     Read from the rows at the painted coordinates, not from the cell object -
+     the offline stub's aoa_to_sheet keeps only __aoa, so every painted cell it
+     creates carries an empty value and `c.v` would compare "" to "" forever. */
+  const at=ref=>{const m=/^([A-Z]+)(\d+)$/.exec(ref); if(!m||!gs) return null;
+    let c=0; for(const ch of m[1]) c=c*26+(ch.charCodeAt(0)-64);
+    const row=gs.rows[+m[2]-1]; return row?row[c-1]:null;};
+  const vals=green.map(c=>at(c.cell));
+  add("...and it is the guide actually used, not simply the first ranked",
+      vals.length>0&&vals.every(v=>v===w.sanger||v===w.qpcr),
+      {vert:vals,sanger:w.sanger,qpcr:w.qpcr,premier:w.best});
+  /* The picker was pointed at the SECOND guide earlier in this run, so one of
+     the marks must be a guide that is not the top-ranked one - otherwise this
+     passes on a workbook that simply always marks row 1. */
+  add("...including one that is not the top-ranked guide",
+      vals.some(v=>v&&v!==w.best),{vert:vals,premier:w.best});
+  add("...and no other row is marked",green.length<=2,green.map(c=>c.cell));
 }
 
 /* A SECOND gene, which is where Olivier found it: the RT-qPCR tab showed the

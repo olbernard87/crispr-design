@@ -18,6 +18,41 @@ import {END_RUN_MIN, taBoost} from "../bio/primers.js";
    include - the per-tab button and this one wrote two different things and
    nothing on screen said so - and so the two can never disagree about what the
    project holds: there is one list, and the writer below consumes it. */
+/* What the Summary was missing: the three sequences you actually order.
+   It named the gene, the exon and the nuclease and stopped there, so a reader
+   opening the workbook had to go through three other sheets to find the guide
+   and its two primer pairs. Olivier: "dans l'onglet résumé, indique uniquement
+   le sgRNA n1, la première paire Sanger associée et l'amorce PCR associée."
+   ONLY those: guide n° 1, Sanger pair 1, RT-qPCR pair 1 - not the full lists,
+   which keep their own sheets.
+   The guide each design was built from is stated rather than assumed: the
+   export question now lets the reader design from any ranked guide, so the
+   pairs below do not necessarily come from n° 1, and a summary that implied
+   they did would be wrong on exactly the workbooks where it matters. */
+function summarySequences(fr){
+  const out=[];
+  const g1=(S.final||[]).find(x=>x.finalRank===1)
+        || (S.guides||[]).find(x=>!x.fails.length) || null;
+  const P=S.primers, Q=S.qpcr;
+  if(!g1&&!(P&&P.picked&&P.picked.length)&&!(Q&&Q.picked&&Q.picked.length)) return out;
+  out.push([],[fr?"À COMMANDER":"TO ORDER",""]);
+  if(g1) out.push([fr?"sgRNA n° 1":"sgRNA #1",(g1.needG?"g":"")+g1.spacer+" ("+(fr?"PAM ":"PAM ")+g1.pam+")"]);
+  const note=(sp)=>(g1&&sp&&sp!==g1.spacer)
+    ? (fr?" — dessinée depuis "+sp+", pas depuis le sgRNA n° 1":" — designed from "+sp+", not from sgRNA #1")
+    : "";
+  if(P&&P.picked&&P.picked.length){
+    const p=P.picked[0], suf=note(P.spacer);
+    out.push([fr?"Paire Sanger n° 1 — FORWARD":"Sanger pair #1 — FORWARD",p.F.seq+suf],
+             [fr?"Paire Sanger n° 1 — REVERSE":"Sanger pair #1 — REVERSE",p.R.seq]);
+  }
+  if(Q&&Q.picked&&Q.picked.length){
+    const p=Q.picked[0], suf=note(Q.spacer);
+    out.push([fr?"Paire RT-qPCR n° 1 — FORWARD":"RT-qPCR pair #1 — FORWARD",p.F.seq+suf],
+             [fr?"Paire RT-qPCR n° 1 — REVERSE":"RT-qPCR pair #1 — REVERSE",p.R.seq]);
+  }
+  return out;
+}
+
 export function projectSheets(){
   const fr=S.lang==="fr";
   const out=[];
@@ -47,16 +82,23 @@ export function projectSheets(){
        cannot be attributed to the rules that made it, and those rules have
        already changed once. */
     [fr?"Version du site":"Site version",versionLabel()]
-  ]);
+  ].concat(summarySequences(fr)));
 
   /* Nineteen rows of exons and nothing saying which one the guides came from:
      the Summary names it, but the sheet a reader scrolls does not. First column,
-     so it is seen before the numbers. Excel cell colours are out of reach -
-     SheetJS's community build writes no styles - so it is a word, not a fill. */
+     so it is seen before the numbers.
+     The arrow sits AFTER the words and points right, at the row it designates.
+     It was written "◀ guides dessinés ici", which points away from its own row
+     and at the sheet's edge - Olivier, with the cell circled: "la flèche doit
+     se trouver à droite du texte pointant à droite."
+     (The note that cell fills were unreachable is no longer true - index.html
+     loads xlsx-js-style, which writes them, and the Ranked guides sheet below
+     uses one. A word is kept here because the marker names a row, not a
+     verdict, and it stays legible in a CSV or a paste.) */
   if(S.exons&&S.exons.length) add(fr?"Exons":"Exons",
     [[fr?"Ciblé":"Targeted",fr?"Exon":"Exon",fr?"Transcrits":"Transcripts",fr?"Longueur":"Length",fr?"Codant":"Coding","% CDS","≢3","NMD",fr?"Domaines":"Domains",fr?"Score":"Score"]]
     .concat(S.exons.map(e=>[
-      S.exon&&e.n===S.exon.n?(fr?"◀ guides dessinés ici":"◀ guides designed here")
+      S.exon&&e.n===S.exon.n?(fr?"guides dessinés ici ▶":"guides designed here ▶")
         :(e.n===S.reco?(fr?"recommandé":"recommended"):""),
       e.n,`${e.nTx}/${e.nTot}`,e.len,e.cl,Math.round(100*e.pos)+"%",e.mod3?"oui":"non",e.nmdRisk?"risque":"ok",
       (e.dom||[]).map(d=>d.desc||d.type).join("; "),+e.score.toFixed(2)])));
@@ -72,14 +114,34 @@ export function projectSheets(){
       g.notScored?(fr?"non évalué":"not assessed"):(g.gateFail?(fr?"écarté ":"rejected ")+g.gateFail:(g.finalRank<=S.cfg.n?(fr?"choix ":"choice ")+g.finalRank:(fr?"réserve":"backup")))];
   const gHead=[[fr?"Rang":"Rank","S",`Spacer ${NUC(S.cfg&&S.cfg.nuc).spacer} nt`,"PAM",fr?"Brin":"Strand","RS2","CFD","MIT","OOF","0/1/2/3 MM",fr?"Verdict":"Verdict"]];
   if(S.final&&S.final.length){
+    /* The guide the Sanger and RT-qPCR primers were actually designed from,
+       filled green in the Spacer column. A ranked table of a dozen rows does
+       not say which line the rest of the workbook rests on, and since the
+       export question now lets the reader DESIGN FROM ANY GUIDE, it is no
+       longer safe to assume it is the one ranked first. Matched on the raw
+       spacer, not on the cell text, which carries a leading "g" when the U6
+       promoter needs one. */
+    const kept=S.final.filter(g=>g.finalRank);
+    const from=[S.primers&&S.primers.spacer,S.qpcr&&S.qpcr.spacer].filter(Boolean);
+    const gPaint=[];
+    kept.forEach((g,i)=>{ if(from.indexOf(g.spacer)>=0) gPaint.push({r:i+1,c:2,level:"pass"}); });
     add(fr?"Guides classés":"Ranked guides",
-        gHead.concat(S.final.filter(g=>g.finalRank).map(gRow)));
+        gHead.concat(kept.map(gRow)),false,gPaint);
     add(fr?"Guides écartés":"Rejected guides",
         gHead.concat(S.final.filter(g=>!g.finalRank).map(gRow)),true);
   }
-  if(!(S.final&&S.final.length)&&S.guides&&S.guides.length) add(fr?"Guides candidats":"Candidate guides",
-    [[fr?"Rang":"Rank",fr?"Brin":"Strand",`Spacer ${NUC(S.cfg&&S.cfg.nuc).spacer} nt`,"PAM","GC %","OOF",fr?"Coupure":"Cut",fr?"Critères":"Gates"]]
-    .concat(S.guides.map(g=>[g.rank,g.strand,(g.needG?"g":"")+g.spacer,g.pam,Math.round(g.gc),g.oof==null?"":Math.round(g.oof),g.cut+1,(g.fails.concat(g.warns||[]).join(",")||"ok")])));
+  /* Same green mark on the un-ranked sheet. Without a CRISPOR file this is the
+     only guide table the workbook has, and the reader's question is identical:
+     which of these lines did the primers come from. */
+  if(!(S.final&&S.final.length)&&S.guides&&S.guides.length){
+    const from=[S.primers&&S.primers.spacer,S.qpcr&&S.qpcr.spacer].filter(Boolean);
+    const cPaint=[];
+    S.guides.forEach((g,i)=>{ if(from.indexOf(g.spacer)>=0) cPaint.push({r:i+1,c:2,level:"pass"}); });
+    add(fr?"Guides candidats":"Candidate guides",
+      [[fr?"Rang":"Rank",fr?"Brin":"Strand",`Spacer ${NUC(S.cfg&&S.cfg.nuc).spacer} nt`,"PAM","GC %","OOF",fr?"Coupure":"Cut",fr?"Critères":"Gates"]]
+      .concat(S.guides.map(g=>[g.rank,g.strand,(g.needG?"g":"")+g.spacer,g.pam,Math.round(g.gc),g.oof==null?"":Math.round(g.oof),g.cut+1,(g.fails.concat(g.warns||[]).join(",")||"ok")])),
+      false,cPaint);
+  }
 
   /* Which guide these primers validate, on the first line. The sheet listed
      sequences, Tm and amplicon sizes and never named the spacer: in a workbook
