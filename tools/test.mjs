@@ -48,7 +48,7 @@ import {allIdx,guideGeom,tRunCell} from "../js/tabs/guide.js";
 import {EXON_CLEAR, bestPair, delWindow, minPossibleDel, sharedPcr} from "../js/tabs/excision.js";
 import {dimer3,primerStats} from "../js/bio/primers.js";
 import {TERMS as GTERMS, XL_LEVEL, chip as gchip, legend as glegend, tipEntries as gtips} from "../js/core/glossary.js";
-import {tMax, polyRank, typeIIS, nickFromPam, RTT_MAX as RTT_MAX_LIVE, PBS_LENGTHS, PE3_MIN, PE3_MAX, PE3_GOOD_MIN} from "../js/tabs/prime.js";
+import {tMax, polyRank, typeIIS, nickFromPam, pamDestroyed, RTT_MAX as RTT_MAX_LIVE, PBS_LENGTHS, PE3_MIN, PE3_MAX, PE3_GOOD_MIN} from "../js/tabs/prime.js";
 import {BE_EDITOR,BE_WINDOW} from "../js/tabs/base.js";
 import {CFD_MIN, scoreSet, WEIGHTS, setAside} from "../js/bio/score.js";
 import {chips} from "../js/data/variants.js";
@@ -896,6 +896,21 @@ ok("an ABE ignores C and counts A",
 ok("a clean window reports none",
    BASE.bystandersIn("ACGTGGGTGGGTGGGTGGGT",4,"cbe").length===0,
    BASE.bystandersIn("ACGTGGGTGGGTGGGTGGGT",4,"cbe"));
+
+/* The TGG twin. A CBE reaches TGG -> TGA or TGG -> TAG through the antisense C
+   at either of two adjacent bases; converting BOTH still gives TAA, a stop. So
+   when the partner sits inside the window it is not a bystander, it is a second
+   hit on the same intention. `spare` is how the caller excludes it. */
+ok("a TGG twin inside the window is a bystander when not excluded",
+   BASE.bystandersIn(sp,4,"cbe").includes(5));
+ok("the excluded twin drops out, and only it",
+   BASE.bystandersIn(sp,4,"cbe",5).join()==="6,7,8",
+   BASE.bystandersIn(sp,4,"cbe",5).join());
+ok("excluding a position outside the window changes nothing",
+   BASE.bystandersIn(sp,4,"cbe",12).join()==="5,6,7,8");
+ok("TGG offers its two stops at adjacent codon positions",
+   BASE.istopFor("TGG").map(t=>t.off).sort().join()==="1,2",
+   BASE.istopFor("TGG").map(t=>t.off).join());
 
 /* Delivery is now a choice in this tab, not a hardcoded u6. Under RNP there
    is no Pol III, so neither the T-run nor the 5' G rule applies, and a guide
@@ -3508,6 +3523,34 @@ G("Units follow the language, like the labels beside them");
   ok("no readout concatenates the unit, or translates a word while baking it",
      bad.length===0,bad);
 }
+
+G("\"PAM destroyed\" depends on the nuclease, not on a hardcoded G");
+/* The chip used to read `(d===5||d===6) && pam[d-4]==="G"`, with no reference
+   to the PAM the user chose, and judged the G->A caveat from ed.alt, which is
+   in cDNA orientation. Both are pinned here against the real patterns:
+   NGG /^.GG$/, NG /^.G./, NRN /^.[AG]./. */
+ok("SpCas9: a G->A at PAM position 2 is hit, not cleanly destroyed",
+   pamDestroyed("AGG","AAG",5,"NGG")==="weak",pamDestroyed("AGG","AAG",5,"NGG"));
+ok("SpCas9: a G->C at the same place destroys it outright",
+   pamDestroyed("AGG","ACG",5,"NGG")==="gone",pamDestroyed("AGG","ACG",5,"NGG"));
+ok("SpCas9: position 3 counts too, and NGA is the tolerated form",
+   pamDestroyed("AGG","AGA",6,"NGG")==="weak",pamDestroyed("AGG","AGA",6,"NGG"));
+ok("an unchanged PAM is never reported as destroyed",
+   pamDestroyed("AGG","AGG",5,"NGG")===null);
+ok("SpG only needs the G at position 2, so editing position 3 destroys nothing",
+   pamDestroyed("AGG","AGA",6,"NG")===null,pamDestroyed("AGG","AGA",6,"NG"));
+ok("...but SpG does lose the PAM when that position-2 G goes",
+   pamDestroyed("AGG","AAG",5,"NG")==="weak",pamDestroyed("AGG","AAG",5,"NG"));
+ok("SpRY accepts A or G at position 2, so a G->A leaves the PAM working",
+   pamDestroyed("AGG","AAG",5,"NRN")===null,pamDestroyed("AGG","AAG",5,"NRN"));
+ok("...while a G->C does break SpRY",
+   pamDestroyed("AGG","ACG",5,"NRN")==="gone",pamDestroyed("AGG","ACG",5,"NRN"));
+ok("SpRY leaves position 3 free, so an edit there is never a PAM kill",
+   pamDestroyed("AGG","AGA",6,"NRN")===null);
+ok("an edit that misses the PAM reports nothing",
+   pamDestroyed("AGG","AAG",4,"NGG")===null);
+ok("a PAM that never had a G at that position reports nothing",
+   pamDestroyed("AAG","AAA",5,"NGG")===null);
 
 G("Build stamp: a result can be attributed to the code that produced it");
 /* The whole point of a build id is that it is never stale. Checked by

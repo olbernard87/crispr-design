@@ -245,8 +245,24 @@ async function baseCase(minus){
     // 2. The target base sits at the position claimed, is a C, and is in the window.
     if(h.spacer[h.pos-1]!=="C") bad.push(`position ${h.pos} of the spacer is ${h.spacer[h.pos-1]}, not C`);
     if(h.pos<w1||h.pos>w2) bad.push(`position ${h.pos} outside the ${w1}-${w2} window`);
-    // 3. The bystanders are exactly the other C's in the window — no more, no fewer.
-    const mine=[]; for(let q=w1;q<=w2;q++) if(h.spacer[q-1]==="C"&&q!==h.pos) mine.push(q);
+    /* 3. The bystanders are the other C's in the window — except a C that
+       belongs to the SAME codon and whose conversion, on top of the intended
+       one, still leaves that codon a stop. TGG is the case: the antisense C
+       at either of two adjacent bases gives TGA or TAG, and converting both
+       gives TAA. That second C is not collateral, it is the same intention
+       reached twice. Derived here from the genetic code, not from the tool. */
+    const gOf=q=>h.strand==="+" ? h.g+(q-h.pos) : h.g-(q-h.pos);
+    const codonIdx=cds.slice((h.aa-1)*3,(h.aa-1)*3+3);
+    const twinSafe=q=>{
+      if(codonIdx.indexOf(gOf(q))<0) return false;          // not in this codon
+      const e=CHR.split("");
+      e[h.g]=h.strand==="+"?"T":"A";
+      e[gOf(q)]=h.strand==="+"?"T":"A";
+      const sq=cds.map(i=>minus?COMP[e[i]]:e[i]).join("");
+      return !!GEN[sq.slice((h.aa-1)*3,(h.aa-1)*3+3)];       // still a stop
+    };
+    const mine=[];
+    for(let q=w1;q<=w2;q++) if(h.spacer[q-1]==="C"&&q!==h.pos&&!twinSafe(q)) mine.push(q);
     if(mine.join(",")!==h.bystanders.join(",")) bad.push(`bystanders ${h.bystanders} but the window holds ${mine}`);
     // 4. Converting that C really makes the named codon a stop.
     const edited=CHR.split("");

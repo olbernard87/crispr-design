@@ -22,6 +22,24 @@ const SPACER_LEN=20;
    when the ceiling is what trimmed the screening matrix. */
 export const RTT_MAX=74;
 
+/* Does the edit destroy the PAM? Whether it does depends on the nuclease the
+   user picked, not on a hardcoded G: NGG (/^.GG$/) dies as soon as either G
+   goes, NG (/^.G./) only when the G at position 2 goes, and NRN (/^.[AG]./)
+   survives G->A outright. So the decision is pamOk against the PAM read back
+   off the EDITED protospacer strand - never ed.alt, which is in cDNA
+   orientation and disagrees with the protospacer on half the gene-strand x
+   protospacer-strand combinations.
+   Returns null when nothing happened to the PAM, "weak" when the G became an A
+   (SpCas9 tolerates NAG and NGA, so the PAM is hit rather than destroyed), and
+   "gone" otherwise. Exported so the nuclease dependence is testable. */
+export function pamDestroyed(pam,edPam,dEff,pamKind){
+  if(dEff!==5&&dEff!==6) return null;
+  const i=dEff-4;
+  if(!pam||!edPam||pam[i]!=="G"||edPam[i]==="G") return null;
+  if(pamOk(edPam,pamKind)) return null;          // still a substrate
+  return edPam[i]==="A" ? "weak" : "gone";
+}
+
 /* The PE3 secondary-nick window, and the strip inside it the 2022 protocol
    calls less good. Written as bare literals in two guards and restated in
    three tooltip sentences and the Method page, with nothing connecting them.
@@ -395,8 +413,6 @@ export async function designPrime(){
                moving the edit AWAY from the nick helps, which the old d/6 term
                actively penalised. The same screen notes G-to-A underperforms
                G-to-C and G-to-T there, since SpCas9 tolerates NAG and NGA. */
-            const pamG = (dEff===5||dEff===6) && pam[dEff-4]==="G";
-            const pamWeak = pamG && ed.kind==="sub" && ed.alt==="A";
             /* Is the EDITED allele still a substrate? Everything 5' of the nick
                is unchanged by construction, so only spacer positions 18-20 and
                the PAM can have moved. Read them back off the edited strand
@@ -409,6 +425,9 @@ export async function designPrime(){
             const edSeed = strandSeq.slice(nickIdx,nickIdx+3);
             const unSeed = unStrand.slice(nickIdx,nickIdx+3);
             const reNick = pamOk(edPam,pamKind) && edSeed===unSeed;
+            const pamState= pamDestroyed(pam,edPam,dEff,pamKind);
+            const pamG    = !!pamState;
+            const pamWeak = pamState==="weak";
             const extGC=GC(ext);
             cands.push({strand,spacer,pam,d:dEff,pbsL,PBS,rttLen,RTT,homo,
               ext, nickPlus, startsC, polyT, poly, edLen, pamG, pamWeak, extGC,
@@ -425,6 +444,21 @@ export async function designPrime(){
          needs — 67 nt for a substitution, 54 for an insertion or deletion of
          5 nt or more. Quoting a shorter reach than was searched tells the user
          to look for something the tool already looked at. */
+      /* Two different failures used to share one message. If the edit alone
+         already blows the RTT budget, no PAM helps: the flap would have to be
+         longer than a pegRNA extension can be, and sending the user to SpG or
+         SpRY asks them to re-run a search that cannot succeed. The floor is
+         the edit's own span plus the shortest homology arm this edit class
+         allows - 20 nt for an indel of 5 nt or more, so 55 nt of insertion is
+         already past 74. */
+      const floor=edLen+Math.min(...HOMO);
+      if(edLen>0&&floor>RTT_MAX){
+        const kindFr=ed.kind==="ins"?"insertion":"délétion", kindEn=ed.kind==="ins"?"insertion":"deletion";
+        $("xOut").innerHTML=`<div class="note warn">${fr
+          ?`La ${kindFr} demandée fait ${edLen} nt. Rien que pour l'écrire, le flap doit porter ces ${edLen} nt plus le bras d'homologie le plus court admis pour ce type d'édition (${Math.min(...HOMO)} nt), soit ${floor} nt — au-delà du RTT maximal de ${RTT_MAX} nt. Aucun protospacer et aucun PAM ne change cela : ce n'est pas un problème de portée, c'est la longueur de la matrice. Le prime editing simple n'est pas l'outil pour une édition de cette taille — voir twinPE et PRIME-Del (deux pegRNA), PASTE (intégrase) ou une recombinaison homologue classique.`
+          :`The requested ${kindEn} is ${edLen} nt. To write it at all the flap must carry those ${edLen} nt plus the shortest homology arm this edit class allows (${Math.min(...HOMO)} nt), i.e. ${floor} nt — beyond the maximum RTT of ${RTT_MAX} nt. No protospacer and no PAM changes that: it is not a reach problem, it is template length. Plain prime editing is not the tool for an edit this size — see twinPE and PRIME-Del (two pegRNAs), PASTE (integrase), or classical homologous recombination.`}</div>`;
+        return;
+      }
       $("xOut").innerHTML=`<div class="note warn">${fr
         ?`Aucun protospacer utilisable avec un PAM ${pamKind} ne place un nick dans les ${DMAX} nt en amont de l'édition. Cette portée n'est pas arbitraire : elle vaut le RTT maximal (${RTT_MAX} nt) moins le bras d'homologie le plus court que cette édition exige (${Math.min(...HOMO)} nt). Élargissez le PAM (SpG ou SpRY) : c'est le cas d'usage principal de ces variants en édition prime.`
         :`No usable protospacer with an ${pamKind} PAM places a nick within ${DMAX} nt upstream of the edit. That reach is not arbitrary: it is the maximum RTT (${RTT_MAX} nt) minus the shortest homology arm this edit requires (${Math.min(...HOMO)} nt). Relax the PAM (SpG or SpRY): this is the main use case for those variants in prime editing.`}</div>`;

@@ -49,11 +49,16 @@ export function istopFor(cod){
   return [];
 }
 
-/** Other editable bases inside the window, which get edited too. */
-export function bystandersIn(spacer,pos,editor){
+/** Other editable bases inside the window, which get edited too.
+ *  `spare` is a position that is editable but NOT a bystander: the twin C of
+ *  a TGG iSTOP target, whose conversion also yields a stop (TGG -> TAA). It is
+ *  a parameter rather than a filter at the call site so that the exclusion is
+ *  testable without a browser - the pipeline that computes the twin's position
+ *  needs a genome, this does not. */
+export function bystandersIn(spacer,pos,editor,spare){
   const [w1,w2]=BE_WINDOW[editor], tgt=editor==="cbe"?"C":"A";
   const out=[];
-  for(let p=w1;p<=w2;p++) if(spacer[p-1]===tgt&&p!==pos) out.push(p);
+  for(let p=w1;p<=w2;p++) if(spacer[p-1]===tgt&&p!==pos&&p!==spare) out.push(p);
   return out;
 }
 
@@ -102,13 +107,25 @@ export async function designBase(){
       for(let i=0;i+2<C.seq.length;i+=3){
         const cod=C.seq.slice(i,i+3);
         const aaN=i/3+1;
-        const push=(off,strandOfC,res)=>{
+        const push=(off,strandOfC,res,twinOff)=>{
           const mp=C.map[i+off]; if(!mp) return;
-          cands.push({g:mp.g,exon:mp.exon,aa:aaN,cdsIdx:i+off,
+          /* TGG is reached through the antisense C at EITHER of two adjacent
+             bases, so each of the two candidates sees the other sitting in
+             its editing window. Counted as a bystander it earned the row a
+             red chip and, since bystander count is the first sort key, pushed
+             the most robust iSTOP class to the bottom of the table - for an
+             edit that is harmless: converting both gives TGG -> TAA, still a
+             stop. Komor 2016 reports the deaminase is processive over the
+             window, so the double conversion is the EXPECTED outcome rather
+             than a risk. The twin's coordinate travels with the candidate and
+             is removed from its bystanders below. */
+          const tw=twinOff==null?null:(C.map[i+twinOff]||{}).g;
+          cands.push({g:mp.g,exon:mp.exon,aa:aaN,cdsIdx:i+off,twin:tw==null?null:tw,
             strand: strandOfC==="sense" ? (plusGene?"+":"-") : (plusGene?"-":"+"),
             label:`${cod} → ${res}`, kind:"istop", res});
         };
-        for(const t of istopFor(cod)) push(t.off,t.side,t.res);
+        const ts=istopFor(cod);
+        for(const t of ts) push(t.off,t.side,t.res, ts.length>1?ts.find(o=>o!==t).off:null);
       }
     }else{
       // Splice donor GT at each exon end, acceptor AG at each exon start.
@@ -123,6 +140,15 @@ export async function designBase(){
       const geneMinus = ref.strand==="-";
       const L_ACC = fr?"accepteur AG":"acceptor AG", L_DON = fr?"donneur GT":"donor GT";
       byPos.forEach((e,k)=>{
+        /* Only exons that CODE. The loop ran over every exon of the transcript,
+           so a junction lying wholly in the 3' UTR - downstream of the natural
+           stop, where destroying a splice site cannot abolish the protein -
+           was offered as a knockout target and could rank first. The iSTOP
+           branch already refuses non-coding positions, through buildCds
+           (js/bio/model.js: `if(e.cl<=0) return;`); this is the same rule.
+           No fixture caught it: tools/fixture-locus.mjs gives all three of its
+           exons a coding length. */
+        if(!(e.cl>0)) return;
         const addSite=(g1,g2,what)=>{
           for(const g of [g1,g2]){
             const ch=dna[g-a]; if(!ch) continue;
@@ -169,7 +195,12 @@ export async function designBase(){
            the version that decided which guides got demoted for bystanders.
            Verified identical before the swap: both read spacer[p-1] over
            BE_WINDOW[editor] and skip p===pos. */
-        const bys=bystandersIn(spacer,pos,editor);
+        /* The twin C of a TGG target is not a bystander: see the comment where
+           `twin` is set. Its protospacer position comes from the same
+           arithmetic that placed `pos`, so the two cannot drift apart. */
+        const twinPos = c.twin==null ? null
+          : (c.strand==="+" ? (c.twin-protoStart+1) : ((c.g+(pos-1))-c.twin+1));
+        const bys=bystandersIn(spacer,pos,editor,twinPos);
         const g={spacer,pam,strand:c.strand,cut:c.g,gc:GC(spacer),fails:[]};
         gates(g,{deliv});
         hits.push({...c,spacer,pam,pos,bystanders:bys,gc:g.gc,fails:g.fails,warns:g.warns||[],needG:!!g.needG,

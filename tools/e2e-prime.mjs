@@ -298,7 +298,7 @@ for(const c of CASES){
  * The junction is placed mid-codon by starting the CDS at 1051, so exon 1
  * carries 149 coding bases and codon 50 (CDS indices 147-149) straddles it.
  */
-async function spliceCase({label,minus,edit,expectRefusal,cdsStart,cdsEnd}){
+async function spliceCase({label,minus,edit,expectRefusal,cdsStart,cdsEnd,wantRe,wantWhat}){
   const T={chrom:"chr1",chromStart:1000,chromEnd:3700,thickStart:cdsStart,thickEnd:cdsEnd,
     strand:minus?"-":"+",name:"synth.1",geneName:"SYNTH",transcriptType:"protein_coding",
     blockCount:EX.length,chromStarts:EX.map(e=>e[0]-1000).join(",")+",",
@@ -329,8 +329,10 @@ async function spliceCase({label,minus,edit,expectRefusal,cdsStart,cdsEnd}){
   },{edit});
   if(expectRefusal){
     add(`${label}: refused`, !r.designed, r.text.slice(0,110));
-    add(`${label}: ...and says why, naming the junction`,
-        /jonction exon-exon|exon-exon junction/.test(r.text), r.text.slice(0,110));
+    add(`${label}: ...and says why, naming ${wantWhat||"the junction"}`,
+        (wantRe||/jonction exon-exon|exon-exon junction/).test(r.text), r.text.slice(0,180));
+    if(wantRe) add(`${label}: ...and does NOT blame the PAM, which cannot help here`,
+        !/SpG|SpRY|Relax the PAM|Assouplir/.test(r.text), r.text.slice(0,180));
   }else{
     add(`${label}: accepted`, r.designed, r.text.slice(0,110));
   }
@@ -400,6 +402,16 @@ for(const minus of [false,true]){
     edit:`c.${jIdx+1}_${jIdx+2}insATG`,expectRefusal:true,cdsStart,cdsEnd});
   await spliceCase({label:`${who}, deletion wholly inside the middle exon`,minus,
     edit:"c.200_205del",expectRefusal:false,cdsStart,cdsEnd});
+
+  /* An insertion longer than the RTT budget can never produce a candidate, for
+     any PAM: the flap must carry the insert plus a homology arm, and that floor
+     is 20 nt for an indel of 5 nt or more against an RTT ceiling of 74. The old
+     message blamed protospacer reach and told the user to try SpG or SpRY, which
+     cannot help. A 3xFLAG knock-in (72 nt) lands exactly here. */
+  await spliceCase({label:"a 72 nt insertion (3xFLAG) is beyond the RTT budget",
+    minus:false, edit:"c.200_201ins"+"GACTACAAAGACGATGACGATAAA".repeat(3),
+    expectRefusal:true, cdsStart, cdsEnd,
+    wantRe:/longueur de la matrice|template length/, wantWhat:"the template length, not the PAM"});
 }
 
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
