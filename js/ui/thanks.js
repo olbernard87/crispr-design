@@ -25,10 +25,10 @@ let dlg=null;          // the open dialog, while it is open
 
 const TXT={
   fr:{title:"Ce fichier vous a servi ?",
-      body:"Le site est gratuit, sans compte, sans publicité et sans serveur : tout tourne dans votre navigateur. Il n'y a donc rien à vendre et aucune donnée à revendre. S'il vous fait gagner une semaine de manip, vous pouvez soutenir son entretien — sinon, utilisez-le librement, c'est fait pour ça.",
+      body:"L'accès est gratuit, sans compte ni publicité, et le restera. Les contributions financent le domaine et le temps de développement : corriger, documenter, améliorer. Merci et bonne recherche !",
       go:"Voir comment soutenir", no:"Non merci", close:"Fermer"},
   en:{title:"Did this file help?",
-      body:"The site is free, with no account, no ads and no server: everything runs in your browser. So there is nothing to sell and no data to resell. If it saves you a week at the bench you can support its upkeep — otherwise use it freely, that is what it is for.",
+      body:"Access is free, with no account and no ads, and it will stay that way. Contributions fund the domain and the development time: fixing, documenting, improving. Thank you, and happy researching!",
       go:"How to support it", no:"No thanks", close:"Dismiss"}
 };
 
