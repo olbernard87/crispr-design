@@ -101,6 +101,13 @@ guessed.
   in `e2e-export` and `e2e-crispor` had only ever run against that stand-in.
   They now read real worksheets through `"!ref"` and `decode_range`. Keep it
   that way - a harness that reads `__aoa` is reading a stub.
+- ~~**Self-host the fonts.**~~ Done, for the same reason. IBM Plex Sans and
+  Mono ship at `vendor/fonts/`, built from the @fontsource packages with the
+  subsets and `unicode-range` Google Fonts served, so nothing renders
+  differently. Measured in a browser after the change: zero external requests,
+  six woff2 fetched (the rest are held back by `unicode-range`), and the text
+  still measures differently from serif, so it is really IBM Plex and not a
+  fallback.
 - **Run the suite on the three engines**, not just Chromium. This is the only
   guard against a whole class of defect - the horizontal overflow fixed in
   `2966b69` was invisible on Chromium and showed on WebKit alone. It cannot run

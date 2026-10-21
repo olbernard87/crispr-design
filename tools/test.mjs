@@ -1505,7 +1505,12 @@ G("Finding the gene: suggestions from the failed lookup, and nothing stored");
        the same defect as a missing one. Each is checked against the repo. */
     const USES={UCSC:()=>/ucsc/i.test(readFileSync("js/data/ucsc.js","utf8")),
                 SheetJS:()=>/XLSX\./.test(app),
-                "IBM Plex":()=>/IBM\+?Plex/i.test(html)};
+                /* Evidence moved when the fonts were self-hosted: index.html
+                   used to carry "IBM+Plex" in a Google Fonts URL. The claim is
+                   now backed by the @font-face rules the site serves itself. */
+                "IBM Plex":()=>/@font-face/.test(readFileSync("vendor/fonts.css","utf8"))
+                             && /IBM Plex Sans/.test(readFileSync("vendor/fonts.css","utf8"))
+                             && /vendor\/fonts\.css/.test(html)};
     for(const [name,used] of Object.entries(USES)){
       ok(`the credit names ${name} in both languages`,
          ["fr","en"].every(l=>T[l]["f-credit"].includes(name)),
