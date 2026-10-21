@@ -25,10 +25,10 @@ let dlg=null;          // the open dialog, while it is open
 
 const TXT={
   fr:{title:"Ce fichier vous a servi ?",
-      body:"L'accès est gratuit, sans compte ni publicité, et le restera. Les contributions financent le domaine et le temps de développement : corriger, documenter, améliorer. Merci et bonne recherche !",
+      body:"L'accès est gratuit, sans compte ni publicité, et le restera. Les contributions financent le domaine et le temps de développement : corriger, documenter, améliorer. Merci et bon CRISPR !",
       go:"Voir comment soutenir", no:"Non merci", close:"Fermer"},
   en:{title:"Did this file help?",
-      body:"Access is free, with no account and no ads, and it will stay that way. Contributions fund the domain and the development time: fixing, documenting, improving. Thank you, and happy researching!",
+      body:"Access is free, with no account and no ads, and it will stay that way. Contributions fund the domain and the development time: fixing, documenting, improving. Thank you, and good luck CRISPRing!",
       go:"How to support it", no:"No thanks", close:"Dismiss"}
 };
 
