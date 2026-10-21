@@ -36,6 +36,17 @@ import {renderExons, renderFinal, renderGateTable, renderGuides} from "./ui/rend
 import {SORT} from "./ui/sort.js";
 import {initSteps} from "./ui/steps.js";
 
+/* The Sanger and RT-qPCR designs are deterministic geometry - junction
+   placement, Tm, dimer checks - so they finish in milliseconds. Run from the
+   export dialog that meant the tab flashed past and the workbook arrived with
+   sheets nobody had seen being made. So the tab is shown WITH its result and
+   the status line says what was kept, and that stays on screen for a moment
+   before the export continues. The pause exists so the result can be read; it
+   is not there to suggest the machine was busy, and the summary it holds is
+   counted from the design, never asserted. */
+const SHOW_RESULT_MS=1400;
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+
 async function handOff(kind,spacer){
   const fr=S.lang==="fr";
   const gene=(S.cfg&&S.cfg.gene)||$("gene").value;
@@ -51,6 +62,12 @@ async function handOff(kind,spacer){
     say("stP",(fr)=>fr?`Depuis le guide ${spacer} — conception en cours…`
                 :`From guide ${spacer} — designing…`);
     await designPrimers();
+    const n=(S.primers&&S.primers.picked&&S.primers.picked.length)||0;
+    say("stP",(fr)=>n
+      ? (fr?`${n} paire${n>1?"s":""} conçue${n>1?"s":""} autour de la coupure, depuis le guide ${spacer}.`
+          : `${n} pair${n>1?"s":""} designed around the cut, from guide ${spacer}.`)
+      : (fr?"Aucune paire retenue sur ce guide." : "No pair kept on this guide."));
+    await pause(SHOW_RESULT_MS);
   }else{
     $("qGene").value=gene; $("qSpecies").value=sp; $("qSeq").value=spacer;
     rememberPrefill({qGene:gene,qSpecies:sp,qSeq:spacer});
@@ -59,6 +76,16 @@ async function handOff(kind,spacer){
     say("stQ",(fr)=>fr?`Depuis le guide ${spacer} — conception en cours…`
                 :`From guide ${spacer} — designing…`);
     await designQpcr();
+    const q=S.qpcr, np=(q&&q.picked&&q.picked.length)||0,
+          nj=(q&&q.okJunc&&q.okJunc.length)||0;
+    say("stQ",(fr)=>np
+      ? (fr?`${np} paire${np>1?"s":""} RT-qPCR conçue${np>1?"s":""} sur jonction exon-exon, depuis le guide ${spacer}.`
+          : `${np} RT-qPCR pair${np>1?"s":""} designed across an exon-exon junction, from guide ${spacer}.`)
+      : nj
+      ? (fr?`${nj} jonction${nj>1?"s":""} exon-exon utilisable${nj>1?"s":""} pour une sonde d'hydrolyse.`
+          : `${nj} usable exon-exon junction${nj>1?"s":""} for a hydrolysis probe.`)
+      : (fr?"Aucune paire retenue sur ce guide." : "No pair kept on this guide."));
+    await pause(SHOW_RESULT_MS);
   }
 }
 

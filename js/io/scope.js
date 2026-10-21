@@ -91,8 +91,14 @@ function runnable(){
    The file is still written - the other sheets in it are real - and this box
    names which analysis came back empty, says whether it even finished, and
    offers the tab that holds the reason. */
-function missed(kinds,btn){
-  if(!kinds.length||!btn||!btn.parentNode||typeof document==="undefined") return;
+/* What the run produced AND what it could not, in one box. Naming the sheets
+   that were added is the other half of naming the ones that were not: an
+   export that silently grows by two sheets is as hard to trust as one that
+   silently loses them. `added` is read from the project, so it is the sheets
+   that really reached the workbook. */
+function missed(added,kinds,btn){
+  added=added||[];
+  if((!kinds.length&&!added.length)||!btn||!btn.parentNode||typeof document==="undefined") return;
   const fr=S.lang==="fr";
   const line=k=>{
     const name=fr?RUNS[k].fr:RUNS[k].en, ran=RUNS[k].ran();
@@ -103,17 +109,21 @@ function missed(kinds,btn){
       : (ran?"The analysis ran and kept no pair: on this guide, no combination satisfies every constraint at once."
             :"The analysis did not finish.")}</div>`;
   };
+  const gained=added.length?`<div${kinds.length?' style="margin-bottom:8px"':""}><b>${fr
+      ? (added.length>1?"Feuilles ajoutées au classeur :":"Feuille ajoutée au classeur :")
+      : (added.length>1?"Sheets added to the workbook:":"Sheet added to the workbook:")
+    }</b> ${added.join(fr?", ":", ")}.</div>`:"";
   const box=document.createElement("div");
-  box.className="note warn";
+  box.className=kinds.length?"note warn":"note";
   box.setAttribute("role","note");
-  box.innerHTML=`${kinds.map(line).join("")}
-    <div style="margin-top:8px">${fr
+  box.innerHTML=`${gained}${kinds.map(line).join("")}
+    ${!kinds.length?"":`<div style="margin-top:8px">${fr
       ? `Le classeur a \u00e9t\u00e9 \u00e9crit <b>sans cette feuille</b> ; le reste de votre s\u00e9lection y est. ${
           kinds.length>1?"Chaque onglet concern\u00e9 donne sa raison exacte et ce qu'il faut changer."
                         :"L'onglet donne la raison exacte et ce qu'il faut changer."}`
       : `The workbook was written <b>without that sheet</b>; the rest of your selection is in it. ${
           kinds.length>1?"Each tab concerned gives its own reason and what to change."
-                        :"Its tab gives the exact reason and what to change."}`}</div>
+                        :"Its tab gives the exact reason and what to change."}`}</div>`}
     <div class="row" style="margin-top:10px">
       ${kinds.map(k=>`<button type="button" class="btn ghost" data-misstab="${k}">${fr
         ? `Voir l'onglet ${RUNS[k].fr}`:`Open the ${RUNS[k].en} tab`}</button>`).join("")}
@@ -207,7 +217,7 @@ function wire(){
     Promise.resolve(preparer(toRun,from)).then(()=>{
       const added=projectSheets().map(x=>x.name).filter(n=>before.indexOf(n)<0);
       exportProject(picked.concat(added),btn);
-      missed(empty(),btn);
-    }).catch(()=>{ exportProject(picked,btn); missed(empty(),btn); });
+      missed(added,empty(),btn);
+    }).catch(()=>{ exportProject(picked,btn); missed([],empty(),btn); });
   });
 }

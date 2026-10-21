@@ -236,12 +236,19 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
     window.__written=[];
     const tabBefore=document.querySelector('[role="tab"][aria-selected="true"]').dataset.tab;
     document.querySelector('#xlScope .xlrun[value="sanger"]').checked=true;
+    const t0=Date.now();
     document.querySelector('[data-xlpick="sel"]').click();
     for(let i=0;i<600;i++){ await new Promise(r=>setTimeout(r,20));
       if(window.__written.length) break; }
+    const elapsed=Date.now()-t0;
+    await new Promise(r=>setTimeout(r,300));          // let the report box land
     const S=window.__crisprDesign.S;
+    const box=[...document.querySelectorAll(".note")]
+      .map(n=>n.textContent.replace(/\s+/g," ").trim())
+      .find(t=>/ajout\u00e9e? au classeur|added to the workbook/i.test(t))||"";
     return {tabBefore, tabAfter:document.querySelector('[role="tab"][aria-selected="true"]').dataset.tab,
-            written:window.__written.slice(),
+            written:window.__written.slice(), elapsed, box,
+            status:(document.getElementById("stP").textContent||"").trim(),
             primers:S.primers&&S.primers.picked?S.primers.picked.length:0,
             pSeq:document.getElementById("pSeq").value,
             best:(S.final||[]).filter(g=>g.finalRank===1).map(g=>g.spacer)[0]};
@@ -254,6 +261,20 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
   add("...and the sheet it produced is in the file",
       ran.written.length===1&&ran.written[0].sheets.some(n=>/Sanger/i.test(n)),
       ran.written[0]&&ran.written[0].sheets);
+  /* The design is milliseconds of arithmetic, so without help the tab flashes
+     past and the workbook arrives carrying a sheet nobody saw made. Three
+     things are asserted: the result was left on screen long enough to read,
+     the status line COUNTS what was kept rather than saying "designing", and
+     the box after the export names the sheet that was added. */
+  add("...and the result is left on screen long enough to be read",
+      ran.elapsed>=1000, {elapsed:ran.elapsed});
+  add("...and the status line reports what was kept, not that it is working",
+      /\d/.test(ran.status)&&!/en cours|designing/i.test(ran.status), ran.status);
+  add("...and the count it states is the number actually kept",
+      new RegExp("(^|[^0-9])"+ran.primers+"([^0-9]|$)").test(ran.status),
+      {status:ran.status,kept:ran.primers});
+  add("...and the box after the export names the sheet that was added",
+      /Sanger/i.test(ran.box), ran.box.slice(0,160));
   add("...the result stays on its own tab, which is the point",ran.primers>0&&!!ran.pSeq,ran);
   /* The sheet listed sequences and never said which guide they validate: in a
      workbook sent to a colleague the link existed only in the order of tabs. */
