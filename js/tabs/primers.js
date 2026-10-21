@@ -210,6 +210,10 @@ export function renderPrimers(){
       ?`Parmi les ${P.picked.length} paires, c'est elle qui a ${list}.`
       :`Of the ${P.picked.length} pairs, this one has ${list}.`}</div>`;
   };
+  /* Declared ABOVE `blocks`: the cards are built eagerly by that map, so a
+     const declared further down is still in its temporal dead zone when the
+     first card asks for it, and renderPrimers throws before drawing a pair. */
+  const ucscFor=q=>`https://genome.ucsc.edu/cgi-bin/hgPcr?db=${P.species}&wp_target=genome&wp_f=${q.F.seq}&wp_r=${q.R.seq}&wp_size=4000&wp_perfect=15&wp_good=15`;
   const blocks=P.picked.map((p,i)=>{
     const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
     const ext=Math.max(15,Math.round(p.amp/1000*30));
@@ -245,6 +249,12 @@ export function renderPrimers(){
         <div>ΔTm <b>${p.dTm.toFixed(1)} °C</b></div>
         <div>${fr?"Hybridation":"Annealing"} <b>${ta} °C</b></div>
       </div>
+      <div class="row" style="margin-top:10px">
+        <a class="btn ghost mini-btn" target="_blank" rel="noopener"
+           data-ucscpair="${i}" href="${ucscFor(p)}">${fr
+          ?`Vérifier cette paire — UCSC In-Silico PCR`
+          :`Check this pair — UCSC In-Silico PCR`}</a>
+      </div>
       <div class="sorthint">${fr
         ?`Cyclage ${P.pol==="q5"?"Q5":"Phusion"} : 98 °C 30 s → 35× [98 °C 10 s, ${ta} °C 20 s, 72 °C ${ext} s] → 72 °C 2 min. Séquencer avec le primer FORWARD.`
         :`${P.pol==="q5"?"Q5":"Phusion"} cycling: 98 °C 30 s → 35× [98 °C 10 s, ${ta} °C 20 s, 72 °C ${ext} s] → 72 °C 2 min. Sequence with the FORWARD primer.`}</div>
@@ -255,7 +265,6 @@ export function renderPrimers(){
      a specificity check on an oligo he was not going to order. Both notes now
      follow the first TICKED pair, and sync() keeps them in step as the ticks
      change, so the sentence and the link always describe the same oligos. */
-  const ucscFor=q=>`https://genome.ucsc.edu/cgi-bin/hgPcr?db=${P.species}&wp_target=genome&wp_f=${q.F.seq}&wp_r=${q.R.seq}&wp_size=4000&wp_perfect=15&wp_good=15`;
   const leadIdx=()=>{const c=Array.isArray(P.chosen)?P.chosen:null; return c&&c.length?c[0]:0;};
   const pairName=(i,f)=>f?`paire n° ${i+1}`:`pair #${i+1}`;
   const lead0=leadIdx(), ucsc=ucscFor(P.picked[lead0]);
@@ -275,7 +284,15 @@ export function renderPrimers(){
            :`<b>Independent pairs.</b> The annealing sites are at least <b>${P.sep} bp</b> apart, so pairs 2 and 3 do not rest on the same sequence as pair 1. If the first fails because of a SNP, a repeat or a GC block under a primer, the others are genuine fallbacks.`)
       : (fr?`<b>Ce sont des variantes, pas des solutions de repli.</b> La fenêtre de lecture Sanger impose la position des amorces, et il n'y reste que <b>${P.sep} pb</b> d'écart entre les sites d'hybridation : les trois paires couvrent presque le même amplicon. Si la n° 1 échoue pour une raison liée à la région — répétition, bloc GC, SNP du donneur — les deux autres échoueront probablement aussi. Pour un vrai repli, visez une autre coupure ou passez par une amorce externe.`
            :`<b>These are variants, not fallbacks.</b> The Sanger read window fixes where the primers can sit, and only <b>${P.sep} bp</b> separate the annealing sites: all three pairs cover nearly the same amplicon. If pair 1 fails for a reason tied to the region — a repeat, a GC block, a donor SNP — the other two will very likely fail too. For a real fallback, target another cut site or move to an external primer.`)}</div>`}
+    <h3 style="font-size:15px;margin:18px 0 0">${fr
+      ?"Étape 1 — Conception":"Step 1 — Design"}</h3>
     ${blocks}
+    <h3 style="font-size:15px;margin:18px 0 0">${fr
+      ?"Étape 2 — Vérifier la spécificité sur UCSC In-Silico PCR"
+      :"Step 2 — Check specificity with UCSC In-Silico PCR"}</h3>
+    <div class="sorthint" style="margin-top:2px">${fr
+      ?"Chaque paire ci-dessus porte son propre lien : vérifiez celle que vous comptez commander, pas forcément la première."
+      :"Every pair above carries its own link: check the one you intend to order, not necessarily the first."}</div>
     <div class="note">${fr
       ?`<b>Avant de commander.</b> Vérifiez la spécificité de la <span id="pRefA">${pairName(lead0,true)}</span> avec <a id="pUcscA" href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a> : une seule bande attendue. Commandez en dessalé standard, échelle 25 nmol. Après PCR, contrôle sur gel 1–1,5 %, purification ExoSAP-IT ou colonne, puis Sanger avec le FORWARD. Analysez les deux traces, éditée et contrôle, dans ICE ou TIDE avec le sgRNA. Pour un knock-out par indels, une trace Sanger suffit ; pour l'édition de base ou prime, elle ne suffit pas et il faut un séquençage d'amplicon analysé par <a href="https://crispresso2.pinellolab.org/" target="_blank" rel="noopener">CRISPResso2</a>.`
       :`<b>Before ordering.</b> Check <span id="pRefA">${pairName(lead0,false)}</span> specificity with <a id="pUcscA" href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a>: a single band is expected. Order standard desalted, 25 nmol scale. After PCR, check on a 1–1.5% gel, purify with ExoSAP-IT or a column, then Sanger with the FORWARD primer. Analyse both traces, edited and control, in ICE or TIDE with the sgRNA. For an indel knockout a Sanger trace is enough; for base or prime editing it is not, and you need amplicon sequencing analysed with <a href="https://crispresso2.pinellolab.org/" target="_blank" rel="noopener">CRISPResso2</a>.`}</div>

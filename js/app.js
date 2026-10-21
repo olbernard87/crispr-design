@@ -34,6 +34,7 @@ import {designPrimers} from "./tabs/primers.js";
 import {designQpcr, verifyPrimers} from "./tabs/qpcr.js";
 import {renderExons, renderFinal, renderGateTable, renderGuides} from "./ui/render.js";
 import {SORT} from "./ui/sort.js";
+import {askCheck} from "./ui/gate.js";
 import {initSteps} from "./ui/steps.js";
 
 /* The Sanger and RT-qPCR designs are deterministic geometry - junction
@@ -46,6 +47,9 @@ import {initSteps} from "./ui/steps.js";
    counted from the design, never asserted. */
 const SHOW_RESULT_MS=1400;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
+/* Run from the export dialog the pause gives way to a real stop: ui/gate.js
+   asks the reader to run the UCSC check it cannot run itself. The pause is
+   still used when nothing is asked, so the result is readable either way. */
 
 async function handOff(kind,spacer){
   const fr=S.lang==="fr";
@@ -234,8 +238,20 @@ setPreparer(async (kinds,from)=>{
   const spacer=from||(g&&g.spacer);
   if(!spacer) return;
   const back=document.querySelector('[role="tab"][aria-selected="true"]');
-  for(const k of kinds) await handOff(k,spacer);
+  /* Each design stops for the specificity check the browser cannot run. "Skip"
+     clears `ask`, so it is not a second Validate: it answers for the rest of
+     this export too. "Cancel" returns false, and io/scope.js then writes
+     nothing - an export nobody approved should not arrive. */
+  let ask=true;
+  for(const k of kinds){
+    await handOff(k,spacer);
+    if(!ask) continue;
+    const a=await askCheck(k,S.lang==="fr");
+    if(a==="cancel"){ if(back) back.click(); return false; }
+    if(a==="skip") ask=false;
+  }
   if(back) back.click();
+  return true;
 });
 
 /* Every tab's Excel export, delegated: the buttons live inside markup each

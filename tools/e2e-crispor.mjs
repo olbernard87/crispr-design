@@ -236,18 +236,43 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
     window.__written=[];
     const tabBefore=document.querySelector('[role="tab"][aria-selected="true"]').dataset.tab;
     document.querySelector('#xlScope .xlrun[value="sanger"]').checked=true;
-    const t0=Date.now();
+    /* First, CANCEL at the check: an export nobody approved must not arrive.
+       The design itself has already run by then, so S.primers is cleared
+       afterwards to put the analysis back in the pending state and let the
+       validate path below be exercised from the same starting point. */
     document.querySelector('[data-xlpick="sel"]').click();
+    let g0=null;
+    for(let i=0;i<600;i++){ await new Promise(r=>setTimeout(r,20));
+      g0=document.querySelector('[data-gateans="cancel"]'); if(g0) break; }
+    const cancelOffered=!!g0;
+    if(g0) g0.click();
+    await new Promise(r=>setTimeout(r,400));
+    const writtenAfterCancel=window.__written.length;
+    window.__crisprDesign.S.primers=null;
+
+    document.getElementById("dlXlsx").click();        // the question closed on cancel
+    await new Promise(r=>setTimeout(r,250));
+    document.querySelector('#xlScope .xlrun[value="sanger"]').checked=true;
+    document.querySelector('[data-xlpick="sel"]').click();
+    /* The export must STOP at the specificity check and write nothing until it
+       is answered: that is the whole point of the gate. */
+    let gate=null;
+    for(let i=0;i<600;i++){ await new Promise(r=>setTimeout(r,20));
+      gate=document.querySelector("[data-gate]"); if(gate) break; }
+    const stopped=!!gate, wroteBeforeGate=window.__written.length;
+    const gateText=gate?gate.textContent.replace(/\s+/g," ").trim():"";
+    const links=[...document.querySelectorAll("[data-ucscpair]")].map(a=>a.href);
+    if(gate) gate.querySelector('[data-gateans="ok"]').click();
     for(let i=0;i<600;i++){ await new Promise(r=>setTimeout(r,20));
       if(window.__written.length) break; }
-    const elapsed=Date.now()-t0;
     await new Promise(r=>setTimeout(r,300));          // let the report box land
     const S=window.__crisprDesign.S;
     const box=[...document.querySelectorAll(".note")]
       .map(n=>n.textContent.replace(/\s+/g," ").trim())
       .find(t=>/ajout\u00e9e? au classeur|added to the workbook/i.test(t))||"";
     return {tabBefore, tabAfter:document.querySelector('[role="tab"][aria-selected="true"]').dataset.tab,
-            written:window.__written.slice(), elapsed, box,
+            written:window.__written.slice(), box, stopped, wroteBeforeGate, gateText, links,
+            cancelOffered, writtenAfterCancel,
             status:(document.getElementById("stP").textContent||"").trim(),
             primers:S.primers&&S.primers.picked?S.primers.picked.length:0,
             pSeq:document.getElementById("pSeq").value,
@@ -266,8 +291,18 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
      things are asserted: the result was left on screen long enough to read,
      the status line COUNTS what was kept rather than saying "designing", and
      the box after the export names the sheet that was added. */
-  add("...and the result is left on screen long enough to be read",
-      ran.elapsed>=1000, {elapsed:ran.elapsed});
+  add("cancelling at the specificity check offers that way out",ran.cancelOffered);
+  add("...and writes nothing at all",ran.writtenAfterCancel===0,{written:ran.writtenAfterCancel});
+  add("...and the export STOPS at the specificity check before writing anything",
+      ran.stopped&&ran.wroteBeforeGate===0,
+      {stopped:ran.stopped,writtenBefore:ran.wroteBeforeGate});
+  add("...and that box points at step 2, the check the site cannot run itself",
+      /\u00c9tape 2|Step 2/.test(ran.gateText), ran.gateText.slice(0,120));
+  add("...and every pair carries its own In-Silico PCR link, not just the first",
+      ran.links.length===ran.primers&&ran.links.every(u=>/hgPcr/.test(u)),
+      {links:ran.links.length,pairs:ran.primers});
+  add("...each pointing at that pair's own primers",
+      new Set(ran.links).size===ran.links.length, ran.links.length);
   add("...and the status line reports what was kept, not that it is working",
       /\d/.test(ran.status)&&!/en cours|designing/i.test(ran.status), ran.status);
   add("...and the count it states is the number actually kept",
@@ -310,6 +345,10 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
     if(box) box.checked=true;
     document.querySelector('[data-xlpick="sel"]').click();
     for(let i=0;i<900;i++){ await new Promise(r=>setTimeout(r,20));
+      /* Any analysis launched from the export stops for the specificity check.
+         These cases are not about the gate, so they answer it and carry on; the
+         case further up is the one that asserts on it. */
+      const g=document.querySelector('[data-gateans="ok"]'); if(g) g.click();
       if(window.__written.length) break; }
     await new Promise(r=>setTimeout(r,250));
     window.fetch=real;
@@ -352,6 +391,10 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
     if(sel&&second) sel.value=second;
     document.querySelector('[data-xlpick="sel"]').click();
     for(let i=0;i<900;i++){ await new Promise(r=>setTimeout(r,20));
+      /* Any analysis launched from the export stops for the specificity check.
+         These cases are not about the gate, so they answer it and carry on; the
+         case further up is the one that asserts on it. */
+      const g=document.querySelector('[data-gateans="ok"]'); if(g) g.click();
       if(window.__written.length) break; }
     const S=window.__crisprDesign.S;
     return {offered, box:true, choices, defaut, second,
@@ -389,6 +432,10 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
     await new Promise(r=>setTimeout(r,200));
     document.querySelector('[data-xlpick="sel"]').click();
     for(let i=0;i<600;i++){ await new Promise(r=>setTimeout(r,20));
+      /* Any analysis launched from the export stops for the specificity check.
+         These cases are not about the gate, so they answer it and carry on; the
+         case further up is the one that asserts on it. */
+      const g=document.querySelector('[data-gateans="ok"]'); if(g) g.click();
       if(window.__written.length) break; }
     const S=window.__crisprDesign.S;
     return {w:window.__written[0]||null,

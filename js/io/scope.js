@@ -214,7 +214,11 @@ function wire(){
        inferred from the sheet list: a sheet can be absent because the analysis
        found nothing OR because it was renamed, and those must not look alike. */
     const empty=()=>toRun.filter(k=>RUNS[k]&&!RUNS[k].done());
-    Promise.resolve(preparer(toRun,from)).then(()=>{
+    Promise.resolve(preparer(toRun,from)).then(go=>{
+      /* The preparer returns false when the reader cancelled at the specificity
+         check. Nothing is written then, and no report box is shown: they asked
+         for the export to stop, not for a verdict on it. */
+      if(go===false) return;
       const added=projectSheets().map(x=>x.name).filter(n=>before.indexOf(n)<0);
       exportProject(picked.concat(added),btn);
       missed(added,empty(),btn);

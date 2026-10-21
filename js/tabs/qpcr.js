@@ -527,6 +527,21 @@ export function renderQpcr(){
         <div>${fr?"En aval de la coupure de":"Downstream of cut by"} <b>${p.dCut==null?"—":p.dCut+" nt"}</b></div>
         <div>ΔTm <b>${Math.abs(p.F.tm-p.R.tm).toFixed(1)} °C</b></div>
       </div>
+      <!-- A junction-spanning pair has no genomic product by design, so the
+           genome target answers a different question from the Sanger case: it
+           says whether the pair ALSO primes somewhere in the DNA. The
+           transcript target is the one that shows a single cDNA band, and it
+           is offered for hg38 only because that is the dropdown value actually
+           measured - inventing the mouse and rat ones would be a guess. -->
+      <div class="row" style="margin-top:10px">
+        ${Q.species==="hg38"?`<a class="btn ghost mini-btn" target="_blank" rel="noopener"
+           data-ucscq="${i}" href="${pcrLink(Q.species,p.F.seq,p.R.seq,"hg38KgSeqV50")}">${fr
+          ?"Vérifier cette paire — In-Silico PCR (transcrits)"
+          :"Check this pair — In-Silico PCR (transcripts)"}</a>`:""}
+        <a class="btn ghost mini-btn" target="_blank" rel="noopener"
+           data-ucscq="${i}" href="${pcrLink(Q.species,p.F.seq,p.R.seq,"genome")}">${fr
+          ?"…et sur le génome":"…and on the genome"}</a>
+      </div>
     </div>`;
   }).join("");
   $("qOut").innerHTML=`

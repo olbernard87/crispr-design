@@ -100,12 +100,22 @@ async function qpcrCase(minus){
       foldPresent:!!det, foldOpen:det?det.open:null,
       foldText:det?(det.textContent||"").slice(0,1400):"",
       sheetHasDropped:null,
+      /* Every designed pair must carry its OWN In-Silico PCR link. The export
+         stops and asks the reader to check specificity here, and a tab that
+         offers no way to run that check makes the stop impossible to answer. */
+      ucscLinks:[...document.querySelectorAll("[data-ucscq]")].map(a=>a.href),
       picked:S.picked.map(x=>({F:x.F.seq,R:x.R.seq,amp:x.amp,fs:x.fs,re:x.re,
         gSize:x.gSize,spanning:x.spanning,arm3:x.arm3,run3:x.run3,gBlock:x.gBlock,gPartial:x.gPartial,dCut:x.dCut,
         tmF:x.F.tm,tmR:x.R.tm,intron:x.J&&x.J.intron,jat:x.J&&x.J.at}))};
   },{sp:site.spacer});
   if(!Q.picked){ add(`${who}, RT-qPCR: produced pairs`,false,Q.msg); return; }
   add(`${who}, RT-qPCR: produced pairs`,Q.picked.length>0,Q.picked.length);
+  add(`${who}, RT-qPCR: every pair carries its own In-Silico PCR link`,
+      Q.ucscLinks.length>=Q.picked.length&&Q.ucscLinks.every(u=>/hgPcr/.test(u)),
+      {links:Q.ucscLinks.length,pairs:Q.picked.length});
+  add(`${who}, RT-qPCR: ...including one against the transcripts, not only the genome`,
+      Q.ucscLinks.some(u=>/wp_target=hg38KgSeqV50/.test(u)),
+      Q.ucscLinks.slice(0,2));
 
   const {mrna,junc}=spliceMine(minus);
   add(`${who}, RT-qPCR: the tool spliced the same transcript length as the exon table gives`,
