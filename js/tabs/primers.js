@@ -139,11 +139,15 @@ export async function designPrimers(){
        pairs down together. Ask for real separation first and give up ground
        only as far as the Sanger window allows, then report what was achieved
        instead of presenting near-duplicates as backups. */
+    /* How many pairs to keep is the reader's call: three is a sensible panel to
+       order, one is enough when the budget is the constraint, five gives room
+       when the locus is awkward. Read once here so every loop below agrees. */
+    const want=Math.max(1,Math.min(5,+($("pCount")&&$("pCount").value)||3));
     const take=sep=>{
       const out=[];
       for(const p of pairs){
         if(out.every(q=>Math.abs(q.F.start-p.F.start)>=sep&&Math.abs(q.R.end-p.R.end)>=sep)) out.push(p);
-        if(out.length===3) break;
+        if(out.length===want) break;
       }
       return out;
     };
@@ -155,13 +159,13 @@ export async function designPrimers(){
     for(const sep of [80,60,45]){
       const got=take(sep);
       if(got.length>picked.length) picked=got;
-      if(picked.length===3) break;
+      if(picked.length===want) break;
     }
     if(picked.length<2){
       for(const sep of [30,25]){
         const got=take(sep);
         if(got.length>picked.length) picked=got;
-        if(picked.length===3) break;
+        if(picked.length===want) break;
       }
     }
     // Separation actually obtained, which can exceed the threshold that found it.

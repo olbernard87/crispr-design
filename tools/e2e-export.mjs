@@ -178,6 +178,32 @@ const ready=await pg.evaluate(async()=>{
 });
 add("the fixture reaches a tab with its own export button",ready.ok,ready);
 
+/* The Sanger pair count is the reader's choice. Asked for below and above the
+   default, because a selector that always returned three would satisfy a test
+   that checked one value. The design is then put back to three so every
+   assertion below sees the fixture it was written against. */
+{
+  const counts=await pg.evaluate(async({sp})=>{
+    const run=async n=>{
+      document.getElementById("pCount").value=String(n);
+      window.__crisprDesign.S.primers=null;
+      document.getElementById("pSeq").value=sp;
+      document.getElementById("goPrimers").click();
+      for(let i=0;i<600&&document.getElementById("goPrimers").disabled;i++)
+        await new Promise(r=>setTimeout(r,20));
+      await new Promise(r=>setTimeout(r,150));
+      const S=window.__crisprDesign.S.primers;
+      return {n:S&&S.picked?S.picked.length:0,
+              cards:document.querySelectorAll("[data-ucscpair]").length};
+    };
+    const one=await run(1), three=await run(3);
+    return {one,three};
+  },{sp:ready.spacer});
+  add("asking for one Sanger pair gives exactly one",counts.one.n===1,counts);
+  add("...and the tab draws exactly that many pairs",counts.one.cards===1,counts);
+  add("...while the default still gives three",counts.three.n===3,counts);
+}
+
 const opened=await pg.evaluate(async()=>{
   document.querySelector('[data-xl="primers"][data-xlmode="dl"]').click();
   await new Promise(r=>setTimeout(r,120));

@@ -110,6 +110,43 @@ async function qpcrCase(minus){
   },{sp:site.spacer});
   if(!Q.picked){ add(`${who}, RT-qPCR: produced pairs`,false,Q.msg); return; }
   add(`${who}, RT-qPCR: produced pairs`,Q.picked.length>0,Q.picked.length);
+  /* The pair count is the reader's choice now. Asked for twice: once below the
+     default and once above it, because a selector that only ever returns three
+     would pass a test that checked a single value. The vendor field is checked
+     in the same breath - it feeds the hydrolysis-probe view alone, and showing
+     "Thermo Fisher - TaqMan" beside "SYBR Green" offered a control that does
+     nothing. */
+  const counts=await pg.evaluate(async({sp})=>{
+    const run=async n=>{
+      document.getElementById("qCount").value=String(n);
+      window.__crisprDesign.S.qpcr=null;
+      document.getElementById("qSeq").value=sp;
+      document.getElementById("goQpcr").click();
+      for(let i=0;i<500&&document.getElementById("goQpcr").disabled;i++)
+        await new Promise(r=>setTimeout(r,20));
+      await new Promise(r=>setTimeout(r,60));
+      const S=window.__crisprDesign.S.qpcr;
+      return S&&S.picked?S.picked.length:0;
+    };
+    const one=await run(1), five=await run(5);
+    const chem=document.getElementById("qChem"), lab=document.getElementById("l-qvend");
+    const field=lab&&lab.closest?lab.closest("label.f"):null;
+    chem.value="sybr"; chem.dispatchEvent(new Event("change",{bubbles:true}));
+    const hiddenOnSybr=field?field.hidden:null;
+    chem.value="probe"; chem.dispatchEvent(new Event("change",{bubbles:true}));
+    const shownOnProbe=field?!field.hidden:null;
+    chem.value="sybr"; chem.dispatchEvent(new Event("change",{bubbles:true}));
+    await run(3);
+    return {one,five,hiddenOnSybr,shownOnProbe};
+  },{sp:site.spacer});
+  add(`${who}, RT-qPCR: asking for one pair gives exactly one`,counts.one===1,counts);
+  add(`${who}, RT-qPCR: asking for five gives more than the default three`,
+      counts.five>3,counts);
+  add(`${who}, RT-qPCR: the catalogue vendor is hidden under SYBR, where it does nothing`,
+      counts.hiddenOnSybr===true,counts);
+  add(`${who}, RT-qPCR: ...and shown again for a hydrolysis probe`,
+      counts.shownOnProbe===true,counts);
+
   add(`${who}, RT-qPCR: every pair carries its own In-Silico PCR link`,
       Q.ucscLinks.length>=Q.picked.length&&Q.ucscLinks.every(u=>/hgPcr/.test(u)),
       {links:Q.ucscLinks.length,pairs:Q.picked.length});

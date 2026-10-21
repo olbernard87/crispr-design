@@ -192,12 +192,16 @@ export function pickDropped(cands,picked,cap){
   return out;
 }
 
-export function pickPairs(cands){
+/* `want` defaults to 3 so every existing caller and test keeps its meaning;
+   the tab passes the reader's choice. Independence is still settled first: two
+   genuinely independent pairs beat three variants of one amplicon. */
+export function pickPairs(cands,want){
+  want=Math.max(1,Math.min(5,+want||3));
   const picked=[];
-  for(const p of cands){ if(picked.every(q=>Math.abs(q.fs-p.fs)>=FS_SEP)) picked.push(p); if(picked.length===3) break; }
+  for(const p of cands){ if(picked.every(q=>Math.abs(q.fs-p.fs)>=FS_SEP)) picked.push(p); if(picked.length===want) break; }
   const nIndependent=picked.length;
-  if(picked.length<3) for(const p of cands){
-    if(picked.length===3) break;
+  if(picked.length<want) for(const p of cands){
+    if(picked.length===want) break;
     if(picked.includes(p)) continue;
     // Not a different design if both oligos are the same sequence.
     if(picked.some(q=>q.F.seq===p.F.seq&&q.R.seq===p.R.seq)) continue;
@@ -416,7 +420,7 @@ export async function designQpcr(){
       return;
     }
     out.sort((x,y)=>x.pen-y.pen);
-    const {picked,nIndependent}=pickPairs(out);
+    const {picked,nIndependent}=pickPairs(out,+($("qCount")&&$("qCount").value)||3);
     /* Pairs the ranking pushed aside because genomic DNA would amplify. Shown
      * collapsed rather than hidden, the same way the Design tab folds rejected
      * guides: the user can still choose one knowingly, which is the only honest

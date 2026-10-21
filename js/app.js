@@ -232,6 +232,19 @@ $("cpTsv").onclick=e=>copy(toTsv(tableRows()),"st5",e.currentTarget);
 /* `from` is the spacer the reader picked in the export question. Absent - no
    choice offered, or an older caller - it falls back to the top-ranked guide,
    which is what this always did. */
+/* The catalogue vendor only ever feeds the hydrolysis-probe view: with SYBR
+   selected the site designs the primers itself and never reads it. Leaving it
+   on screen put "SYBR Green" and "Thermo Fisher - TaqMan" side by side, which
+   reads as a contradiction and is really a field that does nothing. It follows
+   the chemistry now. */
+function syncVendor(){
+  const chem=$("qChem"), lab=$("l-qvend");
+  const field=lab&&lab.closest?lab.closest("label.f"):null;
+  if(chem&&field) field.hidden=(chem.value!=="probe");
+}
+if($("qChem")) $("qChem").addEventListener("change",syncVendor);
+syncVendor();
+
 setPreparer(async (kinds,from)=>{
   const g=(S.final||[]).find(x=>x.finalRank===1)
         ||(S.guides||[]).find(x=>!x.fails.length);
