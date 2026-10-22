@@ -44,6 +44,38 @@ export const CFD_MIN=50;
 
 export const WEIGHTS={rs2:47,cfd:29,oof:24};   // 40/25/20 renormalised to 100
 
+/* What this ranking is worth against MEASURED cutting, and where it is not
+   worth anything. The Method used to list this as the project's missing
+   piece, waiting on feedback from users. It did not have to wait: the
+   measurements are published. Haeussler et al. 2016 assembled them to
+   evaluate the very predictors this tool leans on, and tools/validate-eff.mjs
+   re-runs that evaluation with the modules below.
+
+   Every figure here is produced by that harness and checked against it, so
+   the sentences on the Method page cannot drift from the measurement. The
+   harness first reproduces nine of the published correlations to within
+   0.001, because a pipeline that cannot land on a known number has no
+   business reporting a new one.
+
+   Read the numbers as they are: the score ranks weakly, which is what every
+   honest evaluation of on-target predictors finds, and the out-of-frame term
+   does not earn its place against these measurements. It was never meant to
+   predict CUTTING - it predicts what the repair does afterwards - but no
+   dataset here measures that, so the honest statement is "unvalidated, and on
+   what can be measured, slightly harmful". The CFD term is absent from these
+   figures entirely: it needs a genome-wide alignment that no harness can do
+   offline. */
+export const VALIDATION={
+  guides:18568, sets:11,        // placed in their context, across 11 datasets
+  anchor:9,                     // published correlations reproduced
+  u6Sets:5,  u6Guides:11405, u6Rs2:0.34, u6S:0.31,
+  t7Sets:4,  t7Guides:1283,  t7Rs2:0.25, t7S:0.24,
+  oofHelps:1, oofOf:9, oofCost:0.02,
+  gcSets:8,  gcWin:0.62,        // P(a guide inside the GC band beats one outside)
+  portLo:0.76, portHi:0.83, portSame:7.4, // our Bae against CRISPOR's
+  source:"crisporPaper 33a8225", on:"2026-10-23"
+};
+
 const finite=v=>v!=null&&isFinite(v);
 
 /** Min and max of one term across the set, ignoring missing values. */

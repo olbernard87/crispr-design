@@ -4,8 +4,8 @@ import {G_POSSIBLE, G_TOO_LONG, TA_QPCR, TM_MARGIN} from "../bio/gdna.js";
 import {EXON_PAD, NMD_PENULT_NT} from "../bio/model.js";
 import {END_LAST5_MAX, END_RUN_MIN, TA_BOOST} from "../bio/primers.js";
 import {tipEntries} from "./glossary.js";
-import {GC_SEVERE, NUC} from "../bio/nucleases.js";
-import {CFD_MIN} from "../bio/score.js";
+import {GC_COMFORT, GC_SEVERE, NUC} from "../bio/nucleases.js";
+import {CFD_MIN, VALIDATION, WEIGHTS} from "../bio/score.js";
 import {S} from "./state.js";
 import {BE_WINDOW, renderBase} from "../tabs/base.js";
 /* Scalars, because the Method cross-check resolves only simple ${NAME}. */
@@ -248,7 +248,24 @@ export function showTip(el){
 
 export function hideTip(){tipEl.hidden=true;}
 
-export const METHOD_IDS=["m-h1","m-p1","m-h2","m-p2","m-p3","m-h2b","m-p2b","m-r1","m-r2","m-r3","m-r4","m-h3","m-p4","m-p4b","m-h4","m-p5","m-p6","m-h5","m-p7","m-p8","m-h6","m-p9","m-h7","m-m1","m-m3","m-h9","m-p10","m-p11","m-p12","m-p13","m-h11","m-p19","m-p20","m-h12","m-p21","m-p22","m-fexon","m-h10","m-p14","m-p15","m-p16","m-p17","m-p18","m-h8","m-src2","m-src","d-h1","d-p1","d-t1","d-t2","d-t3","d-sponl","d-nb","d-nt","d-p2","f-txt"];
+/* The measured figures, destructured into NAMES so the Method text can
+   interpolate one. tools/test.mjs holds the two languages to the same numbers
+   by resolving ${NAME} against a map of constants, and that map cannot see
+   through a dotted path: ${VALIDATION.u6S} reaches it as the digits "6"
+   inside an identifier, which is how the first version of this section
+   reported twelve mismatches that were all spurious. */
+const V_GUIDES=VALIDATION.guides, V_SETS=VALIDATION.sets, V_ANCHOR=VALIDATION.anchor,
+      V_U6_SETS=VALIDATION.u6Sets, V_U6_GUIDES=VALIDATION.u6Guides,
+      V_U6_RS2=VALIDATION.u6Rs2, V_U6_S=VALIDATION.u6S,
+      V_T7_SETS=VALIDATION.t7Sets, V_T7_RS2=VALIDATION.t7Rs2, V_T7_S=VALIDATION.t7S,
+      V_OOF_HELPS=VALIDATION.oofHelps, V_OOF_OF=VALIDATION.oofOf,
+      V_OOF_COST=VALIDATION.oofCost,
+      V_GC_SETS=VALIDATION.gcSets, V_GC_WIN=VALIDATION.gcWin,
+      V_PORT_LO=VALIDATION.portLo, V_PORT_HI=VALIDATION.portHi,
+      V_PORT_SAME=VALIDATION.portSame,
+      W_CFD=WEIGHTS.cfd, GC_LO=GC_COMFORT[0], GC_HI=GC_COMFORT[1];
+
+export const METHOD_IDS=["m-h1","m-p1","m-h2","m-p2","m-p3","m-h2b","m-p2b","m-r1","m-r2","m-r3","m-r4","m-h3","m-p4","m-p4b","m-h4","m-p5","m-p6","m-h13","m-p23","m-p24","m-p25","m-p26","m-h5","m-p7","m-p8","m-h6","m-p9","m-h7","m-m1","m-m3","m-h9","m-p10","m-p11","m-p12","m-p13","m-h11","m-p19","m-p20","m-h12","m-p21","m-p22","m-fexon","m-h10","m-p14","m-p15","m-p16","m-p17","m-p18","m-h8","m-src2","m-src","d-h1","d-p1","d-t1","d-t2","d-t3","d-sponl","d-nb","d-nt","d-p2","f-txt"];
 
 const METHOD_EN={
  "m-h1":"What this site does, and what it does not",
@@ -268,6 +285,11 @@ const METHOD_EN={
  "m-h4":"The score",
  "m-p5":"Each term is normalised between 0 and 1, <b>relative to the surviving guides in this list</b>: 100 means \u201cbest of these\u201d, not \u201cgood in absolute terms\u201d. <code>RS2</code> is the Doench 2016 / Rule Set 2 score returned by CRISPOR. <code>CFD</code> is the CFD specificity score, for <i>Cutting Frequency Determination</i> (Doench 2016). <code>OOF</code> is the Bae out-of-frame score, computed here at the break. The weights are 40/25/20 renormalised to 100 after two terms were removed: <code>EXON</code> was identical for every guide inside one exon and so ranked nothing, and <code>CONC</code> broke ties on a preselection the ranking already reproduces.",
  "m-p6":"<b>What this score is not worth.</b> On-target models correlate with measured cleavage at a Spearman of about 0.4 in realistic contexts, and do not transfer between delivery contexts. The weights above are defensible, not validated. Treat the ranking as a shortlist and order at least three guides per gene.",
+ "m-h13":`What this ranking is worth, measured`,
+ "m-p23":`This page listed one gap above all others for a long time: no measured efficiency fed back into the score, so the weights stayed defensible without being validated. There was nothing to wait for — the measurements are published. Haeussler et al. 2016 assembled them to evaluate the very predictors this site leans on, and their tables are public. <code>tools/validate-eff.mjs</code> re-runs that evaluation with the modules shipped here, over <b>${qty(V_GUIDES)} guides</b> across ${V_SETS} datasets. It starts by reproducing ${V_ANCHOR} of the already-published correlations to within 0.001: a pipeline that cannot land on a known number has no business reporting a new one.`,
+ "m-p24":`<b>The result.</b> Across the ${V_U6_SETS} U6 lentiviral screens in mammalian cells — the context this site is built for, ${qty(V_U6_GUIDES)} guides — the S score ranks at a Spearman of <b>${V_U6_S}</b>, against ${V_U6_RS2} for Rule Set 2 alone. Across the ${V_T7_SETS} T7 in-vitro sets, in fish and worm, ${V_T7_S} and ${V_T7_RS2}. Read those as they are: a correlation around ${V_U6_S} carries real but weak information. It is a preselection, not a verdict. The CFD term is absent from every one of these figures, because it needs a genome-wide alignment no offline run can do.`,
+ "m-p25":`<b>Three findings.</b> First, gate G3 holds: across the ${V_GC_SETS} datasets carrying guides on both sides of the band, a guide whose GC falls between ${GC_LO}% and ${GC_HI}% beats one outside it with probability <b>${V_GC_WIN}</b>, and all ${V_GC_SETS} datasets fall the same way. Second, the Bae out-of-frame port really is CRISPOR’s model read at another position: Spearman ${V_PORT_LO} to ${V_PORT_HI} depending on the dataset, with only ${V_PORT_SAME}% of values identical to within half a point — strongly correlated, and not the same number. Third, the uncomfortable one: adding the out-of-frame term to Rule Set 2 improves the ranking on <b>${V_OOF_HELPS} dataset out of ${V_OOF_OF}</b> and costs ${V_OOF_COST} of Spearman on average. That term does not claim to predict cutting — it predicts what the repair does afterwards — and none of these datasets measures that. So the honest statement is: unvalidated, and slightly harmful on what can be measured here.`,
+ "m-p26":`<b>What this does not show.</b> Nothing about specificity: the CFD term, ${W_CFD}% of the score, is not measured at all. Nothing about the delivery you chose — every U6 set used here is a lentiviral screen, and none of them applies to RNP. And nothing causal about the weights: that Rule Set 2 alone out-ranks the full score on this data does not establish the right weighting, only that the out-of-frame term is not paying for itself against these measurements. The full detail, the procedure and the exact commit of the data are in <code>VALIDATION.md</code>, at the root of the repository.`,
  "m-h5":"Why the model depends on your delivery",
  "m-p7":"Rule Set 2 was trained on U6 lentiviral screens in mammalian cells. CRISPRscan was trained on in-vitro T7 transcription in fish embryos. Using one for the other is a category error, not an approximation. If you work with RNP, neither fits perfectly; Rule Set 2 remains the least bad.",
  "m-p8":"Delivery also changes a gate: under a U6 promoter, transcription starts poorly if the first base is not a G, and a <code>TTTT</code> in the spacer acts as a Pol-III terminator. With synthetic RNP, the initial-G constraint disappears.",

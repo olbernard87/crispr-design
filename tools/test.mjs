@@ -43,14 +43,14 @@
  * about what ships, and nothing here should be read as if it were.
  * ======================================================================== */
 
-import {gates, tRun, scanPAM, identifySite, SPACER_LENGTHS, NUCLEASES, GC_SEVERE} from "../js/bio/nucleases.js";
+import {gates, tRun, scanPAM, identifySite, SPACER_LENGTHS, NUCLEASES, GC_COMFORT, GC_SEVERE} from "../js/bio/nucleases.js";
 import {allIdx,guideGeom,tRunCell} from "../js/tabs/guide.js";
 import {DEL_HEADROOM, DEL_MAX_BASE, DEL_MIN, EXON_CLEAR, INTRON_KEEP, PAIR_SEP, bestPair, delWindow, minPossibleDel, sharedPcr} from "../js/tabs/excision.js";
 import {dimer3,primerStats} from "../js/bio/primers.js";
 import {TERMS as GTERMS, XL_LEVEL, chip as gchip, legend as glegend, tipEntries as gtips} from "../js/core/glossary.js";
 import {tMax, polyRank, typeIIS, nickFromPam, pamDestroyed, RTT_MAX as RTT_MAX_LIVE, PBS_LENGTHS, PE3_MIN, PE3_MAX, PE3_GOOD_MIN} from "../js/tabs/prime.js";
 import {BE_EDITOR,BE_WINDOW} from "../js/tabs/base.js";
-import {CFD_MIN, scoreSet, WEIGHTS, setAside} from "../js/bio/score.js";
+import {CFD_MIN, VALIDATION, scoreSet, WEIGHTS, setAside} from "../js/bio/score.js";
 import {chips} from "../js/data/variants.js";
 import {existsSync, readFileSync, readdirSync} from "fs";
 import {buildHash,storedVersion,pkgVersion} from "./stamp.mjs";
@@ -2001,7 +2001,24 @@ G("The Méthode page describes the tool that exists");
                   G_TOO_LONG, G_POSSIBLE,
                   EXON_CLEAR, INTRON_KEEP, PAIR_SEP,
                   DEL_MIN, DEL_MAX_BASE, DEL_HEADROOM,
-                  BE_W1:BE_WINDOW.cbe[0], BE_W2:BE_WINDOW.cbe[1]};
+                  BE_W1:BE_WINDOW.cbe[0], BE_W2:BE_WINDOW.cbe[1],
+                  /* The measured validation figures. js/core/tips.js
+                     destructures VALIDATION into names for exactly this map:
+                     a dotted path reaches the scan as the digits inside an
+                     identifier, not as a value. */
+                  V_GUIDES:VALIDATION.guides, V_SETS:VALIDATION.sets,
+                  V_ANCHOR:VALIDATION.anchor,
+                  V_U6_SETS:VALIDATION.u6Sets, V_U6_GUIDES:VALIDATION.u6Guides,
+                  V_U6_RS2:VALIDATION.u6Rs2, V_U6_S:VALIDATION.u6S,
+                  V_T7_SETS:VALIDATION.t7Sets, V_T7_RS2:VALIDATION.t7Rs2,
+                  V_T7_S:VALIDATION.t7S,
+                  V_OOF_HELPS:VALIDATION.oofHelps, V_OOF_OF:VALIDATION.oofOf,
+                  V_OOF_COST:VALIDATION.oofCost,
+                  V_GC_SETS:VALIDATION.gcSets, V_GC_WIN:VALIDATION.gcWin,
+                  V_PORT_LO:VALIDATION.portLo, V_PORT_HI:VALIDATION.portHi,
+                  V_PORT_SAME:VALIDATION.portSame,
+                  W_CFD:WEIGHTS.cfd,
+                  GC_LO:GC_COMFORT[0], GC_HI:GC_COMFORT[1]};
     const enText=id=>{
       const m=blk.match(new RegExp('"'+id+'":\\s*([`"])([\\s\\S]*?)\\1\\s*,'));
       return m?m[2]:null;
@@ -2020,7 +2037,13 @@ G("The Méthode page describes the tool that exists");
     };
     const numsOf=t=>{
       if(t==null) return null;
-      let x=t.replace(/\$\{(\w+)\}/g,(_,k)=>k in CONSTS?String(CONSTS[k]):"?"+k);
+      /* ...and through a formatter wrapped around one. qty() is how a count
+         is printed for the reader - "18,568" in English, "18 568" in French -
+         and an interpolation that is only a formatter around a known constant
+         still resolves to that constant. Left unhandled, ${qty(V_GUIDES)}
+         stayed in the text and the English side simply lost the number. */
+      let x=t.replace(/\$\{(?:qty\()?(\w+)\)?\}/g,
+                      (_,k)=>k in CONSTS?String(CONSTS[k]):"?"+k);
       x=x.replace(/<[^>]*>/g,"").replace(/&[a-z]+;/g,"")
          .replace(/\\u[0-9a-f]{4}/gi,"-");
       /* A leading-zero decimal is protected FIRST: the thousands rule below
@@ -2041,7 +2064,7 @@ G("The Méthode page describes the tool that exists");
        this guard, not a difference between the languages. Reported as itself. */
     const unresolved=[];
     for(const i of reachable) for(const t of [enText(i),frText(i)])
-      for(const m of String(t).matchAll(/\$\{(\w+)\}/g))
+      for(const m of String(t).matchAll(/\$\{(?:qty\()?(\w+)\)?\}/g))
         if(!(m[1] in CONSTS)) unresolved.push(i+":"+m[1]);
     ok("every constant the Method text interpolates is known to this check",
        unresolved.length===0,

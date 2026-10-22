@@ -1,0 +1,146 @@
+# What this ranking is worth, measured
+
+The Method page used to list one missing piece above all others: *no measured
+efficiency feeds back into the score, so the weights are defensible without
+being validated.* That was written as something to wait for — feedback from
+people using the tool.
+
+It did not have to be waited for. The measurements are already published.
+Haeussler et al. 2016 (*Genome Biol* 17:148) assembled them precisely to
+evaluate the predictors this tool leans on, and the tables are public.
+
+`tools/validate-eff.mjs` re-runs that evaluation against **the shipped
+modules** — `js/bio/seq.js` for the Bae out-of-frame score, `js/bio/score.js`
+for the ranking itself — and reports what comes out.
+
+## How to reproduce
+
+```
+git clone https://github.com/maximilianh/crisporPaper
+node tools/validate-eff.mjs --data=crisporPaper/effData
+```
+
+The data is **not** vendored here. `crisporPaper` carries no licence file, so
+redistributing its tables inside this repository would be granting a licence
+nobody gave. The figures below come from commit `33a8225c7bc3be7f937786f6b151ffa7d7e29e84`,
+run on 2026-10-23.
+
+## The harness is anchored before it is believed
+
+A pipeline that cannot land on a number somebody already published has no
+business reporting a new one. So the first thing the harness does is
+reproduce the evaluation's own Spearman correlations for the Doench/Fusi
+score (Rule Set 2), reading them from `out/effScoreComp.tsv`:
+
+| dataset | published | here | Δ |
+|---|---|---|---|
+| doench2014-Hs | 0.657 | 0.657 | 0.0005 |
+| wang2015_hg19 | −0.168 | −0.168 | 0.0003 |
+| hart2016-Hct1161lib1Avg | 0.369 | 0.369 | 0.0004 |
+| xu2015TrainHl60 | 0.485 | 0.485 | 0.0002 |
+| chari2015Train293T | 0.381 | 0.381 | 0.0004 |
+| morenoMateos2015 | 0.120 | 0.120 | 0.0005 |
+| varshney2015 | 0.219 | 0.219 | 0.0002 |
+| gagnon2014 | 0.104 | 0.104 | 0.0002 |
+| farboud2015 | 0.541 | 0.541 | 0.0004 |
+
+Nine datasets, largest deviation 0.0005. Locating the 23-mer in its context,
+placing the cut three bases 5′ of the PAM, and reading the columns are all
+done the way the evaluation did them.
+
+**One correction was needed to get there, and it mattered.** A dropout screen
+reports a log fold change: an *effective* guide kills the cell, so the number
+goes **down**. Read as if higher meant better, `xu2015TrainHl60` gives −0.485
+— which is what the first run of this harness produced. The authors' own
+figure axis for that set reads `-log2 sgRNA fold change`
+(`compEffScores.py:195`), and their published value is +0.485. The orientation
+is declared per dataset in the harness, with that citation.
+
+## What the ranking is worth
+
+All figures over **anchored datasets only** — a set this harness reads
+differently from the evaluation that produced it would hide exactly inside a
+mean. `doench2016_hg19` and `xu2015TrainKbm7` are reported per-dataset but
+left out of the means.
+
+The **CFD term is absent from every figure here**: it needs a genome-wide
+alignment that no offline harness can do. `scoreSet` is called with `cfd`
+missing, which is not a special path — it is exactly what the site does when a
+pasted Guides file carries no CFD column, and the remaining weights are
+renormalised.
+
+| | sets | guides | Rule Set 2 | score S | out-of-frame alone |
+|---|---|---|---|---|---|
+| U6 lentiviral, mammalian cells | 5 | 11,405 | **0.345** | **0.312** | −0.020 |
+| T7 in vitro, fish and worm embryos | 4 | 1,283 | 0.246 | 0.236 | −0.011 |
+
+18,568 guides placed across 11 datasets.
+
+**Read that as it is.** A Spearman near 0.31 means the ranking carries real
+but weak information: it is a preselection, not a verdict, which is what the
+Method already says and what every honest evaluation of on-target predictors
+finds.
+
+## Three findings worth acting on
+
+### The out-of-frame term does not earn its 24 %
+
+Adding the out-of-frame term to Rule Set 2 improves the ranking on **1 of 9**
+anchored datasets, and costs **0.023** of Spearman on average.
+
+This is not quite the indictment it looks like. The term was never meant to
+predict *cutting* — it predicts what the repair does afterwards. No dataset
+here measures that. So the honest statement is: **unvalidated, and on what can
+be measured, slightly harmful.** Whether to keep it, reweight it or drop it is
+a scientific decision, and this file does not take it.
+
+### Gate G3 (GC 35–75 %) is supported
+
+Across the 8 datasets that contain guides on both sides of the band, a guide
+*inside* it out-performs one outside **62 %** of the time (mean of the
+per-dataset common-language effect size; 0.5 would mean the band separates
+nothing). **8 of 8** datasets fall on the same side.
+
+| dataset | inside | outside | P(inside > outside) |
+|---|---|---|---|
+| doench2016_hg19 | 3449 | 355 | 0.634 |
+| doench2014-Hs | 778 | 103 | 0.709 |
+| xu2015TrainHl60 | 1993 | 83 | 0.651 |
+| xu2015TrainKbm7 | 1993 | 83 | 0.666 |
+| chari2015Train293T | 1183 | 51 | 0.545 |
+| morenoMateos2015 | 987 | 33 | 0.567 |
+| gagnon2014 | 105 | 6 | 0.664 |
+| farboud2015 | 45 | 5 | 0.549 |
+
+### The Bae port is the same model read at a different position
+
+`js/io/crispor.js` says in prose that our out-of-frame score and CRISPOR's are
+the same model answering at different positions — CRISPOR splits at the first
+base of the PAM, this tool splits at the double-strand break three nucleotides
+upstream. That claim is now measured on 18,568 real sequences: Spearman
+**0.756 to 0.825** across the 11 datasets, with only **7.4 %** of values
+agreeing to within half a point.
+
+Strongly correlated, and not the same number. Both halves of the claim hold.
+
+## What this does NOT show
+
+- **Nothing about specificity.** The CFD term, 29 % of the score, is not
+  measured here at all.
+- **Nothing about the delivery the user chose.** Every anchored U6 set is a
+  lentiviral screen in mammalian cells. For RNP, no dataset here applies.
+- **Nothing causal about the weights.** That Rule Set 2 alone out-ranks the
+  full S score on these datasets does not establish the best weighting; it
+  establishes that the out-of-frame term is not paying for itself *against
+  these measurements*.
+- **The T7 sets are a weak negative control.** 0.246 against 0.345 is lower,
+  but with four small datasets and `farboud2015` (n = 50) at 0.541 the
+  variance is large. The clearest single comparison is the largest T7 set,
+  `morenoMateos2015` (n = 1020) at 0.120.
+
+## Where the numbers live
+
+`VALIDATION` in `js/bio/score.js`, at the precision the Method page displays
+them. The harness checks every one of them against its own run and exits
+non-zero on any drift, so a sentence on the site cannot quietly stop matching
+the measurement behind it.
