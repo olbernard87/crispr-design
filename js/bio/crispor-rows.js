@@ -100,6 +100,18 @@ export function guideRows(raw){
   return map.size?map:null;
 }
 
+/* Below this CFD a predicted off-target is not worth reporting as one.
+   Haeussler et al. 2016 (Genome Biol 17:148), the independent evaluation of
+   625 experimentally validated off-targets behind CRISPOR itself, measured
+   this exact operating point: "adding a minimal CFD off-target score of 0.023
+   decreases false positives by 57 % while reducing true positives by only
+   2 %. At this cutoff, no off-targets with a modification frequency >1 % are
+   missed." The same analysis puts CFD ahead of MIT, CCTop and CROP-IT at
+   telling validated sites from false positives (AUC 0.91 against 0.87).
+   Without this floor a site the model scores at 0.000 - predicted not to cut
+   at all - demoted a guide exactly as hard as one scored at 0.550. */
+export const EXON_CFD_MIN=0.023;
+
 /** The Off-targets file, aggregated per spacer. Only this file carries the
  *  per-mismatch breakdown and the exonic hits. */
 export function offtargetRows(text){
@@ -136,9 +148,14 @@ export function offtargetRows(text){
     if(mm===3 && iL>=0){
       const d=String(c[iL]||"").trim();
       if(/^exon/i.test(d)){
+        const cfd=iC>=0?parseFloat(c[iC]):NaN;
+        /* A site below the floor is not counted and not named: it is noise the
+           evaluation above says to discard, and counting it demoted guides for
+           sites predicted not to cut. When the file carries no CFD column at
+           all the site is kept, because silence is not evidence of absence. */
+        if(isFinite(cfd)&&cfd<EXON_CFD_MIN) continue;
         a.exon3++;
         const g=d.replace(/^exon[:\s]*/i,"").split(/[\s,;(]/)[0].trim();
-        const cfd=iC>=0?parseFloat(c[iC]):NaN;
         if(g&&!/^\d+$/.test(g)){
           const seen=a.exon3Hits.find(x=>x.g===g);
           /* Keep the WORST score for a gene hit more than once: the question is
@@ -156,6 +173,9 @@ export function offtargetRows(text){
     const a=agg[k];
     a.exon3Hits.sort((x,y)=>(y.cfd==null?-1:y.cfd)-(x.cfd==null?-1:x.cfd));
     a.exon3Genes=a.exon3Hits.map(x=>x.g);
+    /* The single worst exonic site, which is what a reader actually weighs:
+       one site at 0.55 is a different experiment from eight at 0.05. */
+    a.exonWorst=a.exon3Hits.length?a.exon3Hits[0].cfd:null;
   }
   return Object.keys(agg).length?agg:null;
 }

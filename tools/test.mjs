@@ -3566,7 +3566,7 @@ G("An exonic off-target is a name AND a number");
    One is predicted inactive, the other is a likely cut, and they read alike -
    which nearly cost the cleaner guide its place. */
 {
-  const {offtargetRows,lookupRow}=await import("../js/bio/crispor-rows.js");
+  const {offtargetRows,lookupRow,EXON_CFD_MIN}=await import("../js/bio/crispor-rows.js");
   const H="guideId\tguideSeq\tmismatchCount\tcfdOfftargetScore\tlocusDesc";
   const R=[
     ["g1","AAAACCCCGGGGTTTTACGT\tTGG",3,"0.000","exon:MAPK13"],
@@ -3578,18 +3578,25 @@ G("An exonic off-target is a name AND a number");
   const map=offtargetRows([H].concat(R).join("\n"));
   const row=lookupRow(map,"AAAACCCCGGGGTTTTACGT");
   ok("the exonic hits carry their CFD, not only a gene name",
-     !!(row&&row.exon3Hits&&row.exon3Hits.length===3
+     !!(row&&row.exon3Hits&&row.exon3Hits.length===2
         &&row.exon3Hits.every(h=>typeof h.cfd==="number")),
      row&&row.exon3Hits);
   ok("...ordered worst first, so the chip shows what matters",
-     row.exon3Hits.map(h=>h.g).join(",")==="CDKL3,MAPK1,MAPK13",
+     row.exon3Hits.map(h=>h.g).join(",")==="CDKL3,MAPK1",
      row.exon3Hits.map(h=>h.g+":"+h.cfd).join(" "));
-  ok("...and a CFD of zero is kept, not dropped as falsy",
-     row.exon3Hits[2].g==="MAPK13"&&row.exon3Hits[2].cfd===0,
-     row.exon3Hits[2]);
+  /* The floor is the whole point: a site the model scores at 0.000 is
+     predicted not to cut, and counting it demoted a guide exactly as hard as
+     a site scored at 0.550. Haeussler 2016 measured 0.023 as the cutoff that
+     drops 57 % of false positives for 2 % of true ones. */
+  ok("...a site below the CFD floor is not reported at all",
+     row.exon3Hits.every(h=>h.g!=="MAPK13")&&row.exon3===2,
+     {hits:row.exon3Hits,exon3:row.exon3});
+  ok("...and the floor is the published one, not a round number",
+     EXON_CFD_MIN===0.023,EXON_CFD_MIN);
+  ok("...the worst exonic site is reported, since one at 0.55 is not eight at 0.05",
+     row.exonWorst===0.55,row.exonWorst);
   ok("...exon3Genes follows the same order, so chip and tooltip agree",
      row.exon3Genes.join(",")===row.exon3Hits.map(h=>h.g).join(","));
-  ok("only 3-mismatch exonic hits are counted",row.exon3===3,row.exon3);
 }
 
 G("Build stamp: a result can be attributed to the code that produced it");
