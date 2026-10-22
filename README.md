@@ -81,15 +81,17 @@ numbers, the procedure, the datasets and what none of it shows.
 
 If this tool contributed to published work, cite it. `CITATION.cff` at the
 root carries the reference, which is what GitHub's **Cite this repository**
-button renders as APA and BibTeX. The footer of the site copies the same line
-with the running build in it:
+button renders as APA and BibTeX. The site's footer button **Copy the
+citation** hands over the same line with the running build in it:
 
 > Bernard O. crispr-design: guide RNA design in the browser. Version 1.0.0
 > (build …, …). https://crispr-design.fr
 
 State both numbers. The **version** is what the reference names; the **build**
 is a hash of every source file, so it pins the exact code a result came from
-even between releases. Every exported workbook carries both.
+even between releases. The footer itself shows only the version — a hash is
+not something a reader cites — so the build comes from that button, or from
+any exported workbook, which carries both.
 
 **There is no DOI yet, and no placeholder pretending otherwise.** Archiving a
 release on Zenodo (which hooks onto GitHub releases) mints one, and makes the
