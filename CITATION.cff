@@ -1,0 +1,49 @@
+cff-version: 1.2.0
+title: "crispr-design: guide RNA design in the browser"
+message: >-
+  If you use this tool in published work, please cite it. State the version
+  AND the build shown in the site footer: the version is what this reference
+  names, the build pins the exact code a result came from.
+type: software
+authors:
+  - family-names: Bernard
+    given-names: Olivier
+    orcid: ""
+repository-code: "https://github.com/olbernard87/crispr-design"
+url: "https://crispr-design.fr"
+abstract: >-
+  A single self-contained page that designs guide RNAs for CRISPR
+  experiments: constitutive-exon selection, protospacer scanning for seven
+  nucleases, sequence gates, out-of-frame and repair-outcome prediction,
+  validation primers for Sanger and RT-qPCR, base editing, prime editing and
+  two-guide exon excision. No build step, no server, no account, no tracking;
+  every calculation runs in the browser. Off-target specificity is delegated
+  to CRISPOR, whose result files the page reads back in.
+keywords:
+  - CRISPR
+  - guide RNA
+  - sgRNA design
+  - genome editing
+  - base editing
+  - prime editing
+license: Apache-2.0
+version: "1.0.0"
+date-released: "2026-10-22"
+# DOI: archive a release on Zenodo and put the concept DOI here, then set the
+# same value in js/ui/cite.js. Until then there is no DOI, and inventing one
+# would be worse than having none.
+references:
+  - type: article
+    title: >-
+      Evaluation of off-target and on-target scoring algorithms and
+      integration into the guide RNA selection tool CRISPOR
+    authors:
+      - family-names: Haeussler
+        given-names: Maximilian
+    journal: Genome Biology
+    volume: "17"
+    year: 2016
+    doi: 10.1186/s13059-016-1012-2
+    notes: >-
+      Off-target scoring, the CFD floor used here, and the measured
+      efficiency datasets this tool is validated against (see VALIDATION.md).

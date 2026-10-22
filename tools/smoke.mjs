@@ -492,6 +492,24 @@ const ui=await pg.evaluate(async()=>{
     }
   }
 
+  /* The citation button, same clipboard path. A line a reader pastes into a
+     methods section is a deliverable like any other. */
+  {
+    let got=null;
+    Object.defineProperty(navigator,"clipboard",
+      {value:{writeText:t=>{got=t;return Promise.resolve();}},configurable:true});
+    const c=document.getElementById("f-cite-copy");
+    out.citeButtonExists=!!c;
+    if(c){
+      c.click();
+      await new Promise(r=>setTimeout(r,150));
+      out.citeCopied=typeof got==="string"&&got.length>40;
+      out.citeHasAuthor=!!got&&/Bernard O\./.test(got);
+      out.citeHasBuild=!!got&&/build [0-9a-f]{6,}/.test(got);
+      out.citeNoFakeDoi=!!got&&!/doi\.org/.test(got);
+    }
+  }
+
   /* The defect the probe above uncovered, pinned on its own. S.exon is set
      before the sequence is fetched, so a failed UCSC call leaves it standing
      with S.seq null - and every later language switch went through
@@ -593,6 +611,10 @@ add("...and the error that had just been thrown",ui.reportHasError,ui);
 add("...and the two questions the reader has to answer",ui.reportHasPrompt,ui);
 add("...in the language on screen, not the one it was written in",
     ui.reportFollowsLanguage,ui);
+add("the citation button is on the page",ui.citeButtonExists,ui);
+add("...and copies a line naming the author and the build",
+    ui.citeCopied&&ui.citeHasAuthor&&ui.citeHasBuild,ui);
+add("...with no DOI in it, because there is not one yet",ui.citeNoFakeDoi,ui);
 add("a language switch survives an exon whose sequence never loaded",
     ui.langSwitchSurvivesHalfLoadedExon,ui);
 add("...and the CRISPOR box says what happened instead of keeping stale text",

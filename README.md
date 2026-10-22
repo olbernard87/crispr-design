@@ -67,6 +67,37 @@ await VERIFY.all()
 all four edit kinds, plus six malformed inputs that must stay refused.
 Anything other than `failed: 0` is a regression.
 
+### Against measured efficiency
+
+`tools/validate-eff.mjs` is a different question: not "is the code correct"
+but "is the ranking worth anything". It re-runs the published evaluation of
+on-target predictors against the shipped modules, over 18,568 guides. It
+first reproduces nine already-published correlations to within 0.001, then
+reports what the score is worth — including the finding that the
+out-of-frame term does not pay for itself. **`VALIDATION.md`** holds the
+numbers, the procedure, the datasets and what none of it shows.
+
+## Citing it
+
+If this tool contributed to published work, cite it. `CITATION.cff` at the
+root carries the reference, which is what GitHub's **Cite this repository**
+button renders as APA and BibTeX. The footer of the site copies the same line
+with the running build in it:
+
+> Bernard O. crispr-design: guide RNA design in the browser. Version 1.0.0
+> (build …, …). https://crispr-design.fr
+
+State both numbers. The **version** is what the reference names; the **build**
+is a hash of every source file, so it pins the exact code a result came from
+even between releases. Every exported workbook carries both.
+
+**There is no DOI yet, and no placeholder pretending otherwise.** Archiving a
+release on Zenodo (which hooks onto GitHub releases) mints one, and makes the
+reference survive the domain lapsing — which matters, because a methods
+section outlives a website. Once it exists, two places change and nothing
+else: the `DOI:` line in `CITATION.cff`, and the `DOI` constant in
+`js/ui/cite.js`.
+
 ## Licence
 
 Apache License, Version 2.0 — see `LICENSE`. Copyright 2026 Olivier Bernard.

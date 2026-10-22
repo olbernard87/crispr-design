@@ -26,6 +26,7 @@ import {loadCrisporFile, loadOfftargetFile, parseCrispor} from "./io/crispor.js"
 import {fitCols, paintSheet, sheetFor, tableRows} from "./io/export.js";
 import {thanks} from "./ui/thanks.js";
 import {buildReport, installErrorCapture} from "./ui/report.js";
+import {buildCitation} from "./ui/cite.js";
 import {askScope, setPreparer} from "./io/scope.js";
 import {designBase} from "./tabs/base.js";
 import {designExcision} from "./tabs/excision.js";
@@ -441,6 +442,10 @@ installErrorCapture(window);
    not give it one. The reader holds the text and decides. */
 { const b=$("f-report");
   if(b) b.onclick=e=>copy(buildReport(S.lang==="fr"),"st1",e.currentTarget); }
+/* The footer asks to be cited and used to offer only a build hash, which
+   names no author, no title and no year. */
+{ const c=$("f-cite-copy");
+  if(c) c.onclick=e=>copy(buildCitation(),"st1",e.currentTarget); }
 renderGateTable();
 /* initSteps BEFORE setStep: setStep now announces step:activate, and the
    listener that re-opens a folded step is registered by initSteps. In the

@@ -2900,6 +2900,51 @@ G("A problem report a stranger can produce, and this author can reproduce from")
   Object.assign(ST,keep);
 }
 
+G("Something to cite, and nothing pretending to be a DOI");
+/* The footer has asked to be cited for a long time under a build hash alone.
+   A hash pins a RESULT to code; it names no author, no title and no year, and
+   it resolves to nothing once a domain lapses - which a methods section
+   outlives. */
+{
+  const C=await import("../js/ui/cite.js");
+  const v=storedVersion();
+  const line=C.buildCitation();
+  ok("the citation names the author, the title and the year",
+     line.startsWith(C.AUTHOR)&&line.includes(C.TITLE)&&line.includes(v.date),line);
+  ok("...and carries BOTH the version and the build",
+     line.includes(v.version)&&line.includes(v.build),line);
+  ok("...and, with no DOI, points at the site rather than nowhere",
+     C.DOI===null&&line.trim().endsWith(C.HOME),line);
+  /* The branch nobody can exercise while DOI is null is exactly the one that
+     will be wrong on the day it is set. */
+  const withDoi=C.citationLine({version:"1.2.0",build:"abc123",date:"2027-01-01",
+                                doi:"10.5281/zenodo.1234567"});
+  ok("...and a DOI, once set, replaces the bare URL",
+     withDoi.endsWith("https://doi.org/10.5281/zenodo.1234567")
+     &&!withDoi.includes(C.HOME),withDoi);
+  ok("...while an unreleased tree says so instead of claiming a version",
+     /Unreleased/.test(C.citationLine({version:"0.0.0",build:"x",date:"d"})));
+  /* A citation file that drifts from the code is worse than none: it is the
+     one a reader trusts without checking. */
+  const cff=readFileSync("CITATION.cff","utf8");
+  const field=k=>{const m=cff.match(new RegExp("^"+k+':\\s*"?([^"\\n]+)"?',"m"));
+                  return m?m[1].trim():null;};
+  ok("CITATION.cff names the same version as package.json",
+     field("version")===pkgVersion(),{cff:field("version"),pkg:pkgVersion()});
+  ok("...and the same release date as the build stamp",
+     field("date-released")===v.date,{cff:field("date-released"),stamp:v.date});
+  ok("...and the same licence as LICENSE and package.json",
+     field("license")==="Apache-2.0",field("license"));
+  /* The two places a DOI has to be set must never disagree - one of them
+     saying a DOI exists while the other does not is how a wrong reference
+     gets copied into a paper. */
+  const cffHasDoi=/^doi:/mi.test(cff);
+  ok("...and neither file claims a DOI the other does not have",
+     cffHasDoi===(C.DOI!==null),{cff:cffHasDoi,code:C.DOI});
+  ok("...with no placeholder DOI sitting in the file",
+     !/10\.5281\/zenodo\.(x|0|1234567|NNNN)/i.test(cff),cff.slice(0,0));
+}
+
 G("The licence is one answer, given the same way everywhere");
 /* Three places say what a reader may do with this code - LICENSE, the
    package metadata, and the footer - and a project that disagrees with itself
