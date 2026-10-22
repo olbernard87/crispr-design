@@ -1316,9 +1316,11 @@ const guide=(rank,score,spacer,exonN,genes,worst)=>({finalRank:rank,S:score,spac
   cut:100,gc:55,rs2:43,cfd:95,mit:95,oofFinal:65,mm:[0,0,0,4],exonN,exonGenes:genes,
   exonWorst:worst==null?(exonN?0.5:null):worst,needG:false});
 function seedDesign(){
-  ST.cfg={gene:"RHO",species:"hg38",n:3,deliv:"rnp",nuc:"spcas9"};
+  ST.cfg={gene:"RHO",species:"hg38",n:3,deliv:"rnp",nuc:"spcas9",annot:"gencode"};
   ST.exon={n:3,nTx:10,nTot:15,len:200,pos:0.24};
-  ST.ref={chrom:"chr15"};
+  /* The provenance of the numbering, which the sheet now has to carry. */
+  ST.ref={chrom:"chr15",name:"ENST00000296271.5"};
+  ST.src="GENCODE"; ST.fetched="2026-10-23";
   ST.final=[guide(1,76,"TGTGGCAATAGTCCGGCCTT",0,[]),
             guide(2,24,"AGCAAGTTACCTTTATAGGT",0,[]),
             guide(3,37.7,"TGCAGCCTGTGGCAATAGTC",1,["STAC"]),
@@ -1362,6 +1364,33 @@ ok("the paralogue NAMES reach the file, not just the count",
   ok("the workbook prints the worst exonic CFD the ranking orders on",
      wCol>exonCol&&t[1][wCol]===""&&t[3][wCol]===0.5,
      {wCol,clean:t[1][wCol],risky:t[3][wCol]}); }
+/* An exon number is meaningless without the catalogue that assigned it. The
+   Method says so itself - the catalogue changes the reference transcript, the
+   numbering and the constitutivity - and the sheet used to print "Exon 3" and
+   stop there. A workbook read in two years, against a newer GENCODE release,
+   could not be checked against anything. */
+{
+  const col=n=>t[0].indexOf(n);
+  const iE=col("Exon"), iA=col("Annotation"),
+        iT=col("Transcrit de référence"), iD=col("Données UCSC lues le");
+  ok("the sheet names the catalogue that numbered the exon",
+     iA===iE+1&&t[1][iA]==="GENCODE",{iE,iA,v:t[1]&&t[1][iA]});
+  ok("...the reference transcript the numbering is relative to",
+     iT===iA+1&&t[1][iT]==="ENST00000296271.5",t[1]&&t[1][iT]);
+  ok("...and the day the catalogue was read, since UCSC serves no version",
+     iD===iT+1&&/^20\d\d-\d\d-\d\d$/.test(t[1][iD]),t[1]&&t[1][iD]);
+  ok("...on every row, not only the first",
+     t.slice(1).every(r=>r[iA]==="GENCODE"&&r[iT]&&r[iD]),
+     t.slice(1).map(r=>[r[iA],r[iT],r[iD]].join("|")).join(" ; "));
+  /* And it must degrade to empty rather than to a guess: a session that never
+     recorded the date must not print today's. */
+  { const keep=ST.fetched; ST.fetched=null;
+    const blank=EX.tableRows();
+    ST.fetched=keep;
+    ok("...and says nothing rather than inventing a date it does not have",
+       blank[1][iD]==="",blank[1][iD]); }
+}
+
 /* The Design sheet once set column widths by hard-coded index, so inserting
    Verdict silently widened the wrong two columns. Whatever picks the wide
    columns must find them by name. */

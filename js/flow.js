@@ -49,6 +49,15 @@ export async function runGene(){
     const other=primary==="GENCODE"?"RefSeq Curated":"GENCODE";
 
     S.tx=sets[primary]; S.src=primary;
+    /* WHEN the catalogue was read, not just which one. A transcript catalogue
+       is versioned and it moves: the Method says so a few lines down - "le
+       catalogue change le transcrit de reference, la numerotation et la
+       constitutivite". An exported workbook therefore names an exon number
+       whose meaning depends on a release, and without the date nobody can say
+       which release that was. UCSC's API serves the current track and does not
+       report its version, so the date of the read is the closest honest
+       answer: it pins the question to a day a reader can go back to. */
+    S.fetched=new Date().toISOString().slice(0,10);
     // Official spelling from the annotation, not the user's typing.
     S.cfg.gene=canonSymbol(S.tx,gene);
     /* Remembered only once the annotation has confirmed it, in the spelling

@@ -15,9 +15,20 @@ export function tableRows(){
      without it is uninterpretable six months later, and two workbooks from
      the same CRISPOR file can disagree with nothing on the page to say why. */
   const floor=exonMinWords(fr);
+  /* WHICH catalogue numbered this exon, WHICH transcript it is relative to,
+     and WHEN it was read. The sheet gave "Exon 3" and nothing else, while the
+     Method states plainly that the catalogue changes the reference transcript,
+     the numbering AND the constitutivity. So the one artefact that leaves the
+     browser named an exon whose meaning it did not record: in two years, with
+     a newer GENCODE release, nobody can say what "exon 3" meant here. The
+     date is the honest proxy for a release - UCSC's API serves the current
+     track and does not report a version. */
+  const annot=S.src||(S.cfg.annot==="refseq"?"RefSeq Curated":"GENCODE");
+  const refTx=(S.ref&&S.ref.name)||"";
+  const fetched=S.fetched||"";
   const hdr=fr
-   ?["Rang","Verdict","Score S","Gène","Espèce","Génome","Exon","Transcrits ciblés","Longueur exon","% CDS","Brin","Chrom","Coupure (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt À COMMANDER`,"PAM NGG — NE PAS COMMANDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM",`Off-targets exoniques (${floor})`,"Pire CFD exonique","Délivrance","Nucléase","Source des scores"]
-   :["Rank","Verdict","Score S","Gene","Species","Genome","Exon","Transcripts hit","Exon length","% CDS","Strand","Chrom","Cut (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt TO ORDER`,"PAM NGG — DO NOT ORDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM",`Exonic off-targets (${floor})`,"Worst exonic CFD","Delivery","Nuclease","Score source"];
+   ?["Rang","Verdict","Score S","Gène","Espèce","Génome","Exon","Annotation","Transcrit de référence","Données UCSC lues le","Transcrits ciblés","Longueur exon","% CDS","Brin","Chrom","Coupure (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt À COMMANDER`,"PAM NGG — NE PAS COMMANDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM",`Off-targets exoniques (${floor})`,"Pire CFD exonique","Délivrance","Nucléase","Source des scores"]
+   :["Rank","Verdict","Score S","Gene","Species","Genome","Exon","Annotation","Reference transcript","UCSC data read on","Transcripts hit","Exon length","% CDS","Strand","Chrom","Cut (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt TO ORDER`,"PAM NGG — DO NOT ORDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM",`Exonic off-targets (${floor})`,"Worst exonic CFD","Delivery","Nuclease","Score source"];
   /* Every RANKED guide, not just the first cfg.n. The screen tells the user
      "les prédicteurs on-target sont faibles : la réserve existe pour ça", and
      then the file they actually order from silently dropped every backup -
@@ -31,7 +42,7 @@ export function tableRows(){
     g.finalRank<=S.cfg.n ? (fr?`choix n° ${g.finalRank}`:`choice ${g.finalRank}`)
                          : (fr?"réserve":"backup"),
     +g.S.toFixed(1), S.cfg.gene, {hg38:"Homo sapiens",mm39:"Mus musculus",rn7:"Rattus norvegicus"}[S.cfg.species], S.cfg.species,
-    S.exon.n, `${S.exon.nTx}/${S.exon.nTot}`, S.exon.len, Math.round(100*S.exon.pos)+"%",
+    S.exon.n, annot, refTx, fetched, `${S.exon.nTx}/${S.exon.nTot}`, S.exon.len, Math.round(100*S.exon.pos)+"%",
     g.strand, S.ref.chrom, g.cut+1,
     (g.needG?"g":"")+g.spacer, g.pam, Math.round(g.gc),
     g.rs2==null?"":Math.round(g.rs2), g.cfd==null?"":Math.round(g.cfd), g.mit==null?"":Math.round(g.mit),
