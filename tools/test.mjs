@@ -3034,6 +3034,62 @@ G("The statistics behind the published validation figures");
      auc([10,10,10],[1,2,3])===1,auc([10,10,10],[1,2,3]));
 }
 
+G("A protein-domain boundary this code cannot read is one it must not guess");
+/* UniProt states an unknown boundary as {"value":null,"modifier":"UNKNOWN"},
+   and the object is truthy. The filter behind it used isFinite, which is true
+   for null because null coerces to 0 - so such a feature arrived with
+   start:0 and applyDomains() attached it to every exon from the first one
+   onward, which flips e.afterAll and therefore the exon SCORE, not just a
+   chip. Unknown positions turn up mainly in unreviewed entries, which
+   fetchDomains deliberately falls back to. */
+{
+  const {fetchDomains,applyDomains}=await import("../js/data/uniprot.js");
+  const realFetch=globalThis.fetch;
+  const loc=(a,b)=>({start:{value:a},end:{value:b}});
+  const entry=feats=>({results:[{primaryAccession:"P00000",
+    sequence:{length:300},features:feats}]});
+  const run=async feats=>{
+    globalThis.fetch=async()=>({ok:true,json:async()=>JSON.parse(JSON.stringify(entry(feats)))});
+    try{ return await fetchDomains("TESTGENE","hg38"); }
+    finally{ globalThis.fetch=realFetch; }
+  };
+  const good={type:"Domain",description:"real",location:loc(10,40)};
+  const d1=await run([good,{type:"Domain",description:"unknown start",
+                            location:loc(null,120)}]);
+  ok("a feature whose start UniProt does not know is dropped",
+     d1&&d1.feats.length===1&&d1.feats[0].desc==="real",d1&&d1.feats);
+  const d2=await run([good,{type:"Domain",description:"unknown end",
+                            location:loc(60,null)}]);
+  ok("...and so is one whose end it does not know",
+     d2&&d2.feats.length===1,d2&&d2.feats);
+  const d3=await run([good,{type:"Domain",description:"inverted",
+                            location:loc(90,20)}]);
+  ok("...and a boundary pair that runs backwards",
+     d3&&d3.feats.length===1,d3&&d3.feats);
+  ok("...while a readable feature is kept, with both numbers",
+     d1.feats[0].start===10&&d1.feats[0].end===40,d1.feats[0]);
+
+  /* The consequence, measured rather than argued: with the bad feature in,
+     an exon downstream of every REAL domain stops being "after all of them",
+     and applyDomains lowers its score for exactly that reason. */
+  const rows=()=>[{n:1,cl:150,cdsBefore:0,score:1,base:1},
+                  {n:2,cl:150,cdsBefore:150,score:1,base:1},
+                  {n:3,cl:600,cdsBefore:300,score:1,base:1}];
+  const good3=applyDomains(rows(),903,{len:300,acc:"P0",reviewed:true,
+    feats:[{type:"Domain",start:10,end:40,desc:"real"}]});
+  const r3=rows(); applyDomains(r3,903,{len:300,acc:"P0",reviewed:true,
+    feats:[{type:"Domain",start:10,end:40,desc:"real"},
+           {type:"Domain",start:0,end:120,desc:"what null used to become"}]});
+  const clean=rows(); applyDomains(clean,903,{len:300,acc:"P0",reviewed:true,
+    feats:[{type:"Domain",start:10,end:40,desc:"real"}]});
+  ok("a null start, had it survived, would have moved an exon's score",
+     clean[2].score!==r3[2].score||clean[1].dom.length!==r3[1].dom.length,
+     {cleanScore:clean[2].score,withNull:r3[2].score,
+      cleanDom:clean[1].dom.length,withNullDom:r3[1].dom.length});
+  ok("...and the readable case still reports the domain it did read",
+     good3.ok===true&&good3.n===1,good3);
+}
+
 G("The licence is one answer, given the same way everywhere");
 /* Three places say what a reader may do with this code - LICENSE, the
    package metadata, and the footer - and a project that disagrees with itself

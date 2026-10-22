@@ -25,7 +25,18 @@ export async function fetchDomains(gene,species){
   const feats=(e.features||[])
     .filter(f=>f.type!=="Region"&&f.type!=="Compositional bias"&&f.location&&f.location.start&&f.location.end)
     .map(f=>({type:f.type,start:f.location.start.value,end:f.location.end.value,desc:f.description||""}))
-    .filter(f=>isFinite(f.start)&&isFinite(f.end));
+    /* Number.isFinite, not isFinite: isFinite(null) is true, because null
+       coerces to 0. UniProt states an unknown boundary as
+       {"value":null,"modifier":"UNKNOWN"} - the object is truthy, so the
+       guard above lets it through, and the loose check then accepted a
+       feature whose start was null. Downstream that feature reads as
+       starting at residue 0, so applyDomains() attaches it to EVERY exon
+       from the first one onward and e.afterAll turns false where it should
+       be true - which changes the exon score, not just a chip.
+       Unknown positions turn up mainly in unreviewed entries, which this
+       function deliberately falls back to when no reviewed one exists.
+       A boundary this code cannot read is a boundary it must not guess. */
+    .filter(f=>Number.isFinite(f.start)&&Number.isFinite(f.end)&&f.start<=f.end);
   return {acc:e.primaryAccession,reviewed,len:(e.sequence&&e.sequence.length)||null,feats};
 }
 

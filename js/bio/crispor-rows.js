@@ -53,7 +53,11 @@ export function metaMismatch(meta,want){
      meta.genome.toLowerCase()!==String(want.species).toLowerCase())
     return {kind:"genome",got:meta.genome,want:want.species};
   const mp=/^(chr[\w.]+):([\d,]+)[-–]([\d,]+)/.exec(meta.position||"");
-  if(mp&&want.chrom!=null&&isFinite(want.from)&&isFinite(want.to)){
+  /* Number.isFinite throughout: isFinite(null) is true and null then behaves
+     as 0, so a caller passing a window it had not worked out yet would have
+     this compare against position zero and report an overlap, or its
+     absence, about a locus nobody named. */
+  if(mp&&want.chrom!=null&&Number.isFinite(want.from)&&Number.isFinite(want.to)){
     const c=mp[1], a=+mp[2].replace(/,/g,""), b=+mp[3].replace(/,/g,"");
     if(!((c===want.chrom)&&(Math.min(b,want.to)-Math.max(a,want.from)>0)))
       return {kind:"locus",got:{chrom:c,from:a,to:b},
