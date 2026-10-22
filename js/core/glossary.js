@@ -1,5 +1,5 @@
 /* The small coloured words the tabs put beside a primer or a pair.
-   Olivier: "idk what répétition 5 mean nor GC clamp, an info-bulle should be
+   Reported: "idk what répétition 5 mean nor GC clamp, an info-bulle should be
    there. And also in the excel sheet, with associated colors."
    A chip was a colour and two words with nothing behind them. The colour said
    good or bad; nothing said WHY, and the exported workbook did not carry the

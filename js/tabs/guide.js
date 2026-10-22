@@ -122,7 +122,7 @@ function bindSpecFiles(target,specId){
          complete - the Guides file carries CFD and MIT, the Off-targets file
          the per-mismatch breakdown and the exonic hits - and there is nothing
          left to drop on, so holding the reader at an empty drop zone keeps
-         them away from the answer they just finished asking for. Olivier:
+         them away from the answer they just finished asking for. Reported:
          "when the two files are uploaded, go up to the conclusion table".
          Judged on the FILE NAMES, not on sp.row/sp.ot: a file that parsed but
          matched no row is still a file the reader has finished supplying. */
@@ -369,7 +369,7 @@ export async function revLookup(){
       /* The specificity result belongs in the Conclusion, not only in the
          panel below it. This line used to be pushed unconditionally, so the
          verdict went on announcing "Spécificité non évaluée" after the CRISPOR
-         files had been read and answered. Reproduced in Chrome on Olivier's
+         files had been read and answered. Reproduced in Chrome on the user's
          own CASP4 guide, chr11:104,948,572-104,948,591: fed two sites at zero
          mismatches and a CFD of 31, the panel below read "Inutilisable tel
          quel" while the chip above still read "Utilisable avec réserves" -

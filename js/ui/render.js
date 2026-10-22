@@ -550,7 +550,7 @@ export function renderFinal(){
             silence the gene - so the note states the trade-off and leaves the
             decision where it belongs. A UTR cut has no such case: nothing is
             gained, the protein is untouched, and the sentence stays directive.
-            Olivier's position, asked and answered: the reader may design on a
+            The user's position, asked and answered: the reader may design on a
             risky exon knowingly; the tool's job is to make sure they know. */
          if(!bad||!(S.exon.cl>0&&S.exon.nmdRisk)) return "";
          return `<div style="margin-top:6px">${fr

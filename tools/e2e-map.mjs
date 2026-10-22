@@ -7,7 +7,7 @@
  * exist, because finalRank and gateFail are written in exactly one place
  * (js/io/crispor.js) and that place runs only once a CRISPOR table has been
  * ranked. A legend naming colours that are absent reads as a broken drawing,
- * which is what Olivier reported.
+ * which is what a user reported.
  *
  * So the test is an equality, not a string match: the set of colours named in
  * the legend must equal the set of colours actually stroked in the diagram,

@@ -3,7 +3,7 @@
  *
  * Why this file exists: crispr-design's own Excel export was named
  * <GENE>_guides_<genome>.xlsx while this step asks for "the Guides file" from
- * CRISPOR. Olivier dropped HMMR_guides_hg38.xlsx - our own result - into the
+ * CRISPOR. A user dropped HMMR_guides_hg38.xlsx - our own result - into the
  * drop zone, and the ranking answered "no column recognised", which is true
  * and tells him nothing. Both halves are tested here: our export is refused by
  * name of what it is, and a genuine CRISPOR table still ranks.
@@ -321,11 +321,11 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
     })(),ran.written[0]&&ran.written[0].first);
   add("...and the reader is put back where they were",ran.tabAfter===ran.tabBefore,ran);
 
-  /* The OTHER runnable analysis. Olivier: "when I click on Amorces RT-qPCR -
+  /* The OTHER runnable analysis. Reported: "when I click on Amorces RT-qPCR -
      a calculer, it does not calculate them, only primers Sanger a calculer can
      be done and exported." Same control, same code path, different value - so
      either both work or the difference is in what the branch does. */
-  /* First the case Olivier hit: the analysis runs and keeps nothing. Forced by
+  /* First the reported case: the analysis runs and keeps nothing. Forced by
      making the lookup fail during that run only - designQpcr catches it, says
      so on its own tab and leaves S.qpcr null, which is the same state a gene
      with no usable exon-exon junction reaches. The export question has closed
@@ -417,7 +417,7 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
       q.written&&q.written[0]&&q.written[0].sheets);
 }
 
-/* The workbook's three claims about placement and highlighting. Olivier, with
+/* The workbook's three claims about placement and highlighting. Reported, with
    the cell circled in Excel: the arrow pointed away from the row it marked;
    the Summary named the gene and the exon but none of the three sequences you
    actually order; and nothing in the ranked table said which line the primers
@@ -487,7 +487,7 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
   add("...and no other row is marked",green.length<=2,green.map(c=>c.cell));
 }
 
-/* A SECOND gene, which is where Olivier found it: the RT-qPCR tab showed the
+/* A SECOND gene, which is where it was found: the RT-qPCR tab showed the
    new gene's name over the previous gene's spacer - "sgRNA absent de SPACA9" -
    and the project workbook, named after the new gene, still carried the old
    gene's primer sheets. Both tabs must follow the gene that is actually open,
@@ -525,7 +525,7 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
      separate question - and when it does not, the fields must still not claim
      a guide for it. Asserting "the spacer is one of the new gene's guides"
      made this depend on the stub answering for a second gene name, which it
-     does not; the harm Olivier saw is the STALE one, and that is what is
+     does not; the harm reported is the STALE one, and that is what is
      checked. */
   add("...and neither tab keeps the previous gene's spacer beside the new name",
       two.qSeq!==two.before.q&&two.pSeq!==two.before.p,
@@ -564,7 +564,7 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
       sc.fresh===0,sc);
 }
 
-/* The support box, on a real page with a real language switch. Olivier
+/* The support box, on a real page with a real language switch. A reader
    exported in French, clicked EN, and the box alone stayed French. The unit
    harness proves the box can re-translate; this proves the SWITCH does it. */
 {

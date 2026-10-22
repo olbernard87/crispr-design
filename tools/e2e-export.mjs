@@ -66,7 +66,7 @@ await pg.addInitScript(({CHR,T,lo,hi})=>{
 /* index.html pulls SheetJS from a CDN. Offline that request simply fails, so
    the page ends up with no XLSX at all and the harness behaves differently from
    a machine with a network - which is exactly how the first version of this
-   file came to pass here and fail on Olivier's. The request is answered locally
+   file came to pass here and fail on the user's. The request is answered locally
    with a stand-in that behaves like the real script tag: it REPLACES
    window.XLSX at load time. Both environments now run the same test. */
 /* Host-agnostic: index.html's spreadsheet library moved from cdnjs to
@@ -89,7 +89,7 @@ await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
    Installed in an init script it worked offline and silently did nothing on a
    machine with a network: index.html pulls SheetJS from a CDN, and that script
    replaces window.XLSX wholesale, taking the recorder with it. The test then
-   passed here and failed on Olivier's machine for a reason that had nothing to
+   passed here and failed on the user's machine for a reason that had nothing to
    do with the feature. Wrapping whatever XLSX the page ended up with - real or,
    offline, a stand-in created here - is load-order independent.
    What is asserted below is therefore the workbook the app ASKS to be written:
@@ -205,7 +205,7 @@ add("the fixture reaches a tab with its own export button",ready.ok,ready);
 }
 
 /* "recommandée" is a verdict the site cannot earn: specificity is the one check
-   it cannot run. Olivier hit the consequence - pair 1 was badged recommended
+   it cannot run. A user hit the consequence - pair 1 was badged recommended
    and In-Silico PCR returned two bands. The badge is now withheld until the
    reader answers for that pair, moves to whichever pair they confirm, and a
    multi-band answer both flags the pair and drops it from the export. */
@@ -364,7 +364,7 @@ add("...and the file is named for the gene, not for a tab",
     all.written.length===1&&/^SYNTH_crispr-design_/.test(all.written[0].file),
     all.written[0]&&all.written[0].file);
 
-/* The chip terms and their colours. Olivier could read "GC clamp" and
+/* The chip terms and their colours. A user could read "GC clamp" and
    "répétition 5" on screen and found neither word in the workbook - the file
    recorded every measurement and none of the judgements. Three things have to
    hold for that to be fixed, and each is asserted separately because they fail

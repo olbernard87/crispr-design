@@ -55,7 +55,7 @@ const RUNS={
 const RUN_ORDER=["sanger","qpcr"];
 
 /* Which guide a pending analysis is designed FROM. It was always guide n° 1,
-   silently - Olivier: "for primers Sanger and amorces PCR to be calculated,
+   silently - Reported: "for primers Sanger and amorces PCR to be calculated,
    the user should choose for which sequence. By default use like now the best
    candidate." The top-ranked guide is not always the one you order: guides
    inside one tier are separated by less than the resolution of the predictors,
@@ -82,7 +82,7 @@ function runnable(){
     label:(fr?RUNS[k].fr:RUNS[k].en)+(fr?" \u2014 \u00e0 calculer":" \u2014 run now")}));
 }
 
-/* An analysis can run perfectly and still produce nothing. Olivier ticked the
+/* An analysis can run perfectly and still produce nothing. A user ticked the
    RT-qPCR line on SAXO2: the design ran, and no pair satisfied every constraint
    at once - its own tab says so at length, naming the constraint that
    eliminated the most combinations and what to change. But the export question

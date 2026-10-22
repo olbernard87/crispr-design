@@ -406,7 +406,7 @@ const ui=await pg.evaluate(async()=>{
   out.hasGo=!!box.querySelector(".thanks-go");
   out.frText=/servi|gratuit/i.test(box.textContent);
 
-  /* THE defect Olivier photographed: exported in French, switched to English,
+  /* THE defect, as photographed: exported in French, switched to English,
      and the box stayed French while the page around it changed. It is read
      while OPEN, which is the state the screenshot showed - re-opening it in
      the other language proves nothing about that. */
@@ -511,7 +511,7 @@ add("thank-you box appears after a download",ui.appearsOnce,ui);
 add("...and never a second time in one page load",ui.neverTwice,ui);
 add("...carries a dismiss control and a support link",ui.hasDismiss&&ui.hasGo,ui);
 add("...renders in French and in English",ui.frText&&ui.enText,ui);
-/* Olivier photographed it: the page in English, this box still in French.
+/* It was photographed: the page in English, this box still in French.
    Opening it twice, once per language, never caught that - the box is built
    from S.lang at OPEN time, and nothing re-read it afterwards. The assertion
    is about the box while it is open, which is the state that was wrong. */

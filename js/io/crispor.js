@@ -261,7 +261,7 @@ export function parseCrispor(rawIn){
      Computed here, after finalRank, because "offered to order" IS finalRank.
      Ranked guides only: a row G1 rejected renders "écarté G1" and no exonic
      chip at all, so letting it hold the maximum left the whole table grey -
-     reported by Olivier on a real run, CDKL3 at 0.55 leading the list with
+     reported on a real run, CDKL3 at 0.55 leading the list with
      nothing coloured. */
   { const seen=out.filter(g=>!setAside(g));
     const maxOf=rs=>rs.reduce((m,g)=>Math.max(m,g.exonWorst==null?-1:g.exonWorst),-1);

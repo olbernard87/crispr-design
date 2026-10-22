@@ -125,7 +125,7 @@ document.addEventListener("click",e=>{
 /* Where the reader was, per tab. Every switch used to scrollTo(0): leaving the
    Design tab halfway down a guide table to check a primer, then coming back,
    put them at the top of the page with the table they were reading several
-   screens below. Olivier: "when going to Sanger or RT-qPCR, then when going
+   screens below. Reported: "when going to Sanger or RT-qPCR, then when going
    back to Design tab, the page is displayed from the top, it should be where I
    left". A tab never visited still opens at the top, which is what the
    scrollTo was right about. */
@@ -407,7 +407,7 @@ wireGeneMemory();
   const rel=VERSION.version!=="0.0.0";
   /* The citation line asks for the version to quote in a paper, and a build
      hash is not something a reader can cite - it is an internal fingerprint of
-     an unreleased working tree. Olivier asked for the version alone.
+     an unreleased working tree. A user asked for the version alone.
      The hash is NOT lost: every exported workbook still carries
      "v1.0.0 build xxxxxxxxxx (date)" through versionLabel(), which is where it
      earns its keep - a sheet of results is traceable to the exact code that

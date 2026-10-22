@@ -135,7 +135,7 @@ for(const lang of ["fr","en"]){
 /* A tooltip that is positioned off the window is not displayed, whatever the
    prose in it says. Only x was ever clamped; y chose a side and stopped,
    which was invisible while every entry was a line or two. Measured in
-   Olivier's Chrome at 1680x949 with the new f.cfd (584 px tall): anchored
+   a real Chrome at 1680x949 with the new f.cfd (584 px tall): anchored
    350 px down it lost 10 px off the bottom, anchored 500 px down it lost 160
    - the "what the aggregate hides" paragraph, the reason the entry exists.
    Both sides are checked at every height, including a window shorter than

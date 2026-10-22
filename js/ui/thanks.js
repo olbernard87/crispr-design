@@ -8,7 +8,7 @@ import {S} from "../core/state.js";
  * never on a download that failed - asking for money right after something
  * broke is the worst possible moment.
  *
- * It is a DIALOG, not a paragraph inserted into the page. Olivier: "instead of
+ * It is a DIALOG, not a paragraph inserted into the page. Reported: "instead of
  * a text in the page, display after export a box with the support message
  * (fr or en) and the link to the donate page." Inserted in the flow it read as
  * one more block of prose among the results, below the fold on a short window,
@@ -74,7 +74,7 @@ export function thanks(anchor){                                   // eslint-disa
 }
 
 /** Re-translate the box if it is open when the language changes.
- *  Olivier exported in French, switched to English, and the box stayed French
+ *  A reader exported in French, switched to English, and the box stayed French
  *  while everything around it changed - the same defect the status lines are
  *  already guarded against ("no status message is frozen in the language it
  *  was written in"). Reading S.lang at paint time rather than at open time is

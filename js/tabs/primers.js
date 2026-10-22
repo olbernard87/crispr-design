@@ -217,7 +217,7 @@ export function renderPrimers(){
   /* Specificity is the one check this site cannot run, so "recommandée" is a
      verdict it cannot earn on its own. The badge is withheld until In-Silico
      PCR has answered for that pair, and it goes to the first pair the reader
-     confirms as single-band - not necessarily pair 1. Olivier hit exactly
+     confirms as single-band - not necessarily pair 1. A user hit exactly
      this: pair 1 was recommended and returned two bands.
      The answers live on S.primers so a language switch, which re-renders the
      whole tab, does not wipe them. */
@@ -288,7 +288,7 @@ export function renderPrimers(){
     </div>`;
   }).join("");
   /* The advice used to name pair 1 and link pair 1's sequences whatever was
-     ticked: Olivier had pair 2 selected and was told to check pair 1 at UCSC -
+     ticked: the user had pair 2 selected and was told to check pair 1 at UCSC -
      a specificity check on an oligo he was not going to order. Both notes now
      follow the first TICKED pair, and sync() keeps them in step as the ticks
      change, so the sentence and the link always describe the same oligos. */

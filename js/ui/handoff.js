@@ -4,7 +4,7 @@ import {S} from "../core/state.js";
 /* The Primers and RT-qPCR tabs are prefilled from the Design tab, and what was
    prefilled last is remembered here.
 
-   Olivier analysed a second gene and found the RT-qPCR tab carrying the NEW
+   A user analysed a second gene and found the RT-qPCR tab carrying the NEW
    gene's name over the OLD gene's spacer - "sgRNA absent de SPACA9", a guide
    that cannot exist in the gene named beside it.
 

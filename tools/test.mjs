@@ -642,7 +642,7 @@ ok("...so the verdict is monotonic in the 3' arm, with no hole at 4-5 nt",
      return g?(g.gBlock?"block":g.gPartial?"partial":"primes"):"NULL";}));
 ok("the 5' floor is named, not a magic 6",ARM_5P_MIN===6,ARM_5P_MIN);
 
-/* The genomic claim, measured instead of assumed. Reported to Olivier on
+/* The genomic claim, measured instead of assumed. Reported on
    2026-10-16 from UCSC In-Silico PCR (hg38) against the three HMMR pairs the
    tool designs for guide TGAAGCTGCAGGTCACCCAA, exon 7:
 
@@ -1797,7 +1797,7 @@ G("Every score column says, first, which way it reads");
      the gate moves, and tools/prose.mjs cannot see it - that guard only
      fires on a number carrying a unit, and a bare threshold carries none
      (verified by mutation: typing 50 back in leaves prose.mjs green).
-     And the sentence it replaced was misleading on real data: Olivier's own
+     And the sentence it replaced was misleading on real data: one real
      CRISPOR run scored CFD 93 on a guide with three off-targets at three
      mismatches, one of them exonic. 93 did NOT mean "little risk of cutting
      elsewhere" - it meant the aggregate 100/(100+sum) is insensitive to a
@@ -2190,7 +2190,7 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
      clean.level==="pass"
      &&/CFD[^.]{0,40}\b88\b/.test(asRead(clean.html))
      &&/MIT 76/.test(asRead(clean.html)),asRead(clean.html).slice(0,110));
-  /* Measured on Olivier's own CASP4 files: three sites at TWO mismatches with
+  /* Measured on real CASP4 files: three sites at TWO mismatches with
      CFD 93, and one exonic three-mismatch site in CASP5 - the paralogue. Two
      things the old wording got wrong and this pins: two mismatches is not the
      same as zero or one, and the exonic hit must be named whatever else is
@@ -2223,7 +2223,7 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
   /* ---- the CRISPOR answer reaches the CONCLUSION, not only the panel ----
      js/tabs/guide.js pushed "Spécificité non évaluée" into the verdict
      unconditionally, so it went on saying so after the files had been read and
-     answered. Reproduced in Chrome on Olivier's own CASP4 guide: fed two sites
+     answered. Reproduced in Chrome on a real CASP4 guide: fed two sites
      at zero mismatches and a CFD of 31, the panel read "Inutilisable tel quel"
      while the chip above still read "Utilisable avec réserves". Every branch
      now carries a one-line `lead` for that list, and guide.js routes it by
@@ -2667,6 +2667,46 @@ G("UCSC is asked once per question, not once per click");
     ok("...and a different gene still costs its own request",
        (await fetchDomains("CFTR","hg38"),log.length===firstRound+1),log.length);
   } finally { globalThis.fetch=real; resetJget(); }
+}
+
+G("The repository names its author once, and does not narrate him");
+/* This repo is meant to go public. Every bug in it was reported by one
+   person, and for months the comments said so by name: "Olivier hit exactly
+   this", "Measured on Olivier's own CASP4 files". That is a byline in 46
+   places where one was never intended, and it drags his unpublished targets
+   along with it - a reader of the public repo learns which genes he is
+   editing and what he found, before he has published any of it.
+   The name belongs in exactly four places, all deliberate: the copyright
+   line in LICENSE terms, the module header, and the credit shown in the
+   footer in both languages. Everywhere else a bug is reported, not reported
+   BY someone. */
+{
+  const AUTHOR="Olivier";
+  const ALLOWED=[
+    ["README.md",      "the licence line names the copyright holder"],
+    ["index.html",     "the footer credit, which is the point of a credit"],
+    ["js/app.js",      "the Apache copyright header on the entry point"],
+    ["js/core/i18n.js","the same credit, as the dictionary entry f-credit"],
+    ["tools/test.mjs", "this check, and the one that asserts the credit"],
+  ];
+  const walk=d=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
+    e.isDirectory()&&!["node_modules",".git","vendor"].includes(e.name)
+      ? walk(d+"/"+e.name)
+      : (/\.(js|mjs|html|md)$/.test(e.name)?[d+"/"+e.name]:[]));
+  const files=["README.md","index.html"].concat(walk("js")).concat(walk("tools"));
+  const found=files.filter(f=>{
+    try{ return readFileSync(f,"utf8").includes(AUTHOR); }catch(e){ return false; }
+  });
+  const stray=found.filter(f=>!ALLOWED.some(([a])=>a===f));
+  ok("the author is named only where a byline is intended",
+     stray.length===0,
+     stray.join(", ")+" - a bug is reported, not reported BY someone");
+  /* An allowlist nobody prunes becomes a list of files that used to matter. */
+  const gone=ALLOWED.filter(([a])=>!found.includes(a));
+  ok("...and every allowed place still carries it",gone.length===0,
+     gone.map(([a,why])=>a+" ("+why+")").join(", "));
+  ok("...the credit itself is intact, in both languages",
+     ["fr","en"].every(l=>/Olivier Bernard, PhD/.test(T[l]["f-credit"]||"")));
 }
 
 G("The licence is one answer, given the same way everywhere");
@@ -3723,7 +3763,7 @@ ok("a PAM that never had a G at that position reports nothing",
    pamDestroyed("AAG","AAA",5,"NGG")===null);
 
 G("An exonic off-target is a name AND a number");
-/* Measured on Olivier's MAPK15 run: guide 2's MAPK13 hit scores CFD 0.000 and
+/* Measured on a real MAPK15 run: guide 2's MAPK13 hit scores CFD 0.000 and
    guide 3's CDKL3 scores 0.550, and the chip showed both as a bare gene name.
    One is predicted inactive, the other is a likely cut, and they read alike -
    which nearly cost the cleaner guide its place. */

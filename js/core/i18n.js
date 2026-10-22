@@ -102,7 +102,7 @@ export const bp=()=>S.lang==="fr"?"pb":"bp";
  * coord() - a genomic coordinate. Keeps the English comma in BOTH languages,
  * on purpose: UCSC, Ensembl and IGV print and accept chr12:6,123,456, and a
  * French narrow no-break space does not paste back into their search boxes.
- * Interoperability beats typography here, and that was Olivier's call.
+ * Interoperability beats typography here, and that was the user's call.
  *
  * qty() - a length or a count: nt, bp, guides, pairs examined. Nobody pastes
  * those anywhere, so they follow the interface language. */
@@ -234,7 +234,7 @@ export function specWords(spec,fr){
      in one paragraph is noise, not emphasis. */
   const read=bits.length?" "+bits.join(" \u00b7 ")+"." : "";
 
-  /* The exonic hit is a SUFFIX, not a branch. Measured on Olivier's own CASP4
+  /* The exonic hit is a SUFFIX, not a branch. Measured on a real CASP4
      run: three sites at two mismatches AND one exonic three-mismatch site in
      CASP5 - the paralogue. The old code only mentioned the exon when nothing
      else was wrong, so the one fact that could wreck a CASP4-versus-CASP5
@@ -251,8 +251,8 @@ export function specWords(spec,fr){
     : ` <b>Worth noting:</b> ${ot.exonN} off-target site${ot.exonN>1?"s":""} fall${ot.exonN>1?"":"s"} inside an exon${ot.exonGenes&&ot.exonGenes.length?" ("+ot.exonGenes.join(", ")+")":""}${exW?`, the worst scoring ${exW}`:""}. Cleavage there is rare, but if it happens it hits a coding sequence \u2014 and a paralogue edited alongside the target ruins any comparison between the two.`);
 
   /* Zero and one mismatch are not the same thing as two, and the sentence used
-     to lump all three together as "a cut there is expected". Reported by
-     Olivier on a real run: CFD 93, MIT 86, and three sites at TWO mismatches -
+     to lump all three together as "a cut there is expected". Reported on
+     a real run: CFD 93, MIT 86, and three sites at TWO mismatches -
      called unusable, which the numbers do not support. A site at 0 or 1
      mismatch is cut, near enough. At 2 it depends entirely on WHERE the
      mismatches fall, which is exactly what CFD weighs and a raw count does

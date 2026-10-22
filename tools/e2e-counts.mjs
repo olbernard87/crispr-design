@@ -5,7 +5,7 @@
  * spacer length written 20 over 21-nt sequences, and - the one that prompted
  * this file - "Commandez les choix n° 1 à 3" under a table that ranked two.
  * tools/prose.mjs catches a number TYPED into a sentence; nothing caught a
- * number interpolated from a neighbouring, wrong variable. I told Olivier no
+ * number interpolated from a neighbouring, wrong variable. I told the user no
  * mechanical check could, and that was too quick: most of these are counts,
  * and a count stated in prose can be compared with what the page actually
  * shows.

@@ -159,7 +159,7 @@ export function offtargetRows(text){
        comparing against. CRISPOR carries it in locusDesc and it was discarded.
 
        Collected at EVERY mismatch distance, not only three. Measured on
-       Olivier's own files: in the IFT88 export, 196 of the 230 exonic sites
+       real export files: in one IFT88 export, 196 of the 230 exonic sites
        are at four mismatches, and the single worst site in the whole file -
        IKZF2 at CFD 0.670 - sits on a guide with no three-mismatch exonic site
        at all, so the three-mismatch rule called it clean. In the HMMR export

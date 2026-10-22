@@ -356,7 +356,7 @@ function guideCheck(fr){
 }
 
 /* The coloured words on screen, carried into the workbook.
-   Olivier asked for the chip terms in the Excel file "with associated colors".
+   A user asked for the chip terms in the Excel file "with associated colors".
    Two pieces are needed: a style per level, matching the chips, and a legend
    that says what each term means - a fill with nothing to explain it is
    decoration, and a reader six months later has only the file.

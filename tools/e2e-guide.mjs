@@ -255,7 +255,7 @@ add("...and CFD is spelled out somewhere the reader can see it",
 /* The SECOND file is the other half of the verdict - the Guides file carries
    CFD and MIT, the Off-targets file the per-mismatch breakdown - so once both
    are in there is nothing left to drop on, and holding the reader at an empty
-   drop zone keeps them away from the answer. Olivier: "when the two files are
+   drop zone keeps them away from the answer. Reported: "when the two files are
    uploaded, go up to the conclusion table".
    Measured as a real position on screen, not as a call being made: the first
    version of the neighbouring assertion counted scrollBy calls and a pair of

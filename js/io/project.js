@@ -21,7 +21,7 @@ import {END_RUN_MIN, taBoost} from "../bio/primers.js";
 /* What the Summary was missing: the three sequences you actually order.
    It named the gene, the exon and the nuclease and stopped there, so a reader
    opening the workbook had to go through three other sheets to find the guide
-   and its two primer pairs. Olivier: "dans l'onglet résumé, indique uniquement
+   and its two primer pairs. Reported: "dans l'onglet résumé, indique uniquement
    le sgRNA n1, la première paire Sanger associée et l'amorce PCR associée."
    ONLY those: guide n° 1, Sanger pair 1, RT-qPCR pair 1 - not the full lists,
    which keep their own sheets.
@@ -89,7 +89,7 @@ export function projectSheets(){
      so it is seen before the numbers.
      The arrow sits AFTER the words and points right, at the row it designates.
      It was written "◀ guides dessinés ici", which points away from its own row
-     and at the sheet's edge - Olivier, with the cell circled: "la flèche doit
+     and at the sheet's edge - Reported, with the cell circled: "la flèche doit
      se trouver à droite du texte pointant à droite."
      (The note that cell fills were unreachable is no longer true - index.html
      loads xlsx-js-style, which writes them, and the Ranked guides sheet below
@@ -179,7 +179,7 @@ export function projectSheets(){
     add(fr?"Primers Sanger":"Sanger primers",aoa.concat(gl.rows),false,paint.concat(gl.paint));
   }
 
-  /* Olivier, looking at this sheet beside the card on screen: "add amplicon
+  /* Looking at this sheet beside the card on screen: "add amplicon
      size in the export sheet, as well as jonction exons if there is etc".
      The card states eleven things about a pair; this sheet carried six. The
      amplicon and the junction were there, but the length in nucleotides, the

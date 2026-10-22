@@ -414,7 +414,7 @@ export async function designQpcr(){
          and kept none, and the box above says which constraint removed the
          most. S.qpcr stays null because there is no design to hold, so the
          export question could not tell this apart from a run that fell over,
-         and told Olivier his analysis "did not finish" when it had. This records
+         and told the user his analysis "did not finish" when it had. This records
          the attempt and its gene; nothing reads it as a result. */
       S.qpcrRun={gene,species,empty:true};
       return;
@@ -588,7 +588,7 @@ export function renderQpcr(){
   const btn=$("qXlsx");
   /* This tab writes its own workbook - only the pairs the user ticked, in a
      16-column layout nothing else uses - so it never went through the shared
-     data-xl path and never asked the scope question. Olivier found it showing
+     data-xl path and never asked the scope question. It was found showing
      "Exporter les paires" alone while every other tab offered the choice. The
      check for an empty selection stays BEFORE the question: being asked what to
      export and then told you selected nothing is the wrong order. */
