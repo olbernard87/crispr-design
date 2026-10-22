@@ -234,10 +234,19 @@ export function parseCrispor(rawIn){
   /* The chip colour is RELATIVE, like the score itself. At the default floor
      every guide on a real exon carries an exonic site, so colouring all of
      them warns about nothing and talks the reader out of every candidate.
-     Only the worst site in THIS list is coloured; the rest state their number
-     in a neutral chip. */
-  { const top=out.reduce((m,g)=>Math.max(m,g.exonWorst==null?-1:g.exonWorst),-1);
-    out.forEach(g=>{ g.exonTop=top>0&&g.exonWorst!=null&&g.exonWorst===top; }); }
+     Only the worst site in the RANKED list is coloured; the rest state their
+     number in a neutral chip.
+
+     Ranked, not `out`. Computed over every guide, the maximum could sit on a
+     guide that G1 rejected - and a rejected row renders "écarté G1" with no
+     exonic chip at all, so the colour had nowhere to land and the whole table
+     came back grey. Reported by Olivier on a real run: CDKL3 at 0.55 led the
+     visible list and nothing was coloured. The text beside it promised "the
+     worst site in the list on screen"; this is that list. */
+  { const seen=out.filter(g=>!setAside(g));
+    const top=seen.reduce((m,g)=>Math.max(m,g.exonWorst==null?-1:g.exonWorst),-1);
+    out.forEach(g=>{ g.exonTop=top>0&&!setAside(g)
+                               &&g.exonWorst!=null&&g.exonWorst===top; }); }
   /* Tiers follow the BAND, not the raw score: the band is what the order was
      built from, so reading the tier off anything else lets the two contradict
      each other on screen - which is exactly what happened when tiers were

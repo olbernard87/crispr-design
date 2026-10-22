@@ -311,8 +311,12 @@ await pg.waitForFunction(()=>{
   /* Everyone passes G1 with identical pasted numbers, so the only thing that
      can spread the scores is the out-of-frame term - which is what puts two
      guides close enough together to share a band. */
+  /* The LAST guide is made to fail G1 on purpose: it is the one that will be
+     given the highest exonic CFD of all, to check that a rejected guide
+     cannot take the colour away from the table it is not in. */
+  const rejected=spacers20[spacers20.length-1];
   const flat="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoench '16 Score\tOut-of-Frame\n"
-    +allSpacers.map((x,i)=>`chr1:${2300+i}\t${x}\t80\t90\t40\t60\t70`).join("\n");
+    +allSpacers.map((x,i)=>`chr1:${2300+i}\t${x}\t80\t${i===allSpacers.length-1?20:90}\t40\t60\t70`).join("\n");
   await pg.setInputFiles("#otFile",{name:"offtargets_flat.tsv",mimeType:"text/tab-separated-values",
     buffer:Buffer.from("guideId\tguideSeq\tofftargetSeq\tmismatchPos\tmismatchCount\tmitOfftargetScore\tcfdOfftargetScore\tchrom\tstart\tend\tstrand\tlocusDesc\n"
       +spacers20.flatMap((x,i)=>[3,4].map((mm,k)=>`g${i}\t${x}AGG\tAAAA\t....\t${mm}\t0.1\t0.2\tchr9\t${100+k}\t${120+k}\t+\tintergenic`)).join("\n"))});
@@ -343,7 +347,8 @@ await pg.waitForFunction(()=>{
       +spacers20.flatMap((x,i)=>[3,4].map((mm,k)=>`g${i}\t${x}AGG\tAAAA\t....\t${mm}\t0.1\t0.2\tchr9\t${100+k}\t${120+k}\t+\tintergenic`)).join("\n")
       +`\nga\t${pair.hi}AGG\tAAAA\t....\t4\t0.4\t0.600\tchr9\t900\t920\t+\texon:WORSE`
       +`\ngb\t${pair.lo}AGG\tAAAA\t....\t4\t0.4\t0.100\tchr9\t940\t960\t+\texon:MILDER`
-      +`\ngc\t${pair.tail}AGG\tAAAA\t....\t4\t0.4\t0.050\tchr9\t980\t999\t+\texon:FAINT`)});
+      +`\ngc\t${pair.tail}AGG\tAAAA\t....\t4\t0.4\t0.050\tchr9\t980\t999\t+\texon:FAINT`
+      +`\ngd\t${rejected}AGG\tAAAA\t....\t4\t0.4\t0.950\tchr9\t1100\t1120\t+\texon:OFFTABLE`)});
   await pg.waitForFunction(()=>{
     const S=window.__crisprDesign.S;
     return S.offt&&Object.values(S.offt).some(a=>(a.exonAll||[]).some(x=>x.g==="MILDER"));
@@ -361,6 +366,9 @@ await pg.waitForFunction(()=>{
     return {order:risky.map(g=>(g.exonGenes||[]).join(",")),
             S:risky.map(g=>+g.S.toFixed(3)), band:risky.map(g=>g.band),
             worst:risky.map(g=>g.exonWorst), top:risky.map(g=>!!g.exonTop),
+            rejWorst:((window.__crisprDesign.S.final||[])
+                      .filter(g=>!g.finalRank)
+                      .reduce((m,g)=>Math.max(m,g.exonWorst==null?-1:g.exonWorst),-1)),
             lastClean:clean.length?clean[clean.length-1].finalRank:null,
             firstRisky:risky.length?risky[0].finalRank:null,
             hiWasFirst:f.length>0&&hi};
@@ -384,6 +392,14 @@ await pg.waitForFunction(()=>{
       got.lastClean!=null&&got.firstRisky!=null&&got.lastClean<got.firstRisky,got);
   add("...and only the worst site in the list carries the coloured chip",
       got.top.join()==="false,true,false",got);
+  /* The colour belongs to the list the reader sees. A guide G1 rejected here
+     carries the highest exonic CFD of the whole file (0.950) and renders no
+     exonic chip at all, so letting it hold the maximum left the entire table
+     grey - reported on a real run where CDKL3 at 0.55 led the list and
+     nothing was coloured. */
+  add("...and a rejected guide holding a worse site does not steal the colour",
+      got.rejWorst===0.95&&got.top.some(Boolean),
+      {rejWorst:got.rejWorst,top:got.top,order:got.order});
 }
 
   const before=await pg.evaluate(()=>{
