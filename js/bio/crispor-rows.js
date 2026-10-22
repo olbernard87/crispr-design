@@ -108,6 +108,12 @@ export function offtargetRows(text){
   if(hi<0) return null;
   const h=lines[hi].split("\t").map(s=>s.trim().toLowerCase());
   const iG=h.indexOf("guideseq"), iM=h.indexOf("mismatchcount"), iL=h.indexOf("locusdesc");
+  /* The CFD of each exonic hit, not only its gene. A 3-mismatch site in a
+     paralogue's coding sequence at CFD 0.00 and one at 0.55 are different
+     facts, and a list of names alone presents them as the same. Measured on
+     MAPK15: guide 2's MAPK13 hit scores 0.000 while guide 3's CDKL3 scores
+     0.550, and on screen they looked identical. */
+  const iC=h.indexOf("cfdofftargetscore");
   if(iG<0||iM<0) return null;
   const agg={};
   for(let i=hi+1;i<lines.length;i++){
@@ -118,7 +124,7 @@ export function offtargetRows(text){
     const mm=parseInt(c[iM],10);
     if(!isFinite(mm)) continue;
     const key=seq.slice(0,20);
-    const a=agg[key]||(agg[key]={counts:[0,0,0,0,0],exon3:0,exon3Genes:[],total:0});
+    const a=agg[key]||(agg[key]={counts:[0,0,0,0,0],exon3:0,exon3Genes:[],exon3Hits:[],total:0});
     if(mm<=4) a.counts[mm]++;
     a.total++;
     /* Keep the GENE an exonic off-target lands in, not just the count. For a
@@ -132,9 +138,24 @@ export function offtargetRows(text){
       if(/^exon/i.test(d)){
         a.exon3++;
         const g=d.replace(/^exon[:\s]*/i,"").split(/[\s,;(]/)[0].trim();
-        if(g&&!/^\d+$/.test(g)&&a.exon3Genes.indexOf(g)<0&&a.exon3Genes.length<4) a.exon3Genes.push(g);
+        const cfd=iC>=0?parseFloat(c[iC]):NaN;
+        if(g&&!/^\d+$/.test(g)){
+          const seen=a.exon3Hits.find(x=>x.g===g);
+          /* Keep the WORST score for a gene hit more than once: the question is
+             whether this guide can cut that coding sequence at all. */
+          if(seen){ if(isFinite(cfd)&&(!isFinite(seen.cfd)||cfd>seen.cfd)) seen.cfd=cfd; }
+          else a.exon3Hits.push({g,cfd:isFinite(cfd)?cfd:null});
+        }
       }
     }
+  }
+  /* Ordered by CFD, worst first, and exon3Genes derived from it rather than
+     collected separately - one list, one order, so the chip and the tooltip
+     cannot disagree about which hit matters most. */
+  for(const k in agg){
+    const a=agg[k];
+    a.exon3Hits.sort((x,y)=>(y.cfd==null?-1:y.cfd)-(x.cfd==null?-1:x.cfd));
+    a.exon3Genes=a.exon3Hits.map(x=>x.g);
   }
   return Object.keys(agg).length?agg:null;
 }

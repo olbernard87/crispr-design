@@ -214,6 +214,22 @@ export function renderPrimers(){
       ?`Parmi les ${P.picked.length} paires, c'est elle qui a ${list}.`
       :`Of the ${P.picked.length} pairs, this one has ${list}.`}</div>`;
   };
+  /* Specificity is the one check this site cannot run, so "recommandée" is a
+     verdict it cannot earn on its own. The badge is withheld until In-Silico
+     PCR has answered for that pair, and it goes to the first pair the reader
+     confirms as single-band - not necessarily pair 1. Olivier hit exactly
+     this: pair 1 was recommended and returned two bands.
+     The answers live on S.primers so a language switch, which re-renders the
+     whole tab, does not wipe them. */
+  const V=i=>(P.verif&&P.verif[i])||"";
+  const recoIdx=()=>{ for(let i=0;i<P.picked.length;i++) if(V(i)==="one") return i; return -1; };
+  const standing=(i,fr)=>{
+    if(V(i)==="many") return chip("multiband",fr);
+    if(i===recoIdx())  return chip("reco",fr);
+    if(V(i)==="")      return chip("tocheck",fr);
+    return P.picked.length>1?chip(P.independent?"fallback":"variant",fr):"";
+  };
+
   /* Declared ABOVE `blocks`: the cards are built eagerly by that map, so a
      const declared further down is still in its temporal dead zone when the
      first card asks for it, and renderPrimers throws before drawing a pair. */
@@ -238,7 +254,7 @@ export function renderPrimers(){
                every pair and export what the reader had just excluded. */
             !P.chosen||P.chosen.indexOf(i)>=0?" checked":""} style="width:auto;margin:0">
           ${fr?`Paire n° ${i+1}`:`Pair #${i+1}`}</label>
-        ${i===0?chip("reco",fr):(P.picked.length>1?chip(P.independent?"fallback":"variant",fr):"")}</h3>
+        ${standing(i,fr)}</h3>
       ${merits(p,i)}
       <div class="well" style="margin-top:0"><table>
         <thead><tr><th></th><th>${fr?"Séquence 5′→3′":"Sequence 5′→3′"}</th><th class="num-c">nt</th><th class="num-c">Tm °C</th><th class="num-c">GC %</th><th></th></tr></thead>
@@ -258,6 +274,13 @@ export function renderPrimers(){
            data-ucscpair="${i}" href="${ucscFor(p)}">${fr
           ?`Vérifier cette paire — UCSC In-Silico PCR`
           :`Check this pair — UCSC In-Silico PCR`}</a>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-size:13.5px;color:var(--fg-dim)">
+          ${fr?"Une seule bande ?":"A single band?"}
+          <select class="pverif" data-pair="${i}" style="width:auto">
+            <option value=""${V(i)===""?" selected":""}>${fr?"— pas encore vérifié":"— not checked yet"}</option>
+            <option value="one"${V(i)==="one"?" selected":""}>${fr?"oui, une seule":"yes, a single one"}</option>
+            <option value="many"${V(i)==="many"?" selected":""}>${fr?"non, plusieurs":"no, several"}</option>
+          </select></label>
       </div>
       <div class="sorthint">${fr
         ?`Cyclage ${P.pol==="q5"?"Q5":"Phusion"} : 98 °C 30 s → 35× [98 °C 10 s, ${ta} °C 20 s, 72 °C ${ext} s] → 72 °C 2 min. Séquencer avec le primer FORWARD.`
@@ -330,5 +353,23 @@ export function renderPrimers(){
                          :`${idx.length} of ${P.picked.length} pair${P.picked.length>1?"s":""} selected for export`;
   };
   document.querySelectorAll(".ppick").forEach(c=>c.onchange=sync);
+  /* Recording "several bands" also unticks the pair: it is the one answer that
+     disqualifies it, and leaving it in the workbook as a listed pair would
+     carry the verdict's opposite into the file. The tick can be set again by
+     hand - the reader may want it anyway, for instance when the second band is
+     far enough in size to separate on a gel. The answers are written to
+     S.primers so re-rendering (a language switch does it) keeps them. */
+  document.querySelectorAll(".pverif").forEach(sel=>sel.onchange=()=>{
+    if(!S.primers) return;
+    const i=+sel.dataset.pair;
+    S.primers.verif=S.primers.verif||[];
+    S.primers.verif[i]=sel.value;
+    if(sel.value==="many"){
+      const box=document.querySelector(`.ppick[data-pair="${i}"]`);
+      if(box&&box.checked) box.checked=false;
+      S.primers.chosen=pick();
+    }
+    renderPrimers();
+  });
   sync();
 }

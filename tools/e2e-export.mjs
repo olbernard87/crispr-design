@@ -204,6 +204,39 @@ add("the fixture reaches a tab with its own export button",ready.ok,ready);
   add("...while the default still gives three",counts.three.n===3,counts);
 }
 
+/* "recommandée" is a verdict the site cannot earn: specificity is the one check
+   it cannot run. Olivier hit the consequence - pair 1 was badged recommended
+   and In-Silico PCR returned two bands. The badge is now withheld until the
+   reader answers for that pair, moves to whichever pair they confirm, and a
+   multi-band answer both flags the pair and drops it from the export. */
+{
+  const v=await pg.evaluate(async()=>{
+    const txt=()=>[...document.querySelectorAll("#pOut .panel h3")].map(h=>h.textContent.replace(/\s+/g," ").trim());
+    const set=(i,val)=>{const s=document.querySelector(`.pverif[data-pair="${i}"]`);
+      s.value=val; s.dispatchEvent(new Event("change",{bubbles:true}));};
+    const ticked=()=>[...document.querySelectorAll(".ppick")].filter(c=>c.checked).map(c=>+c.dataset.pair);
+    const before=txt();
+    set(0,"many"); await new Promise(r=>setTimeout(r,120));
+    const afterMany=txt(), tickedAfter=ticked();
+    set(2,"one");  await new Promise(r=>setTimeout(r,120));
+    const afterOne=txt();
+    set(0,""); set(2,""); await new Promise(r=>setTimeout(r,120));
+    return {before,afterMany,afterOne,tickedAfter,
+            chosen:(window.__crisprDesign.S.primers||{}).chosen};
+  });
+  add("no pair is recommended before its specificity is answered",
+      v.before.length>0&&!v.before.some(t=>/recommandée|recommended/.test(t)),v.before);
+  add("...they are marked as still to check instead",
+      v.before.every(t=>/à vérifier|to check/.test(t)),v.before);
+  add("a pair reported as multi-band is flagged as such",
+      /plusieurs bandes|several bands/.test(v.afterMany[0]||""),v.afterMany);
+  add("...and is dropped from the export selection",
+      v.tickedAfter.indexOf(0)<0,{ticked:v.tickedAfter,chosen:v.chosen});
+  add("...and confirming a single band recommends THAT pair, not the first",
+      /recommandée|recommended/.test(v.afterOne[2]||"")
+      &&!/recommandée|recommended/.test(v.afterOne[0]||""),v.afterOne);
+}
+
 /* The ordering advice used to open by naming ONE pair - "check pair #1" - which
    stopped being right once every pair carried its own link. It is a tip now,
    about whichever pair the reader means to order, and it must read that way in

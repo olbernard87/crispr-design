@@ -3560,6 +3560,38 @@ ok("an edit that misses the PAM reports nothing",
 ok("a PAM that never had a G at that position reports nothing",
    pamDestroyed("AAG","AAA",5,"NGG")===null);
 
+G("An exonic off-target is a name AND a number");
+/* Measured on Olivier's MAPK15 run: guide 2's MAPK13 hit scores CFD 0.000 and
+   guide 3's CDKL3 scores 0.550, and the chip showed both as a bare gene name.
+   One is predicted inactive, the other is a likely cut, and they read alike -
+   which nearly cost the cleaner guide its place. */
+{
+  const {offtargetRows,lookupRow}=await import("../js/bio/crispor-rows.js");
+  const H="guideId\tguideSeq\tmismatchCount\tcfdOfftargetScore\tlocusDesc";
+  const R=[
+    ["g1","AAAACCCCGGGGTTTTACGT\tTGG",3,"0.000","exon:MAPK13"],
+    ["g1","AAAACCCCGGGGTTTTACGT\tTGG",3,"0.550","exon:CDKL3"],
+    ["g1","AAAACCCCGGGGTTTTACGT\tTGG",3,"0.228","exon:MAPK1"],
+    ["g1","AAAACCCCGGGGTTTTACGT\tTGG",3,"0.900","intron:SOMETHING"],
+    ["g1","AAAACCCCGGGGTTTTACGT\tTGG",4,"0.700","exon:NOTCOUNTED"]
+  ].map(r=>[r[0],r[1].split("\t")[0],r[2],r[3],r[4]].join("\t"));
+  const map=offtargetRows([H].concat(R).join("\n"));
+  const row=lookupRow(map,"AAAACCCCGGGGTTTTACGT");
+  ok("the exonic hits carry their CFD, not only a gene name",
+     !!(row&&row.exon3Hits&&row.exon3Hits.length===3
+        &&row.exon3Hits.every(h=>typeof h.cfd==="number")),
+     row&&row.exon3Hits);
+  ok("...ordered worst first, so the chip shows what matters",
+     row.exon3Hits.map(h=>h.g).join(",")==="CDKL3,MAPK1,MAPK13",
+     row.exon3Hits.map(h=>h.g+":"+h.cfd).join(" "));
+  ok("...and a CFD of zero is kept, not dropped as falsy",
+     row.exon3Hits[2].g==="MAPK13"&&row.exon3Hits[2].cfd===0,
+     row.exon3Hits[2]);
+  ok("...exon3Genes follows the same order, so chip and tooltip agree",
+     row.exon3Genes.join(",")===row.exon3Hits.map(h=>h.g).join(","));
+  ok("only 3-mismatch exonic hits are counted",row.exon3===3,row.exon3);
+}
+
 G("Build stamp: a result can be attributed to the code that produced it");
 /* The whole point of a build id is that it is never stale. Checked by
    recomputing it here, so a source change that ships unstamped fails rather
