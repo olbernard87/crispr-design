@@ -128,8 +128,16 @@ export function parseCrispor(rawIn){
     // The off-targets file, when loaded, supersedes the Guides file's single
     // total: only it carries the per-mismatch breakdown the gate needs.
     const ot=S.offt?S.offt[g.spacer]:null;
-    let mm=r?r.mm:null, offTotal=r?r.offTotal:null, exon3=null, exon3Genes=[];
-    if(ot){ mm=ot.counts.slice(0,4); offTotal=ot.total; exon3=ot.exon3; exon3Genes=ot.exon3Genes||[]; }
+    let mm=r?r.mm:null, offTotal=r?r.offTotal:null, exon3=null, exon3Genes=[],
+        exon3Hits=[], exonWorst=null;
+    /* exon3Hits carries the CFD of each exonic site and exonWorst the worst of
+       them. Copied through explicitly: the aggregate had them and the merged
+       guide did not, so ui/render.js fell back to the name-only path and the
+       chip printed "CDKL3 ?" - the number was computed and then dropped one
+       step before the screen. */
+    if(ot){ mm=ot.counts.slice(0,4); offTotal=ot.total; exon3=ot.exon3;
+            exon3Genes=ot.exon3Genes||[]; exon3Hits=ot.exon3Hits||[];
+            exonWorst=ot.exonWorst==null?null:ot.exonWorst; }
     // Absent from the pasted table is "not assessed", never "rejected":
     // a partial paste must not look like a wall of failures.
     // `why` records WHICH of G1's two conditions failed and with what value, so
@@ -146,7 +154,7 @@ export function parseCrispor(rawIn){
       }
       else if(!unverified) unverified="MM";
     }
-    return Object.assign({},g,{cfd,mit,rs2,oofFinal,mm,offTotal,exon3,exon3Genes,gateFail,unverified,notScored,why});
+    return Object.assign({},g,{cfd,mit,rs2,oofFinal,mm,offTotal,exon3,exon3Genes,exon3Hits,exonWorst,gateFail,unverified,notScored,why});
   });
   if(!matched){say("st4",(fr)=>F().noMatch,true);return;}
 

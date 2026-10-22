@@ -184,13 +184,51 @@ add(`${phase}: ...and the sentences read were actually on screen`,
      nothing about them - which is how the first version of this check passed
      with the defect deliberately put back. */
   const spacers20=allSpacers.map(s=>s.slice(0,20));
+  await pg.setInputFiles("#otFile",{name:"offtargets_fix.tsv",mimeType:"text/tab-separated-values",
+    buffer:Buffer.from("guideId\tguideSeq\tofftargetSeq\tmismatchPos\tmismatchCount\tmitOfftargetScore\tcfdOfftargetScore\tchrom\tstart\tend\tstrand\tlocusDesc\n"
+      +spacers20.flatMap((s,i)=>[3,4].map((mm,k)=>`g${i}\t${s}AGG\tAAAA\t....\t${mm}\t0.1\t0.2\tchr9\t${100+k}\t${120+k}\t+\tintergenic`)).join("\n")
+      /* Two EXONIC sites on the first guide: one well above the CFD floor and
+         one at 0.000. The whole chain is otherwise untested - the fixture only
+         ever carried intergenic hits, which is how a merge that dropped the
+         CFD reached the screen as "GENEA ?" without any harness noticing. */
+      +`\ng0\t${spacers20[0]}AGG\tAAAA\t....\t3\t0.4\t0.55\tchr9\t900\t920\t+\texon:GENEA`
+      +`\ng0\t${spacers20[0]}AGG\tAAAA\t....\t3\t0.4\t0.000\tchr9\t940\t960\t+\texon:GENEDEAD`)});
+  await pg.waitForFunction(()=>{const e=document.getElementById("otFileName");return e&&!e.hidden;},null,{timeout:8000});
   await pg.setInputFiles("#crisporFile",{name:"guides_fix.tsv",mimeType:"text/tab-separated-values",
     buffer:Buffer.from(mkTable(allSpacers))});
   await pg.waitForFunction(()=>{const e=document.getElementById("guidesFileName");return e&&!e.hidden;},null,{timeout:8000});
-  await pg.setInputFiles("#otFile",{name:"offtargets_fix.tsv",mimeType:"text/tab-separated-values",
-    buffer:Buffer.from("guideId\tguideSeq\tofftargetSeq\tmismatchPos\tmismatchCount\tmitOfftargetScore\tcfdOfftargetScore\tchrom\tstart\tend\tstrand\tlocusDesc\n"
-      +spacers20.flatMap((s,i)=>[3,4].map((mm,k)=>`g${i}\t${s}AGG\tAAAA\t....\t${mm}\t0.1\t0.2\tchr9\t${100+k}\t${120+k}\t+\tintergenic`)).join("\n"))});
-  await pg.waitForFunction(()=>{const e=document.getElementById("otFileName");return e&&!e.hidden;},null,{timeout:8000});
+/* Loading the off-targets file deliberately does NOT re-rank - io/crispor.js
+   leaves that to the reader. So ask for the ranking, the way the page does,
+   and wait for the exonic data to reach the guides. */
+await pg.evaluate(()=>document.dispatchEvent(new CustomEvent("crispor:parse")));
+await pg.waitForFunction(()=>{
+  const f=(window.__crisprDesign.S.final||[]);
+  return f.length&&f.some(x=>x.exon3!=null);
+},null,{timeout:8000}).catch(()=>{});
+
+/* The CFD must survive the whole chain: file -> parser -> floor -> merge into
+   the guide -> chip. It did not: io/crispor.js copied exon3 and exon3Genes but
+   not exon3Hits, so ui/render.js took its name-only fallback and printed a
+   question mark where the number belonged. */
+{
+  const chip=await pg.evaluate(()=>{
+    const S=window.__crisprDesign.S;
+    const g=(S.final||[]).find(x=>x.exon3>0);
+    const el=[...document.querySelectorAll("#finalBox .chip, .chip")]
+      .map(e=>e.textContent.replace(/\s+/g," ").trim())
+      .find(t=>/GENEA/.test(t))||"";
+    return {text:el, hits:g?g.exon3Hits:null, worst:g?g.exonWorst:null, n:g?g.exon3:null};
+  });
+  add("the exonic chip shows a CFD, not a question mark",
+      /GENEA/.test(chip.text||"")&&!/\?/.test(chip.text||""), chip.text||"(chip not found)");
+  add("...the number it shows is the one from the file",
+      /0[.,]55/.test(chip.text), chip.text);
+  add("...the CFD reached the merged guide, not only the parser",
+      !!(chip.hits&&chip.hits.length&&typeof chip.hits[0].cfd==="number"), chip.hits);
+  add("...and the site scored 0.000 was floored out of both",
+      chip.n===1&&!/GENEDEAD/.test(chip.text), {n:chip.n,text:chip.text});
+}
+
   const before=await pg.evaluate(()=>{
     const S=window.__crisprDesign.S;
     return {names:[(document.getElementById("guidesFileName")||{}).textContent||"",
