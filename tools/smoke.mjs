@@ -313,8 +313,14 @@ const layout=await pg.evaluate(async()=>{
   await new Promise(r=>requestAnimationFrame(r));
   const S=(await import("/js/core/state.js")).S;
   const {renderFinal}=await import("/js/ui/render.js");
+  /* exonHits carries the CFD and the mismatch distance the chip prints, so a
+     fixture without it measures a narrower table than the one that ships -
+     which is the whole point of this block, the longest paralogue list. */
   const g=(rank,tier,sc,sp,pam,strand,ex,genes)=>({finalRank:rank,tier,S:sc,spacer:sp,pam,strand,
-    cut:100,gc:55,rs2:43,cfd:95,mit:95,oofFinal:65,mm:[0,0,0,12],exon3:ex,exon3Genes:genes,
+    cut:100,gc:55,rs2:43,cfd:95,mit:95,oofFinal:65,mm:[0,0,0,12],
+    exonN:ex,exonGenes:genes,
+    exonHits:(genes||[]).map((n,i)=>({g:n,cfd:+(0.6-i*0.1).toFixed(2),mm:3+(i%2)})),
+    exonWorst:genes&&genes.length?0.6:null, exonTop:!!(genes&&genes.length>1),
     needG:false,warns:[],fails:[]});
   S.cfg={gene:"SAXO2",species:"hg38",n:3,deliv:"rnp",nuc:"spcas9"};
   S.exon={n:3,nTx:10,nTot:15,len:200,pos:0.24}; S.ref={chrom:"chr15"};

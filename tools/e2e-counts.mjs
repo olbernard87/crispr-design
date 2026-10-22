@@ -207,8 +207,9 @@ await pg.waitForFunction(()=>{
 },null,{timeout:8000}).catch(()=>{});
 
 /* The CFD must survive the whole chain: file -> parser -> floor -> merge into
-   the guide -> chip. It did not: io/crispor.js copied exon3 and exon3Genes but
-   not exon3Hits, so ui/render.js took its name-only fallback and printed a
+   the guide -> chip. It did not: io/crispor.js copied the count and the gene
+   list but not the per-site scores (exon3/exon3Genes/exon3Hits, as the fields
+   were called then), so ui/render.js took its name-only fallback and printed a
    question mark where the number belonged. */
 {
   const chip=await pg.evaluate(()=>{

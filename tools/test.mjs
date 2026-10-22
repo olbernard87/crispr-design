@@ -2184,7 +2184,7 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
        .every(([o,f,e])=>new RegExp(f).test(o.html)&&new RegExp(e).test(
          specWords(JSON.parse(JSON.stringify({...base,row:o===near?{cfd:88,mit:76}:o===low?{cfd:31,mit:40}:o===real?{cfd:93,mit:86}:{cfd:88,mit:76},
            ot:o===near?{counts:[0,1,0,12],exonN:0,exonGenes:[]}:o===low?{counts:[0,0,0,30],exonN:0,exonGenes:[]}
-             :o===real?{counts:[0,0,3,7,66],total:76,exon3:1,exon3Genes:["CASP5"]}:{counts:[0,0,0,9],exonN:0,exonGenes:[]}})),false).html))
+             :o===real?{counts:[0,0,3,7,66],total:76,exonN:1,exonGenes:["CASP5"],exonWorst:0.31}:{counts:[0,0,0,9],exonN:0,exonGenes:[]}})),false).html))
      &&new Set([near.level,low.level,real.level,clean.level]).size===3,
      [near.level,low.level,real.level,clean.level]);
 
@@ -2201,10 +2201,20 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
       ["no row at all",      {...base}],
       ["sites at 0-1 MM",    {...base,row:{cfd:88,mit:76},ot:{counts:[0,1,0,12],exonN:0,exonGenes:[]}}],
       ["CFD under the floor",{...base,row:{cfd:31,mit:40},ot:{counts:[0,0,0,30],exonN:0,exonGenes:[]}}],
-      ["sites at 2 MM",      {...base,row:{cfd:93,mit:86},ot:{counts:[0,0,3,7,66],total:76,exon3:1,exon3Genes:["CASP5"]}}],
-      ["an exonic 3 MM hit", {...base,row:{cfd:88,mit:76},ot:{counts:[0,0,0,9],exon3:2,exon3Genes:["KRT5"]}}],
+      ["sites at 2 MM",      {...base,row:{cfd:93,mit:86},ot:{counts:[0,0,3,7,66],total:76,exonN:1,exonGenes:["CASP5"],exonWorst:0.31}}],
+      ["an exonic hit",      {...base,row:{cfd:88,mit:76},ot:{counts:[0,0,0,9],exonN:2,exonGenes:["KRT5"],exonWorst:0.2}}],
       ["no specificity column",{...base,row:{rs2:60}}],
       ["nothing near at all",{...base,row:{cfd:88,mit:76},ot:{counts:[0,0,0,9],exonN:0,exonGenes:[]}}]];
+    /* Every fixture named after the exonic branch must actually reach it.
+       Four of them stopped doing so when the field was renamed - they went on
+       passing, about a guide with no exonic site at all. A fixture that no
+       longer reaches the branch it is named after is worse than no fixture:
+       it reports coverage that does not exist. */
+    const exonic=cases.filter(([n])=>/exonic/.test(n));
+    ok("...and every fixture named exonic really carries an exonic site",
+       exonic.length>0&&exonic.every(([,sp])=>sp.ot&&sp.ot.exonN>0
+         &&/KRT5|CASP5/.test(specWords(JSON.parse(JSON.stringify(sp)),true).html)),
+       exonic.map(([n,sp])=>n+":"+(sp.ot&&sp.ot.exonN)).join(", "));
     const miss=[], same=[], markup=[];
     for(const [name,spec] of cases){
       const f=specWords(JSON.parse(JSON.stringify(spec)),true);
@@ -2261,7 +2271,7 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
      the note, that a score nobody had read "passes the floor". */
   for(const [name,spec] of [
       ["clean, off-targets file only",{...base,row:null,ot:{counts:[0,0,0,1],exonN:0,exonGenes:[]}}],
-      ["one exonic hit, off-targets file only",{...base,row:null,ot:{counts:[0,0,0,2],exon3:1,exon3Genes:["KRT5"]}}]]){
+      ["one exonic hit, off-targets file only",{...base,row:null,ot:{counts:[0,0,0,2],exonN:1,exonGenes:["KRT5"],exonWorst:0.2}}]]){
     for(const fr of [true,false]){
       const w=specWords(JSON.parse(JSON.stringify(spec)),fr);
       const text=(w.html+" "+w.lead).replace(/<[^>]*>/g,"");
@@ -3725,7 +3735,7 @@ G("An exonic off-target is a name AND a number");
      EXON_CFD_MIN===0.023,EXON_CFD_MIN);
   ok("...the worst exonic site is reported, since one at 0.55 is not eight at 0.05",
      row.exonWorst===0.7,row.exonWorst);
-  ok("...exon3Genes follows the same order, so chip and tooltip agree",
+  ok("...exonGenes follows the same order, so chip and tooltip agree",
      row.exonGenes.join(",")===row.exonHits.map(h=>h.g).join(","));
 
   /* The floor is the READER's, and the three offered values are the whole
