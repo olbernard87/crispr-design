@@ -16,8 +16,8 @@ export function tableRows(){
      the same CRISPOR file can disagree with nothing on the page to say why. */
   const floor=exonMinWords(fr);
   const hdr=fr
-   ?["Rang","Verdict","Score S","Gène","Espèce","Génome","Exon","Transcrits ciblés","Longueur exon","% CDS","Brin","Chrom","Coupure (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt À COMMANDER`,"PAM NGG — NE PAS COMMANDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM",`Off-targets exoniques à 3 MM (${floor})`,"Délivrance","Nucléase","Source des scores"]
-   :["Rank","Verdict","Score S","Gene","Species","Genome","Exon","Transcripts hit","Exon length","% CDS","Strand","Chrom","Cut (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt TO ORDER`,"PAM NGG — DO NOT ORDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM",`Exonic off-targets at 3 MM (${floor})`,"Delivery","Nuclease","Score source"];
+   ?["Rang","Verdict","Score S","Gène","Espèce","Génome","Exon","Transcrits ciblés","Longueur exon","% CDS","Brin","Chrom","Coupure (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt À COMMANDER`,"PAM NGG — NE PAS COMMANDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM",`Off-targets exoniques (${floor})`,"Pire CFD exonique","Délivrance","Nucléase","Source des scores"]
+   :["Rank","Verdict","Score S","Gene","Species","Genome","Exon","Transcripts hit","Exon length","% CDS","Strand","Chrom","Cut (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt TO ORDER`,"PAM NGG — DO NOT ORDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM",`Exonic off-targets (${floor})`,"Worst exonic CFD","Delivery","Nuclease","Score source"];
   /* Every RANKED guide, not just the first cfg.n. The screen tells the user
      "les prédicteurs on-target sont faibles : la réserve existe pour ça", and
      then the file they actually order from silently dropped every backup -
@@ -37,9 +37,14 @@ export function tableRows(){
     g.rs2==null?"":Math.round(g.rs2), g.cfd==null?"":Math.round(g.cfd), g.mit==null?"":Math.round(g.mit),
     g.oofFinal==null?"":Math.round(g.oofFinal), g.mm?g.mm.join("/"):(g.offTotal!=null?"total "+g.offTotal:""),
     /* The count alone is not the actionable part: the screen shows
-       "3MM exon. STAC" and the paralogue's NAME is what tells you whether the
-       off-target matters. Carry it into the file too. */
-    g.exon3==null?"":(g.exon3+((g.exon3Genes&&g.exon3Genes.length)?" ("+g.exon3Genes.join(", ")+")":"")),
+       "exon. STAC 0,55 (4 MM)" and the paralogue's NAME is what tells you
+       whether the off-target matters. Carry it into the file too.
+       The worst CFD gets a column of its own because it is what the ranking
+       now orders on, and a workbook that ranks on a number it does not print
+       cannot be checked - the same defect as the threshold that used to be
+       applied without being named. */
+    g.exonN==null?"":(g.exonN+((g.exonGenes&&g.exonGenes.length)?" ("+g.exonGenes.join(", ")+")":"")),
+    g.exonWorst==null?"":+g.exonWorst.toFixed(3),
     S.cfg.deliv==="u6"?"U6 (plasmide/lentivirus)":"RNP", NUC(S.cfg.nuc).label,
     "CRISPOR + crispr-design.fr"
   ]);

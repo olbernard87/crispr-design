@@ -132,11 +132,11 @@ export function offtargetRows(text){
   if(hi<0) return null;
   const h=lines[hi].split("\t").map(s=>s.trim().toLowerCase());
   const iG=h.indexOf("guideseq"), iM=h.indexOf("mismatchcount"), iL=h.indexOf("locusdesc");
-  /* The CFD of each exonic hit, not only its gene. A 3-mismatch site in a
-     paralogue's coding sequence at CFD 0.00 and one at 0.55 are different
-     facts, and a list of names alone presents them as the same. Measured on
-     MAPK15: guide 2's MAPK13 hit scores 0.000 while guide 3's CDKL3 scores
-     0.550, and on screen they looked identical. */
+  /* The CFD of each exonic hit, not only its gene. Two sites in a paralogue's
+     coding sequence, one at CFD 0.00 and one at 0.55, are different facts,
+     and a list of names alone presents them as the same. Measured on a real
+     export: one guide's hit scores 0.000 while another's scores 0.550, and on
+     screen they looked identical. */
   const iC=h.indexOf("cfdofftargetscore");
   if(iG<0||iM<0) return null;
   const agg={};
@@ -148,58 +148,71 @@ export function offtargetRows(text){
     const mm=parseInt(c[iM],10);
     if(!isFinite(mm)) continue;
     const key=seq.slice(0,20);
-    const a=agg[key]||(agg[key]={counts:[0,0,0,0,0],exon3All:[],total:0});
+    const a=agg[key]||(agg[key]={counts:[0,0,0,0,0],exonAll:[],total:0});
     if(mm<=4) a.counts[mm]++;
     a.total++;
     /* Keep the GENE an exonic off-target lands in, not just the count. For a
-       paralogous family the 3-mismatch hits concentrate in the paralogue's
-       coding sequence precisely because of conservation, so "2 exonic 3MM" and
-       "3MM exonic in KRT5" are different pieces of information: one is a
-       number, the other tells you the experiment may co-edit the gene you are
+       paralogous family the hits concentrate in the paralogue's coding
+       sequence precisely because of conservation, so "2 exonic sites" and
+       "exonic in KRT5" are different pieces of information: one is a number,
+       the other tells you the experiment may co-edit the gene you are
        comparing against. CRISPOR carries it in locusDesc and it was discarded.
-       Collected RAW: every site, with its CFD, floor NOT applied. The floor
-       used to be applied right here, which made it unchangeable without
-       re-reading the file - and by the time anyone asks, the text is gone. It
-       is a reader's choice, so it belongs at the moment of reading, not at the
-       moment of parsing. exonView() below applies it. */
-    if(mm===3 && iL>=0){
+
+       Collected at EVERY mismatch distance, not only three. Measured on
+       Olivier's own files: in the IFT88 export, 196 of the 230 exonic sites
+       are at four mismatches, and the single worst site in the whole file -
+       IKZF2 at CFD 0.670 - sits on a guide with no three-mismatch exonic site
+       at all, so the three-mismatch rule called it clean. In the HMMR export
+       every one of the 21 exonic sites is at four mismatches, worst 0.351,
+       and the guide was likewise reported as carrying no exonic risk. Fu et
+       al. 2013 (Nat Biotechnol 31:822) measured sites at up to five
+       mismatches cut at frequencies comparable to the intended target: the
+       distance is a proxy, the CFD is the measurement.
+
+       Raw: with the distance, with the CFD, floor NOT applied. The floor used
+       to be applied right here, which made it unchangeable without re-reading
+       the file - and by the time anyone asks, the text is gone. exonView()
+       below applies it. */
+    if(iL>=0){
       const d=String(c[iL]||"").trim();
       if(/^exon/i.test(d)){
         const cfd=iC>=0?parseFloat(c[iC]):NaN;
         const g=d.replace(/^exon[:\s]*/i,"").split(/[\s,;(]/)[0].trim();
-        a.exon3All.push({g:(g&&!/^\d+$/.test(g))?g:null,
-                         cfd:isFinite(cfd)?cfd:null});
+        a.exonAll.push({g:(g&&!/^\d+$/.test(g))?g:null,
+                        cfd:isFinite(cfd)?cfd:null, mm});
       }
     }
   }
   return Object.keys(agg).length?agg:null;
 }
 
-/* What one aggregate entry looks like UNDER a given floor: the count of sites
-   that clear it, the genes they fall in with the worst CFD each, and the worst
-   of all. Pure, so the same entry can be re-read at another floor without the
-   file - which is the whole reason the floor moved out of the loop above.
+/* What one aggregate entry looks like UNDER a given floor: the count of
+   exonic sites that clear it, the genes they fall in with the worst CFD each,
+   and the worst of all. Pure, so the same entry can be re-read at another
+   floor without the file - which is the whole reason the floor moved out of
+   the loop above.
    min null means "the default", so no caller has to know the number.
    A site the file gave no CFD for is always kept: silence is not evidence of
    absence, and a floor must not delete what it cannot judge.
    Genes are deduped keeping the WORST score, because the question a reader
-   asks is whether this guide can cut that coding sequence at all. */
+   asks is whether this guide can cut that coding sequence at all; the
+   mismatch distance travels with the score it belongs to. */
 export function exonView(a,min){
   const lim=(min==null||!isFinite(min))?EXON_CFD_MIN:min;
   const hits=[]; let n=0;
-  const all=(a&&a.exon3All)||[];
+  const all=(a&&a.exonAll)||[];
   for(const s of all){
     if(s.cfd!=null&&s.cfd<lim) continue;
     n++;
     if(!s.g) continue;
     const seen=hits.find(x=>x.g===s.g);
-    if(seen){ if(s.cfd!=null&&(seen.cfd==null||s.cfd>seen.cfd)) seen.cfd=s.cfd; }
-    else hits.push({g:s.g,cfd:s.cfd});
+    if(seen){ if(s.cfd!=null&&(seen.cfd==null||s.cfd>seen.cfd)){ seen.cfd=s.cfd; seen.mm=s.mm; } }
+    else hits.push({g:s.g,cfd:s.cfd,mm:s.mm});
   }
   /* One list, one order, so the chip and the tooltip cannot disagree about
      which hit matters most. */
   hits.sort((x,y)=>(y.cfd==null?-1:y.cfd)-(x.cfd==null?-1:x.cfd));
-  return {exon3:n,exon3Hits:hits,exon3Genes:hits.map(x=>x.g),
+  return {exonN:n,exonHits:hits,exonGenes:hits.map(x=>x.g),
           exonWorst:hits.length?hits[0].cfd:null};
 }
 

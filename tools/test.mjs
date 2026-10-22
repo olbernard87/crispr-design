@@ -117,16 +117,93 @@ G("MIRROR of crispor.js:128,269 - exonic off-targets: gene name kept, guide demo
 const gene=d=>d.replace(/^exon[:\s]*/i,"").split(/[\s,;(]/)[0].trim();
 eq("locusDesc variants",[gene("exon:KRT5"),gene("exon KRT6A"),gene("exon:SMAD3 (intron 2)"),gene("Exon:CFTR")],
    ["KRT5","KRT6A","SMAD3","CFTR"]);
-const risky=g=>(g.exon3||0)>0?1:0;
-const cmp=(a,b)=>(a.notScored?1:0)-(b.notScored?1:0)||(a.gateFail?1:0)-(b.gateFail?1:0)||risky(a)-risky(b)||b.S-a.S;
-const rows=[{id:"exonic98",S:98,exon3:2},{id:"clean60",S:60,exon3:0},{id:"clean40",S:40,exon3:0},
-            {id:"rejected",S:99,gateFail:"G1"},{id:"unscored",S:0,notScored:true},{id:"clean70",S:70,exon3:0}];
-const ord=rows.slice().sort(cmp).map(x=>x.id);
+/* MIRROR of the ranking in js/io/crispor.js. The rule it used to mirror keyed
+   on exonic sites at exactly THREE mismatches; it now keys on whether there is
+   an exonic site at all, and orders the ones that have one by the CFD of the
+   worst, inside a score band. Measured reason: of 230 exonic sites in a real
+   IFT88 export, 196 are at four mismatches, and the worst site in the file -
+   0.670 - sat on a guide the three-mismatch rule called clean. */
+const risky=g=>(g.exonN||0)>0?1:0;
+const exonKey=g=>g.exonWorst==null?((g.exonN||0)>0?1:0):g.exonWorst;
+const NOISE=4;
+const bands=rows=>{
+  const o=rows.slice().sort((a,b)=>(a.notScored?1:0)-(b.notScored?1:0)
+                                 ||(a.gateFail?1:0)-(b.gateFail?1:0)
+                                 ||risky(a)-risky(b)||b.S-a.S);
+  let band=0,anchor=null,cls=null;
+  o.forEach(g=>{ const k=(g.notScored?2:g.gateFail?1:0)+"/"+risky(g);
+    if(anchor===null||k!==cls||anchor-g.S>NOISE){band++;anchor=g.S;cls=k;}
+    g.band=band; });
+  return rows;
+};
+const cmp=(a,b)=>(a.notScored?1:0)-(b.notScored?1:0)||(a.gateFail?1:0)-(b.gateFail?1:0)
+               ||risky(a)-risky(b)||a.band-b.band||exonKey(a)-exonKey(b)||b.S-a.S;
+const order=rows=>bands(rows).slice().sort(cmp).map(x=>x.id);
+
+const rows=[{id:"exonic98",S:98,exonN:2,exonWorst:0.4},{id:"clean60",S:60,exonN:0},
+            {id:"clean40",S:40,exonN:0},{id:"rejected",S:99,gateFail:"G1"},
+            {id:"unscored",S:0,notScored:true},{id:"clean70",S:70,exonN:0}];
+const ord=order(rows);
 eq("clean guides first, by score",ord.slice(0,3),["clean70","clean60","clean40"]);
 ok("a 98-score exonic guide loses to a 40-score clean one",ord.indexOf("clean40")<ord.indexOf("exonic98"),ord.join(" > "));
 ok("still ranked above rejected guides",ord.indexOf("exonic98")<ord.indexOf("rejected"));
 eq("with no off-targets file, order is pure score",
-   [{id:"a",S:90,exon3:null},{id:"b",S:70,exon3:null}].sort(cmp).map(x=>x.id),["a","b"]);
+   order([{id:"a",S:90,exonN:null},{id:"b",S:70,exonN:null}]),["a","b"]);
+
+/* The new half of the rule. Inside the noise band the worst exonic CFD
+   decides; outside it the score still does, because a 4-point gap is a real
+   difference and a CFD gap must not overturn one. */
+eq("inside a score band, the lower worst-exonic CFD comes first",
+   order([{id:"bad",S:100,exonN:1,exonWorst:0.67},
+          {id:"mild",S:97,exonN:1,exonWorst:0.10}]),
+   ["mild","bad"]);
+eq("...but a real score gap is never overturned by a CFD gap",
+   order([{id:"high",S:100,exonN:1,exonWorst:0.67},
+          {id:"low",S:80,exonN:1,exonWorst:0.10}]),
+   ["high","low"]);
+eq("...and an exonic site the file never scored ranks as the worst possible",
+   order([{id:"unscoredSite",S:100,exonN:1,exonWorst:null},
+          {id:"scored",S:99,exonN:1,exonWorst:0.90}]),
+   ["scored","unscoredSite"]);
+/* The guard that matters most here. Writing this as a CONDITION inside the
+   comparator - "by score if they differ by more than 4, otherwise by exonic
+   CFD" - is intransitive: 10 vs 12 and 12 vs 15 both sit inside the band
+   while 10 vs 15 does not, so the answer depends on the sort algorithm. The
+   band is therefore computed first, as a key. This asserts the consequence:
+   the same guides give the same order whatever sequence they arrive in. */
+{
+  const base=[{id:"a",S:100,exonN:1,exonWorst:0.5},{id:"b",S:98,exonN:1,exonWorst:0.1},
+              {id:"c",S:95,exonN:1,exonWorst:0.9},{id:"d",S:92,exonN:1,exonWorst:0.2},
+              {id:"e",S:60,exonN:0},{id:"f",S:59,exonN:1,exonWorst:0.05}];
+  const want=order(base.map(x=>({...x})));
+  const perms=[];
+  for(let i=0;i<24;i++){
+    const r=base.map(x=>({...x}));
+    for(let j=r.length-1;j>0;j--){ const k=(i*7+j*3+1)%(j+1); [r[j],r[k]]=[r[k],r[j]]; }
+    perms.push(order(r).join(","));
+  }
+  ok("the order does not depend on the sequence the guides arrive in",
+     perms.every(p=>p===want.join(",")),
+     {want:want.join(","),seen:[...new Set(perms)]});
+}
+
+/* The chip colour is relative, like the score: only the worst exonic site in
+   THIS list is coloured. At the default floor nearly every guide in a real
+   exon carries one - 17 of 17 in the IFT88 export - so colouring them all
+   warns about nothing. */
+{
+  const mark=rs=>{ const top=rs.reduce((m,g)=>Math.max(m,g.exonWorst==null?-1:g.exonWorst),-1);
+                   rs.forEach(g=>{ g.exonTop=top>0&&g.exonWorst!=null&&g.exonWorst===top; });
+                   return rs; };
+  const m=mark([{id:"a",exonWorst:0.67},{id:"b",exonWorst:0.10},{id:"c",exonWorst:null}]);
+  ok("only the worst exonic site in the list is coloured",
+     m[0].exonTop===true&&m[1].exonTop===false&&m[2].exonTop===false,
+     m.map(g=>g.id+":"+g.exonTop).join(" "));
+  ok("...and a list with no exonic site colours nothing",
+     mark([{id:"x",exonWorst:null},{id:"y",exonWorst:null}]).every(g=>!g.exonTop));
+  ok("...while a tie at the worst value colours both, not an arbitrary one",
+     mark([{id:"p",exonWorst:0.4},{id:"q",exonWorst:0.4}]).every(g=>g.exonTop));
+}
 
 G("Variant panel: unchecked must not look clean");
 ok("unchecked species shows a badge (FR)",/non vérifié/.test(chips({},true)));
@@ -345,23 +422,32 @@ G("MIRROR of crispor.js:277 - tiers follow the final order, not the raw score");
    demoted to rank 5 and tier 2 on rank 1, so the two labels contradicted each
    other in the table. */
 const assign=rows=>{                    // mirrors the loop in crispor.js
-  let t=0,anchor=null,ar=null;
-  rows.forEach(g=>{ const rk=(g.exon3||0)>0?1:0;
-    if(anchor===null||anchor-g.S>4||rk!==ar){t++;anchor=g.S;ar=rk;}
+  let t=0,ab=null,ar=null;
+  rows.forEach(g=>{ const rk=risky(g);
+    if(ab===null||g.band!==ab||rk!==ar){t++;ab=g.band;ar=rk;}
     g.tier=t; });
   return rows;
 };
-const ranked=assign([{id:"clean41",S:41,exon3:0},{id:"clean16",S:16,exon3:0},
-                     {id:"clean14",S:14,exon3:0},{id:"clean0",S:0,exon3:0},
-                     {id:"exonic91",S:91,exon3:2}]);
+/* Tiers now follow the BAND the order was built from, not the raw score. Read
+   off anything else they can contradict the rank they sit beside, which is
+   the bug this block has guarded since it was written. */
+const inOrder=rs=>{ bands(rs); return rs.slice().sort(cmp); };
+const ranked=assign(inOrder([{id:"clean41",S:41,exonN:0},{id:"clean16",S:16,exonN:0},
+                     {id:"clean14",S:14,exonN:0},{id:"clean0",S:0,exonN:0},
+                     {id:"exonic91",S:91,exonN:2,exonWorst:0.5}]));
 ok("tier never decreases down the ranking",ranked.every((g,i,a)=>i===0||g.tier>=a[i-1].tier),
    JSON.stringify(ranked.map(g=>g.id+":T"+g.tier)));
 ok("the top-ranked guide is tier 1",ranked[0].tier===1);
 ok("a demoted guide is never tier 1",ranked.find(g=>g.id==="exonic91").tier>1);
 ok("near-equal adjacent scores share a tier",
-   assign([{S:70,exon3:0},{S:68,exon3:0},{S:50,exon3:0}]).map(g=>g.tier).join(",")==="1,1,2");
+   assign(inOrder([{S:70,exonN:0},{S:68,exonN:0},{S:50,exonN:0}])).map(g=>g.tier).join(",")==="1,1,2");
 ok("a risk-class change always starts a new tier",
-   assign([{S:70,exon3:0},{S:69,exon3:1}]).map(g=>g.tier).join(",")==="1,2");
+   assign(inOrder([{S:70,exonN:0},{S:69,exonN:1,exonWorst:0.3}])).map(g=>g.tier).join(",")==="1,2");
+/* Two guides reordered by their exonic CFD inside one band stay in one tier:
+   the band is what the tier reads, and they share it by construction. */
+ok("a CFD tie-break inside a band does not split the tier",
+   assign(inOrder([{S:70,exonN:1,exonWorst:0.8},{S:69,exonN:1,exonWorst:0.1}]))
+     .map(g=>g.tier).join(",")==="1,1");
 
 G("MIRROR of prime.js:263,336 - prime editing bounds (Doman 2022, Nat Protoc, PMC9799714)");
 /* Mirrors the constants in prime.js. The review that prompted these: with a
@@ -1194,8 +1280,9 @@ G("Export: column shape, backups, paralogue names, both languages");
 const EX=await import("../js/io/export.js");
 const ST=(await import("../js/core/state.js")).S;
 
-const guide=(rank,score,spacer,exon3,genes)=>({finalRank:rank,S:score,spacer,pam:"TGG",strand:"+",
-  cut:100,gc:55,rs2:43,cfd:95,mit:95,oofFinal:65,mm:[0,0,0,4],exon3,exon3Genes:genes,needG:false});
+const guide=(rank,score,spacer,exonN,genes,worst)=>({finalRank:rank,S:score,spacer,pam:"TGG",strand:"+",
+  cut:100,gc:55,rs2:43,cfd:95,mit:95,oofFinal:65,mm:[0,0,0,4],exonN,exonGenes:genes,
+  exonWorst:worst==null?(exonN?0.5:null):worst,needG:false});
 function seedDesign(){
   ST.cfg={gene:"SAXO2",species:"hg38",n:3,deliv:"rnp",nuc:"spcas9"};
   ST.exon={n:3,nTx:10,nTot:15,len:200,pos:0.24};
@@ -1219,9 +1306,9 @@ ok("Rang comes from finalRank, not the row index",t.slice(1).map(r=>r[0]).join()
 /* Found by PREFIX, because the header now also states the CFD floor the
    column was computed at - the value a reader needs months later to know what
    this column counted, and why the rows above are in this order. */
-const exonCol=t[0].findIndex(h=>/^Off-targets exoniques à 3 MM/.test(h));
+const exonCol=t[0].findIndex(h=>/^Off-targets exoniques/.test(h));
 ok("the exonic column names the floor it was computed at",
-   t[0][exonCol]==="Off-targets exoniques à 3 MM (CFD ≥ 0,023)",t[0][exonCol]);
+   t[0][exonCol]==="Off-targets exoniques (CFD ≥ 0,023)",t[0][exonCol]);
 { /* ...and the header follows the reader's choice, or the workbook claims a
      threshold that did not produce it. Restored immediately: every assertion
      after this one is written against the default. */
@@ -1230,12 +1317,19 @@ ok("the exonic column names the floor it was computed at",
   ST.exonMin=0.1; const h1=EX.tableRows()[0][exonCol];
   ST.exonMin=keep;
   ok("...and follows the floor actually in force, zero being the absence of one",
-     h0==="Off-targets exoniques à 3 MM (aucun seuil)"
-     &&h1==="Off-targets exoniques à 3 MM (CFD ≥ 0,1)",[h0,h1].join(" / "));
+     h0==="Off-targets exoniques (aucun seuil)"
+     &&h1==="Off-targets exoniques (CFD ≥ 0,1)",[h0,h1].join(" / "));
 }
 ok("the paralogue NAMES reach the file, not just the count",
    t[1][exonCol]==="0"&&t[3][exonCol]==="1 (STAC)"&&t[4][exonCol]==="2 (ARHGAP32, TMEM168)",
    [t[3][exonCol],t[4][exonCol]].join(" / "));
+/* The worst exonic CFD has a column of its own: it is what the ranking orders
+   on inside a score band, and a workbook that ranks on a number it does not
+   print cannot be checked. */
+{ const wCol=t[0].findIndex(h=>/^Pire CFD exonique/.test(h));
+  ok("the workbook prints the worst exonic CFD the ranking orders on",
+     wCol>exonCol&&t[1][wCol]===""&&t[3][wCol]===0.5,
+     {wCol,clean:t[1][wCol],risky:t[3][wCol]}); }
 /* The Design sheet once set column widths by hard-coded index, so inserting
    Verdict silently widened the wrong two columns. Whatever picks the wide
    columns must find them by name. */
@@ -2009,7 +2103,7 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
   const aggView=agg&&CR.exonView(agg[SPACER],null);
   ok("the Off-targets file is aggregated per spacer, with the exonic gene kept",
      !!agg&&agg[SPACER].total===4&&agg[SPACER].counts[3]===3
-     &&aggView.exon3===2&&aggView.exon3Genes.join()==="KRT5",agg&&agg[SPACER]);
+     &&aggView.exonN===2&&aggView.exonGenes.join()==="KRT5",agg&&agg[SPACER]);
 
   /* Meta travels as DATA, so two tabs with different expectations can each
      phrase the same mismatch in their own words. */
@@ -2047,13 +2141,13 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
      &&!/aucun site proche/i.test(absent.html),[absent.html.slice(0,60),absentEn.html.slice(0,60)]);
   ok("...and points at the assembly, which is the usual cause",
      /assemblage/.test(absent.html)&&/assembly/.test(absentEn.html));
-  const near=specWords({...base,row:{cfd:88,mit:76},ot:{counts:[0,1,0,12],exon3:0,exon3Genes:[]}},true);
+  const near=specWords({...base,row:{cfd:88,mit:76},ot:{counts:[0,1,0,12],exonN:0,exonGenes:[]}},true);
   ok("a site at fewer than three mismatches is called unusable",
      near.level==="fail"&&/[Ii]nutilisable/.test(near.html),near.html.slice(0,70));
-  const low=specWords({...base,row:{cfd:31,mit:40},ot:{counts:[0,0,0,30],exon3:0,exon3Genes:[]}},true);
+  const low=specWords({...base,row:{cfd:31,mit:40},ot:{counts:[0,0,0,30],exonN:0,exonGenes:[]}},true);
   ok(`a CFD under the floor is called insufficient, and the floor is interpolated (${CFD_MIN})`,
      low.level==="fail"&&low.html.includes(String(CFD_MIN)),low.html.slice(0,80));
-  const clean=specWords({...base,row:{cfd:88,mit:76},ot:{counts:[0,0,0,9],exon3:0,exon3Genes:[]}},true);
+  const clean=specWords({...base,row:{cfd:88,mit:76},ot:{counts:[0,0,0,9],exonN:0,exonGenes:[]}},true);
   /* Read as the user reads it, tags stripped: the acronym now carries a
      tooltip span and its full name, so "CFD 88" is no longer adjacent in the
      source while still being adjacent on screen. The property is that each
@@ -2071,13 +2165,15 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
      wrong, because it is the fact that would ruin a CASP4-versus-CASP5
      comparison. */
   const real=specWords({...base,row:{cfd:93,mit:86},
-    ot:{counts:[0,0,3,7,66],total:76,exon3:1,exon3Genes:["CASP5"]}},true);
+    ot:{counts:[0,0,3,7,66],total:76,exonN:1,exonGenes:["CASP5"],exonWorst:0.31}},true);
   ok("three sites at two mismatches with a high CFD is weighed, not condemned",
      real.level==="warn"&&!/Inutilisable/.test(real.html),real.html.slice(0,80));
   ok("...and the exonic hit is named even when something else is wrong",
      /CASP5/.test(real.html),real.html.slice(-150));
-  ok("...and an exonic 3-mismatch hit names the gene it lands in",
-     /KRT5/.test(specWords({...base,row:{cfd:88},ot:{counts:[0,0,0,9],exon3:2,exon3Genes:["KRT5"]}},true).html));
+  ok("...and the worst site's CFD is stated, not only the gene",
+     /0,31/.test(real.html),real.html.slice(-200));
+  ok("...and an exonic hit names the gene it lands in",
+     /KRT5/.test(specWords({...base,row:{cfd:88},ot:{counts:[0,0,0,9],exonN:2,exonGenes:["KRT5"],exonWorst:0.2}},true).html));
   /* Three levels now, and each must exist in both languages. The wording
      changed with them: "Aucun site proche" became "Sp\u00e9cificit\u00e9
      satisfaisante", because the clean case is a verdict and not a measurement. */
@@ -2087,8 +2183,8 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
       [real,"trancher","settled"],[clean,"satisfaisante","is good"]]
        .every(([o,f,e])=>new RegExp(f).test(o.html)&&new RegExp(e).test(
          specWords(JSON.parse(JSON.stringify({...base,row:o===near?{cfd:88,mit:76}:o===low?{cfd:31,mit:40}:o===real?{cfd:93,mit:86}:{cfd:88,mit:76},
-           ot:o===near?{counts:[0,1,0,12],exon3:0,exon3Genes:[]}:o===low?{counts:[0,0,0,30],exon3:0,exon3Genes:[]}
-             :o===real?{counts:[0,0,3,7,66],total:76,exon3:1,exon3Genes:["CASP5"]}:{counts:[0,0,0,9],exon3:0,exon3Genes:[]}})),false).html))
+           ot:o===near?{counts:[0,1,0,12],exonN:0,exonGenes:[]}:o===low?{counts:[0,0,0,30],exonN:0,exonGenes:[]}
+             :o===real?{counts:[0,0,3,7,66],total:76,exon3:1,exon3Genes:["CASP5"]}:{counts:[0,0,0,9],exonN:0,exonGenes:[]}})),false).html))
      &&new Set([near.level,low.level,real.level,clean.level]).size===3,
      [near.level,low.level,real.level,clean.level]);
 
@@ -2103,12 +2199,12 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
   {
     const cases=[
       ["no row at all",      {...base}],
-      ["sites at 0-1 MM",    {...base,row:{cfd:88,mit:76},ot:{counts:[0,1,0,12],exon3:0,exon3Genes:[]}}],
-      ["CFD under the floor",{...base,row:{cfd:31,mit:40},ot:{counts:[0,0,0,30],exon3:0,exon3Genes:[]}}],
+      ["sites at 0-1 MM",    {...base,row:{cfd:88,mit:76},ot:{counts:[0,1,0,12],exonN:0,exonGenes:[]}}],
+      ["CFD under the floor",{...base,row:{cfd:31,mit:40},ot:{counts:[0,0,0,30],exonN:0,exonGenes:[]}}],
       ["sites at 2 MM",      {...base,row:{cfd:93,mit:86},ot:{counts:[0,0,3,7,66],total:76,exon3:1,exon3Genes:["CASP5"]}}],
       ["an exonic 3 MM hit", {...base,row:{cfd:88,mit:76},ot:{counts:[0,0,0,9],exon3:2,exon3Genes:["KRT5"]}}],
       ["no specificity column",{...base,row:{rs2:60}}],
-      ["nothing near at all",{...base,row:{cfd:88,mit:76},ot:{counts:[0,0,0,9],exon3:0,exon3Genes:[]}}]];
+      ["nothing near at all",{...base,row:{cfd:88,mit:76},ot:{counts:[0,0,0,9],exonN:0,exonGenes:[]}}]];
     const miss=[], same=[], markup=[];
     for(const [name,spec] of cases){
       const f=specWords(JSON.parse(JSON.stringify(spec)),true);
@@ -2164,7 +2260,7 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
      so that path used to print "CFD de undefined" in the Conclusion and, in
      the note, that a score nobody had read "passes the floor". */
   for(const [name,spec] of [
-      ["clean, off-targets file only",{...base,row:null,ot:{counts:[0,0,0,1],exon3:0,exon3Genes:[]}}],
+      ["clean, off-targets file only",{...base,row:null,ot:{counts:[0,0,0,1],exonN:0,exonGenes:[]}}],
       ["one exonic hit, off-targets file only",{...base,row:null,ot:{counts:[0,0,0,2],exon3:1,exon3Genes:["KRT5"]}}]]){
     for(const fr of [true,false]){
       const w=specWords(JSON.parse(JSON.stringify(spec)),fr);
@@ -2219,7 +2315,7 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
      the total, so the two never crowd each other. */
   {
     const w=specWords({...base,row:{cfd:83,mit:74,offTotal:161},
-                       ot:{counts:[0,0,0,15,146],total:161,exon3:0,exon3Genes:[]}},true);
+                       ot:{counts:[0,0,0,15,146],total:161,exonN:0,exonGenes:[]}},true);
     const t=w.html.replace(/<[^>]*>/g,"");
     ok("with both files the readout shows the breakdown, not the bare total",
        /0 \/ 0 \/ 0 \/ 15/.test(t)&&!/161/.test(t),t.slice(-90));
@@ -2231,12 +2327,12 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
   ok("...while a CFD below the floor still fails without the Off-targets file",
      specWords({...base,row:{cfd:31,mit:20,mm:null},ot:null},true).level==="fail");
   ok("...and both files together still reach a clean pass",
-     specWords({...base,row:{cfd:91,mit:84},ot:{counts:[0,0,0,2],exon3:0,exon3Genes:[]}},true).level==="pass");
+     specWords({...base,row:{cfd:91,mit:84},ot:{counts:[0,0,0,2],exonN:0,exonGenes:[]}},true).level==="pass");
 
   /* ...while a CFD that WAS read is still reported. The guard above must not
      have been bought by silencing the clause everywhere. */
   {
-    const w=specWords({...base,row:{cfd:91,mit:84},ot:{counts:[0,0,0,1],exon3:0,exon3Genes:[]}},true);
+    const w=specWords({...base,row:{cfd:91,mit:84},ot:{counts:[0,0,0,1],exonN:0,exonGenes:[]}},true);
     ok("...and a CFD that was read is still stated",
        /passe le seuil/.test(w.html)&&/CFD de 91/.test(w.lead),w.lead);
   }
@@ -3606,31 +3702,31 @@ G("An exonic off-target is a name AND a number");
      That is the property the control in the interface rests on, so it is
      asserted before anything else here. */
   ok("the parse keeps every exonic site, floor not yet applied",
-     !!raw&&raw.exon3All.length===3
-     &&raw.exon3All.map(x=>x.g).join(",")==="MAPK13,CDKL3,MAPK1"
-     &&raw.exon3===undefined,
-     raw&&raw.exon3All);
+     !!raw&&raw.exonAll.length===4
+     &&raw.exonAll.filter(x=>x.mm===3).map(x=>x.g).join(",")==="MAPK13,CDKL3,MAPK1"
+     &&raw.exonN===undefined,
+     raw&&raw.exonAll);
   const row=Object.assign({},raw,exonView(raw,null));
   ok("the exonic hits carry their CFD, not only a gene name",
-     !!(row&&row.exon3Hits&&row.exon3Hits.length===2
-        &&row.exon3Hits.every(h=>typeof h.cfd==="number")),
-     row&&row.exon3Hits);
+     !!(row&&row.exonHits&&row.exonHits.length===3
+        &&row.exonHits.every(h=>typeof h.cfd==="number")),
+     row&&row.exonHits);
   ok("...ordered worst first, so the chip shows what matters",
-     row.exon3Hits.map(h=>h.g).join(",")==="CDKL3,MAPK1",
-     row.exon3Hits.map(h=>h.g+":"+h.cfd).join(" "));
+     row.exonHits.map(h=>h.g).join(",")==="NOTCOUNTED,CDKL3,MAPK1",
+     row.exonHits.map(h=>h.g+":"+h.cfd).join(" "));
   /* The floor is the whole point: a site the model scores at 0.000 is
      predicted not to cut, and counting it demoted a guide exactly as hard as
      a site scored at 0.550. Haeussler 2016 measured 0.023 as the cutoff that
      drops 57 % of false positives for 2 % of true ones. */
   ok("...a site below the CFD floor is not reported at all",
-     row.exon3Hits.every(h=>h.g!=="MAPK13")&&row.exon3===2,
-     {hits:row.exon3Hits,exon3:row.exon3});
+     row.exonHits.every(h=>h.g!=="MAPK13")&&row.exonN===3,
+     {hits:row.exonHits,exonN:row.exonN});
   ok("...and the floor is the published one, not a round number",
      EXON_CFD_MIN===0.023,EXON_CFD_MIN);
   ok("...the worst exonic site is reported, since one at 0.55 is not eight at 0.05",
-     row.exonWorst===0.55,row.exonWorst);
+     row.exonWorst===0.7,row.exonWorst);
   ok("...exon3Genes follows the same order, so chip and tooltip agree",
-     row.exon3Genes.join(",")===row.exon3Hits.map(h=>h.g).join(","));
+     row.exonGenes.join(",")===row.exonHits.map(h=>h.g).join(","));
 
   /* The floor is the READER's, and the three offered values are the whole
      point of the control: the same file has to give three different answers
@@ -3642,21 +3738,21 @@ G("An exonic off-target is a name AND a number");
      EXON_FLOORS);
   const at=v=>exonView(raw,v);
   ok("floor 0 reports every exonic site, including the one predicted inactive",
-     at(0).exon3===3&&at(0).exon3Genes.join(",")==="CDKL3,MAPK1,MAPK13",
+     at(0).exonN===4&&at(0).exonGenes.join(",")==="NOTCOUNTED,CDKL3,MAPK1,MAPK13",
      at(0));
   /* 0.1 is the strict end, and it has to bite on something a fixture carries
      or the assertion proves nothing. Nothing here falls between 0.023 and
      0.1, so the default and 0.1 agree on these rows; the value that separates
      them gets a fixture of its own below rather than a claim about this one. */
   ok("...floor 0.1 keeps MAPK1 at 0.228 and still drops MAPK13 at 0.000",
-     at(0.1).exon3===2&&at(0.1).exon3Genes.join(",")==="CDKL3,MAPK1",
+     at(0.1).exonN===3&&at(0.1).exonGenes.join(",")==="NOTCOUNTED,CDKL3,MAPK1",
      at(0.1));
   const between=offtargetRows(["guideSeq\tmismatchCount\tcfdOfftargetScore\tlocusDesc",
     "AAAACCCCGGGGTTTTACGT\t3\t0.050\texon:MIDDLING"].join("\n"));
   const bt=lookupRow(between,"AAAACCCCGGGGTTTTACGT");
   ok("...and a site at 0.050 separates the three floors: kept, kept, dropped",
-     exonView(bt,0).exon3===1&&exonView(bt,null).exon3===1&&exonView(bt,0.1).exon3===0,
-     [exonView(bt,0).exon3,exonView(bt,null).exon3,exonView(bt,0.1).exon3]);
+     exonView(bt,0).exonN===1&&exonView(bt,null).exonN===1&&exonView(bt,0.1).exonN===0,
+     [exonView(bt,0).exonN,exonView(bt,null).exonN,exonView(bt,0.1).exonN]);
   /* A site whose locusDesc names no gene is counted but never named: the
      count is the fact, the name is the actionable part, and inventing one
      would be worse than the gap. */
@@ -3664,20 +3760,20 @@ G("An exonic off-target is a name AND a number");
     "AAAACCCCGGGGTTTTACGT\t3\t0.500\texon:12345"].join("\n"));
   const an=exonView(lookupRow(anon,"AAAACCCCGGGGTTTTACGT"),null);
   ok("...and a site with no gene name is counted but not named",
-     an.exon3===1&&an.exon3Hits.length===0&&an.exonWorst===null,an);
+     an.exonN===1&&an.exonHits.length===0&&an.exonWorst===null,an);
   /* A site the file scored at nothing is kept at every floor. A threshold may
      discard what it judged; it must not discard what it could not judge. */
   const noCfd=offtargetRows(["guideSeq\tmismatchCount\tlocusDesc",
     "AAAACCCCGGGGTTTTACGT\t3\texon:UNSCORED"].join("\n"));
   const nc=lookupRow(noCfd,"AAAACCCCGGGGTTTTACGT");
   ok("...a site with no CFD in the file survives the strictest floor",
-     exonView(nc,0.1).exon3===1&&exonView(nc,0.1).exon3Genes.join()==="UNSCORED",
+     exonView(nc,0.1).exonN===1&&exonView(nc,0.1).exonGenes.join()==="UNSCORED",
      exonView(nc,0.1));
   /* null means "the default", so no caller has to know the number and the
      constant keeps exactly one home. */
   ok("...and a null floor is the default, not the absence of one",
-     exonView(raw,null).exon3===exonView(raw,EXON_CFD_MIN).exon3
-     &&exonView(raw,null).exon3!==exonView(raw,0).exon3);
+     exonView(raw,null).exonN===exonView(raw,EXON_CFD_MIN).exonN
+     &&exonView(raw,null).exonN!==exonView(raw,0).exonN);
 }
 
 G("Build stamp: a result can be attributed to the code that produced it");

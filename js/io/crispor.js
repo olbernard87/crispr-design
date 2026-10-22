@@ -128,9 +128,9 @@ export function parseCrispor(rawIn){
     // The off-targets file, when loaded, supersedes the Guides file's single
     // total: only it carries the per-mismatch breakdown the gate needs.
     const ot=S.offt?S.offt[g.spacer]:null;
-    let mm=r?r.mm:null, offTotal=r?r.offTotal:null, exon3=null, exon3Genes=[],
-        exon3Hits=[], exonWorst=null;
-    /* exon3Hits carries the CFD of each exonic site and exonWorst the worst of
+    let mm=r?r.mm:null, offTotal=r?r.offTotal:null, exonN=null, exonGenes=[],
+        exonHits=[], exonWorst=null;
+    /* exonHits carries the CFD of each exonic site and exonWorst the worst of
        them. Derived explicitly: the aggregate once had them and the merged
        guide did not, so ui/render.js fell back to the name-only path and the
        chip printed "CDKL3 ?" - the number was computed and then dropped one
@@ -139,8 +139,8 @@ export function parseCrispor(rawIn){
             /* The floor is applied HERE, not when the file was read, so the
                reader can change it and get a new ranking from the same file. */
             const v=exonView(ot,S.exonMin);
-            exon3=v.exon3; exon3Genes=v.exon3Genes;
-            exon3Hits=v.exon3Hits; exonWorst=v.exonWorst; }
+            exonN=v.exonN; exonGenes=v.exonGenes;
+            exonHits=v.exonHits; exonWorst=v.exonWorst; }
     // Absent from the pasted table is "not assessed", never "rejected":
     // a partial paste must not look like a wall of failures.
     // `why` records WHICH of G1's two conditions failed and with what value, so
@@ -157,7 +157,7 @@ export function parseCrispor(rawIn){
       }
       else if(!unverified) unverified="MM";
     }
-    return Object.assign({},g,{cfd,mit,rs2,oofFinal,mm,offTotal,exon3,exon3Genes,exon3Hits,exonWorst,gateFail,unverified,notScored,why});
+    return Object.assign({},g,{cfd,mit,rs2,oofFinal,mm,offTotal,exonN,exonGenes,exonHits,exonWorst,gateFail,unverified,notScored,why});
   });
   if(!matched){say("st4",(fr)=>F().noMatch,true);return;}
 
@@ -180,25 +180,74 @@ export function parseCrispor(rawIn){
   S.spread=sc.spread;
   S.flat=sc.flat||sc.spread<4;     // below 4 points the order is noise
 
-  /* A guide with an exonic off-target at 3 mismatches ranks below every clean
-     guide, whatever its score. Not a gate: making it eliminating would empty
+  /* A guide carrying an exonic off-target ranks below every guide carrying
+     none, whatever its score. Not a gate: making it eliminating would empty
      the pool on exactly the paralogous families where a guide is hardest to
      find, and the data comes from CRISPOR's OPTIONAL off-targets file, so a
      gate would fire for users who load it and silently not exist for those who
-     do not. Demotion costs nothing when the file is absent. */
-  const risky=g=>(g.exon3||0)>0?1:0;
-  out.sort((a,b)=>(a.notScored?1:0)-(b.notScored?1:0)||(a.gateFail?1:0)-(b.gateFail?1:0)
-                 ||risky(a)-risky(b)||b.S-a.S);
-  /* Tiers are assigned ALONG the final order, not on raw score. Computing them
-     from the score alone put tier 1 on a demoted guide and tier 2 on rank 1,
-     so the two labels contradicted each other on screen. A tier advances when
-     the score drops by more than the noise band OR when the risk class changes,
-     which keeps tier monotonic with rank by construction. */
+     do not. Demotion costs nothing when the file is absent.
+
+     What changed, and why. This used to read (exon3||0)>0 - exonic sites at
+     exactly THREE mismatches. Measured on two real exports: of the 230 exonic
+     sites in the IFT88 file, 196 are at four mismatches, and 66 of those
+     score higher than their own guide's worst three-mismatch site. The single
+     worst site in that file, IKZF2 at 0.670, sat on a guide the rule called
+     clean; in the HMMR file every exonic site is at four mismatches and that
+     guide was likewise reported as carrying no exonic risk. The distance is a
+     proxy; the CFD is the measurement Haeussler 2016 validated.
+
+     But widening the rule alone turns it into a flag everyone carries: at the
+     default floor all 17 IFT88 guides have at least one exonic site, and the
+     worst-per-guide runs from 0.101 to 0.670 with no gap to cut at. No
+     published figure says "above X this site is cut", so inventing a second
+     threshold here would be inventing a number. Instead the magnitude ORDERS
+     what the flag no longer separates: inside a score band, the guide whose
+     worst exonic site scores lower comes first. */
+  const risky=g=>(g.exonN||0)>0?1:0;
+  /* An exonic site the file gave no CFD for ranks as the worst possible one.
+     A floor must not delete what it cannot judge, and an order must not
+     reward it either. */
+  const exonKey=g=>g.exonWorst==null?((g.exonN||0)>0?1:0):g.exonWorst;
+
+  /* The score band, computed BEFORE the final sort and used as a sort key.
+     It has to be a key rather than a condition inside the comparator: a
+     comparator that says "order by score if they differ by more than 4,
+     otherwise by exonic CFD" is not transitive - 10 vs 12 and 12 vs 15 both
+     fall inside the band while 10 vs 15 does not - and an intransitive
+     comparator makes the result depend on the sort algorithm. */
+  const NOISE=4;                        // the resolution of the predictors
+  const bandOrder=out.slice().sort((a,b)=>(a.notScored?1:0)-(b.notScored?1:0)
+                                        ||(a.gateFail?1:0)-(b.gateFail?1:0)
+                                        ||risky(a)-risky(b)||b.S-a.S);
+  { let band=0, anchor=null, cls=null;
+    bandOrder.forEach(g=>{
+      const k=(g.notScored?2:g.gateFail?1:0)+"/"+risky(g);
+      if(anchor===null||k!==cls||anchor-g.S>NOISE){ band++; anchor=g.S; cls=k; }
+      g.band=band;
+    }); }
+  out.sort((a,b)=>(a.notScored?1:0)-(b.notScored?1:0)
+                 ||(a.gateFail?1:0)-(b.gateFail?1:0)
+                 ||risky(a)-risky(b)
+                 ||a.band-b.band
+                 ||exonKey(a)-exonKey(b)
+                 ||b.S-a.S);
+  /* The chip colour is RELATIVE, like the score itself. At the default floor
+     every guide on a real exon carries an exonic site, so colouring all of
+     them warns about nothing and talks the reader out of every candidate.
+     Only the worst site in THIS list is coloured; the rest state their number
+     in a neutral chip. */
+  { const top=out.reduce((m,g)=>Math.max(m,g.exonWorst==null?-1:g.exonWorst),-1);
+    out.forEach(g=>{ g.exonTop=top>0&&g.exonWorst!=null&&g.exonWorst===top; }); }
+  /* Tiers follow the BAND, not the raw score: the band is what the order was
+     built from, so reading the tier off anything else lets the two contradict
+     each other on screen - which is exactly what happened when tiers were
+     computed from the score alone. */
   const ranked=out.filter(g=>!setAside(g));
-  let tier=0, anchor=null, anchorRisk=null;
+  let tier=0, anchorBand=null, anchorRisk=null;
   ranked.forEach(g=>{
     const rk=risky(g);
-    if(anchor===null||anchor-g.S>4||rk!==anchorRisk){ tier++; anchor=g.S; anchorRisk=rk; }
+    if(anchorBand===null||g.band!==anchorBand||rk!==anchorRisk){
+      tier++; anchorBand=g.band; anchorRisk=rk; }
     g.tier=tier;
   });
   S.tieMax=tier;

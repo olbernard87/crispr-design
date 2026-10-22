@@ -239,10 +239,16 @@ export function specWords(spec,fr){
      CASP5 - the paralogue. The old code only mentioned the exon when nothing
      else was wrong, so the one fact that could wreck a CASP4-versus-CASP5
      comparison was dropped precisely when the guide had other problems too. */
-  const ex=ot&&ot.exon3>0;
+  /* Exonic sites at ANY mismatch distance, and named by the CFD of the worst
+     one rather than by a count: the distance is a proxy, the CFD is the
+     measurement. What a reader can act on is "the worst one scores 0.55", not
+     "there are nine". */
+  const ex=ot&&ot.exonN>0;
+  const exW=ex&&ot.exonWorst!=null
+    ? (fr?String(ot.exonWorst.toFixed(2)).replace(".",","):ot.exonWorst.toFixed(2)) : null;
   const exTail=!ex?"":(fr
-    ? ` <b>\u00c0 noter\u00a0:</b> ${ot.exon3} site${ot.exon3>1?"s":""} \u00e0 trois d\u00e9sappariements tombe${ot.exon3>1?"nt":""} dans un exon${ot.exon3Genes&&ot.exon3Genes.length?" ("+ot.exon3Genes.join(", ")+")":""}. La coupure y est rare, mais si elle a lieu elle touche une s\u00e9quence codante \u2014 et un paralogue \u00e9dit\u00e9 en m\u00eame temps que la cible ruine toute comparaison entre les deux.`
-    : ` <b>Worth noting:</b> ${ot.exon3} site${ot.exon3>1?"s":""} at three mismatches fall${ot.exon3>1?"":"s"} inside an exon${ot.exon3Genes&&ot.exon3Genes.length?" ("+ot.exon3Genes.join(", ")+")":""}. Cleavage there is rare, but if it happens it hits a coding sequence \u2014 and a paralogue edited alongside the target ruins any comparison between the two.`);
+    ? ` <b>\u00c0 noter\u00a0:</b> ${ot.exonN} site${ot.exonN>1?"s":""} hors cible tombe${ot.exonN>1?"nt":""} dans un exon${ot.exonGenes&&ot.exonGenes.length?" ("+ot.exonGenes.join(", ")+")":""}${exW?`, le pire scor\u00e9 ${exW}`:""}. La coupure y est rare, mais si elle a lieu elle touche une s\u00e9quence codante \u2014 et un paralogue \u00e9dit\u00e9 en m\u00eame temps que la cible ruine toute comparaison entre les deux.`
+    : ` <b>Worth noting:</b> ${ot.exonN} off-target site${ot.exonN>1?"s":""} fall${ot.exonN>1?"":"s"} inside an exon${ot.exonGenes&&ot.exonGenes.length?" ("+ot.exonGenes.join(", ")+")":""}${exW?`, the worst scoring ${exW}`:""}. Cleavage there is rare, but if it happens it hits a coding sequence \u2014 and a paralogue edited alongside the target ruins any comparison between the two.`);
 
   /* Zero and one mismatch are not the same thing as two, and the sentence used
      to lump all three together as "a cut there is expected". Reported by
@@ -302,8 +308,8 @@ export function specWords(spec,fr){
     : `<b>To be settled at the bench.</b> ${two} site${two>1?"s":""} at two mismatches, but a ${CFDT} of ${cfd}: the count and the model disagree. The count treats every two-mismatch site alike; ${CFDT} weighs where each mismatch falls and what it is, and here concludes off-target activity is low. The Design tab's selection rule would set this guide aside, because it is choosing among dozens of candidates; you have this one in hand. Sequencing those ${two} site${two>1?"s":""} settles it.`)+read+exTail};
 
   if(ex) return {level:"warn",
-    lead:fr?`CRISPOR\u00a0: rien \u00e0 moins de trois d\u00e9sappariements, mais ${ot.exon3} site${ot.exon3>1?"s":""} \u00e0 trois tombe${ot.exon3>1?"nt":""} dans un exon. D\u00e9tail sous le tableau.`
-          :`CRISPOR: nothing below three mismatches, but ${ot.exon3} site${ot.exon3>1?"s":""} at three fall${ot.exon3>1?"":"s"} inside an exon. Detail below the table.`,
+    lead:fr?`CRISPOR\u00a0: rien \u00e0 moins de trois d\u00e9sappariements, mais ${ot.exonN} site${ot.exonN>1?"s":""} hors cible tombe${ot.exonN>1?"nt":""} dans un exon${exW?`, le pire scor\u00e9 ${exW}`:""}. D\u00e9tail sous le tableau.`
+          :`CRISPOR: nothing below three mismatches, but ${ot.exonN} off-target site${ot.exonN>1?"s":""} fall${ot.exonN>1?"":"s"} inside an exon${exW?`, the worst scoring ${exW}`:""}. Detail below the table.`,
     html:(fr
     ? `<b>Propre, \u00e0 une r\u00e9serve pr\u00e8s.</b> Rien \u00e0 moins de trois d\u00e9sappariements${cfd!=null?` et le ${CFDT} passe le seuil de ${CFD_MIN}`:`\u00a0; le ${CFDT} n\u2019a pas \u00e9t\u00e9 lu`}.`
     : `<b>Clean, with one reservation.</b> Nothing below three mismatches${cfd!=null?` and the ${CFDT} clears the ${CFD_MIN} floor`:`; the ${CFDT} was not read`}.`)+read+exTail};

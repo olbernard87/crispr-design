@@ -30,7 +30,7 @@ export function renderGateTable(){
     /* The floor is named here because it decides what this row REPORTS, and
        because the row is drawn whether or not the control below is on screen:
        the policy must be readable before the Off-targets file is loaded. */
-    ["G1b", fr?`Off-targets exoniques à 3 mismatches : signalés (${exonMinWords(true)}), pas éliminatoires`:`Exonic off-targets at 3 mismatches: flagged (${exonMinWords(false)}), not disqualifying`, fr?"CRISPOR, fichier Off-targets":"CRISPOR, Off-targets file"],
+    ["G1b", fr?`Off-targets exoniques, toutes distances : signalés (${exonMinWords(true)}), départagés par leur CFD, pas éliminatoires`:`Exonic off-targets, any mismatch distance: flagged (${exonMinWords(false)}), ordered by their CFD, not disqualifying`, fr?"CRISPOR, fichier Off-targets":"CRISPOR, Off-targets file"],
     ["G2", fr?"Pas de TTTT dans le spacer (terminateur Pol-III)":"No TTTT in the spacer (Pol-III terminator)", fr?"ce site":"this site"],
     ["G3", fr?"GC entre 35 % et 75 %":"GC between 35% and 75%", fr?"ce site":"this site"],
     ["G4", fr?`Pas de SNP commun dans le PAM ni les ${SEED_NT} nt de la graine`:`No common SNP in the PAM or the ${SEED_NT} nt seed`, "CRISPOR"],
@@ -387,16 +387,23 @@ function verdictWhy(g,fr){
 
 /* Shared by the chip and its tooltip so the two cannot disagree. */
 const cfdTxt=(v,fr)=>v==null?"?":(fr?v.toFixed(2).replace(".",","):v.toFixed(2));
+const hitsOf=g=>(g.exonHits&&g.exonHits.length)
+  ? g.exonHits : (g.exonGenes||[]).map(x=>({g:x,cfd:null,mm:null}));
+const mmTxt=(v,fr)=>v==null?(fr?"MM ?":"? MM"):`${v} MM`;
 function exonList(g,fr){
-  const h=g.exon3Hits&&g.exon3Hits.length?g.exon3Hits:(g.exon3Genes||[]).map(x=>({g:x,cfd:null}));
-  return h.map(x=>`${x.g} (${cfdTxt(x.cfd,fr)})`).join(", ");
+  return hitsOf(g).map(x=>`${x.g} (${cfdTxt(x.cfd,fr)}, ${mmTxt(x.mm,fr)})`).join(", ");
 }
+/* ONE site on the chip - the worst - with its score and its distance, plus how
+   many more are being held back. Two were shown while only three-mismatch
+   sites counted and there were rarely more than two; now that every distance
+   is read, a real exon brings a dozen, and a chip listing two of twelve reads
+   as "there are two". The rest are in the tooltip, which has room. */
 function exonLabel(g,fr){
-  const h=g.exon3Hits&&g.exon3Hits.length?g.exon3Hits:(g.exon3Genes||[]).map(x=>({g:x,cfd:null}));
-  if(!h.length) return g.exon3+(fr?" exon. 3MM":" exonic 3MM");
-  const show=h.slice(0,2).map(x=>`${x.g} ${cfdTxt(x.cfd,fr)}`).join(" · ");
-  const rest=h.length-2;
-  return (fr?"3MM exon. ":"exonic 3MM ")+show+(rest>0?` +${rest}`:"");
+  const h=hitsOf(g);
+  if(!h.length) return (g.exonN||0)+(fr?" exon.":" exonic");
+  const w=h[0], rest=h.length-1;
+  return (fr?"exon. ":"exonic ")+`${w.g} ${cfdTxt(w.cfd,fr)} (${mmTxt(w.mm,fr)})`
+         +(rest>0?` +${rest}`:"");
 }
 
 export function renderFinal(){
@@ -463,12 +470,12 @@ export function renderFinal(){
           ? `<span class="chip c-pass"${w}>${fr?`Choix n° ${g.finalRank}`:`Choice #${g.finalRank}`}</span>`
           : `<span class="chip c-mut"${w}>${fr?"réserve":"backup"}</span>`)
         +(g.unverified?` <span class="chip c-warn">G1 ${fr?"partiel":"partial"}</span>`:"")
-        +(g.exon3?` <span class="chip c-warn" data-tip="${esc(
-            (g.exon3Genes&&g.exon3Genes.length)
-            ? (fr?`Cibles hors cible dans la séquence codante de ${exonList(g,true)}, à 3 mésappariements. Le nombre entre parenthèses est le CFD du site : à 0,00 le site est prédit inactif, et un nom seul ne le dirait pas. Dans une famille de paralogues c'est l'écueil principal : les sites à 3 MM se concentrent dans le paralogue à cause de la conservation de séquence, et vous pouvez obtenir un knock-out propre du gène visé accompagné d'une édition du gène auquel vous le comparez. Vérifiez ces loci par séquençage avant d'interpréter le phénotype. Ce guide est classé après tous les guides sans cible exonique.`
-                 :`Off-target sites in the coding sequence of ${exonList(g,false)}, at 3 mismatches. The figure in brackets is the site's CFD: at 0.00 the site is predicted inactive, and a name on its own would not say so. In a paralogous family this is the main trap: 3 MM sites concentrate in the paralogue because of sequence conservation, so you can get a clean knockout of your target plus an edit in the gene you are comparing it against. Sequence those loci before interpreting the phenotype. This guide ranks after every guide with no exonic off-target.`)
-            : (fr?`${g.exon3} cible(s) hors cible en séquence codante à 3 mésappariements, gène non nommé par le fichier CRISPOR. Ce guide est classé après tous les guides sans cible exonique : un indel dans la CDS d'un autre gène produit un second knock-out dont vous ne saurez rien.`
-                 :`${g.exon3} off-target site(s) in coding sequence at 3 mismatches, gene not named by the CRISPOR file. This guide ranks after every guide with no exonic off-target: an indel in another gene's CDS is a second knockout you will not know about.`)
+        +(g.exonN?` <span class="chip ${g.exonTop?"c-warn":"c-mut"}" data-tip="${esc(
+            (g.exonGenes&&g.exonGenes.length)
+            ? (fr?`Cibles hors cible dans la séquence codante de ${exonList(g,true)}. Entre parenthèses : le CFD du site, puis sa distance en mésappariements. Le CFD est ce qui compte — un site à 4 MM scoré 0,55 est plus susceptible d'être coupé qu'un site à 3 MM scoré 0,02, et Fu et al. 2013 ont mesuré des coupures jusqu'à cinq mésappariements. Dans une famille de paralogues c'est l'écueil principal : les sites se concentrent dans le paralogue à cause de la conservation de séquence, et vous pouvez obtenir un knock-out propre du gène visé accompagné d'une édition du gène auquel vous le comparez. Vérifiez ces loci par séquençage avant d'interpréter le phénotype.${g.exonTop?" Cette pastille est colorée parce que ce guide porte le pire site exonique de cette liste — c'est un classement relatif, pas un seuil absolu." : " Pastille neutre : à ce seuil, pratiquement tout guide d'un exon réel porte au moins un site exonique. Ce qui départage, c'est le CFD du pire d'entre eux."} Ce guide est classé après tous les guides sans cible exonique, et à score équivalent après ceux dont le pire site score plus bas.`
+                 :`Off-target sites in the coding sequence of ${exonList(g,false)}. In brackets: the site's CFD, then its mismatch distance. The CFD is what matters — a 4 MM site scoring 0.55 is likelier to be cut than a 3 MM site scoring 0.02, and Fu et al. 2013 measured cleavage at up to five mismatches. In a paralogous family this is the main trap: sites concentrate in the paralogue because of sequence conservation, so you can get a clean knockout of your target plus an edit in the gene you are comparing it against. Sequence those loci before interpreting the phenotype.${g.exonTop?" This chip is coloured because this guide carries the worst exonic site in this list — a relative ranking, not an absolute threshold." : " Neutral chip: at this floor virtually every guide in a real exon carries at least one exonic site. What separates them is the CFD of the worst one."} This guide ranks after every guide with no exonic off-target, and at equal score after those whose worst site scores lower.`)
+            : (fr?`${g.exonN} cible(s) hors cible en séquence codante, gène non nommé par le fichier CRISPOR. Ce guide est classé après tous les guides sans cible exonique : un indel dans la CDS d'un autre gène produit un second knock-out dont vous ne saurez rien.`
+                 :`${g.exonN} off-target site(s) in coding sequence, gene not named by the CRISPOR file. This guide ranks after every guide with no exonic off-target: an indel in another gene's CDS is a second knockout you will not know about.`)
           )}" tabindex="0">${exonLabel(g,fr)}</span>`:"");
     /* Every hit, worst CFD first, each with its score. A gene named without a
        number reads the same at CFD 0.00 as at 0.55, and those are opposite

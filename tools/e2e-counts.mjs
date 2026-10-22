@@ -203,7 +203,7 @@ add(`${phase}: ...and the sentences read were actually on screen`,
 await pg.evaluate(()=>document.dispatchEvent(new CustomEvent("crispor:parse")));
 await pg.waitForFunction(()=>{
   const f=(window.__crisprDesign.S.final||[]);
-  return f.length&&f.some(x=>x.exon3!=null);
+  return f.length&&f.some(x=>x.exonN!=null);
 },null,{timeout:8000}).catch(()=>{});
 
 /* The CFD must survive the whole chain: file -> parser -> floor -> merge into
@@ -213,11 +213,11 @@ await pg.waitForFunction(()=>{
 {
   const chip=await pg.evaluate(()=>{
     const S=window.__crisprDesign.S;
-    const g=(S.final||[]).find(x=>x.exon3>0);
+    const g=(S.final||[]).find(x=>x.exonN>0);
     const el=[...document.querySelectorAll("#finalBox .chip, .chip")]
       .map(e=>e.textContent.replace(/\s+/g," ").trim())
       .find(t=>/GENEA/.test(t))||"";
-    return {text:el, hits:g?g.exon3Hits:null, worst:g?g.exonWorst:null, n:g?g.exon3:null};
+    return {text:el, hits:g?g.exonHits:null, worst:g?g.exonWorst:null, n:g?g.exonN:null};
   });
   add("the exonic chip shows a CFD, not a question mark",
       /GENEA/.test(chip.text||"")&&!/\?/.test(chip.text||""), chip.text||"(chip not found)");
@@ -227,6 +227,16 @@ await pg.waitForFunction(()=>{
       !!(chip.hits&&chip.hits.length&&typeof chip.hits[0].cfd==="number"), chip.hits);
   add("...and the site scored 0.000 was floored out of both",
       chip.n===1&&!/GENEDEAD/.test(chip.text), {n:chip.n,text:chip.text});
+  /* The chip names ONE site now - a real exon brings a dozen - so the full
+     list has to be reachable, and the tooltip is where it lives. */
+  const tipHas=await pg.evaluate(()=>{
+    const e=[...document.querySelectorAll(".chip[data-tip]")]
+      .find(x=>/GENEA/.test(x.textContent));
+    return e?e.getAttribute("data-tip"):"";
+  });
+  add("...and the tooltip carries the gene, its CFD and its mismatch distance",
+      /GENEA/.test(tipHas)&&/0,55/.test(tipHas)&&/3 MM/.test(tipHas),
+      tipHas.slice(0,160));
 }
 
 /* The floor is the READER's, through a real <select>, and the same file has to
@@ -238,10 +248,16 @@ await pg.waitForFunction(()=>{
 {
   const read=()=>pg.evaluate(()=>{
     const S=window.__crisprDesign.S;
-    const g=(S.final||[]).find(x=>x.exon3>0)||{};
+    const g=(S.final||[]).find(x=>x.exonN>0)||{};
     const hdr=(window.__crisprDesign.tableRows?window.__crisprDesign.tableRows():[[]])[0]||[];
-    return {n:g.exon3==null?null:g.exon3,
-            genes:(g.exon3Genes||[]).join(","),
+    return {n:g.exonN==null?null:g.exonN,
+            genes:(g.exonGenes||[]).join(","),
+            worst:g.exonWorst==null?null:g.exonWorst,
+            tip:([...document.querySelectorAll(".chip[data-tip]")]
+                 .find(x=>/GENE/.test(x.textContent))||{getAttribute:()=>""})
+                 .getAttribute("data-tip")||"",
+            coloured:!![...document.querySelectorAll(".chip.c-warn")]
+                 .find(x=>/GENE/.test(x.textContent)),
             chip:[...document.querySelectorAll(".chip")]
                  .map(e=>e.textContent.replace(/\s+/g," ").trim())
                  .find(t=>/GENE/.test(t))||"",
@@ -255,13 +271,18 @@ await pg.waitForFunction(()=>{
   await pg.selectOption("#exonMin","0");
   await pg.waitForFunction(()=>{
     const f=window.__crisprDesign.S.final||[];
-    return f.some(x=>(x.exon3Genes||[]).some(g=>/GENEDEAD/.test(g)));
+    return f.some(x=>(x.exonGenes||[]).some(g=>/GENEDEAD/.test(g)));
   },null,{timeout:8000}).catch(()=>{});
   const all=await read();
   add("...and at floor 0 the site predicted inactive is reported again",
       all.n===2&&/GENEDEAD/.test(all.genes), all);
   add("...the chip on screen shows it, not only the state behind it",
-      /GENEDEAD/.test(all.chip), all.chip||"(no chip)");
+      /GENEDEAD/.test(all.tip)&&/\+1/.test(all.chip), {chip:all.chip,tip:all.tip.slice(0,120)});
+  /* Relative colouring: the guide carrying the worst exonic site of the list
+     is the one that gets the warn colour. With one such guide in this fixture
+     it must be coloured; the assertion below checks the other direction. */
+  add("...and the guide holding the list's worst exonic site is the coloured one",
+      all.coloured===true, {worst:all.worst,coloured:all.coloured});
   add("...and the workbook header says which floor produced that column",
       /aucun seuil|no floor/.test(all.header), all.header||"(no header)");
   add("...as does the gate table, which is read before any file is loaded",
@@ -269,11 +290,100 @@ await pg.waitForFunction(()=>{
   await pg.selectOption("#exonMin","0.023");
   await pg.waitForFunction(()=>{
     const f=window.__crisprDesign.S.final||[];
-    return f.length&&!f.some(x=>(x.exon3Genes||[]).some(g=>/GENEDEAD/.test(g)));
+    return f.length&&!f.some(x=>(x.exonGenes||[]).some(g=>/GENEDEAD/.test(g)));
   },null,{timeout:8000}).catch(()=>{});
   const back=await read();
   add("...and going back to the measured floor removes it again, same file",
       back.n===1&&!/GENEDEAD/.test(back.genes)&&/0,023|0\.023/.test(back.header), back);
+}
+
+/* THE ORDERING, driven through the real ranking rather than a mirror.
+
+   Two guides whose scores land inside one 4-point band are given one exonic
+   off-target each, at FOUR mismatches - 0.600 for the one that would other-
+   wise rank higher, 0.100 for the other. Four mismatches on purpose: the rule
+   this replaced looked only at three, so under it neither guide is demoted
+   and neither is ordered, and these assertions fail. The pair is chosen from
+   what the fixture actually produced rather than assumed: the scores come
+   partly from our own out-of-frame value, which no pasted table can set. */
+{
+  const spacers20=allSpacers.map(x=>x.slice(0,20));
+  /* Everyone passes G1 with identical pasted numbers, so the only thing that
+     can spread the scores is the out-of-frame term - which is what puts two
+     guides close enough together to share a band. */
+  const flat="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoench '16 Score\tOut-of-Frame\n"
+    +allSpacers.map((x,i)=>`chr1:${2300+i}\t${x}\t80\t90\t40\t60\t70`).join("\n");
+  await pg.setInputFiles("#otFile",{name:"offtargets_flat.tsv",mimeType:"text/tab-separated-values",
+    buffer:Buffer.from("guideId\tguideSeq\tofftargetSeq\tmismatchPos\tmismatchCount\tmitOfftargetScore\tcfdOfftargetScore\tchrom\tstart\tend\tstrand\tlocusDesc\n"
+      +spacers20.flatMap((x,i)=>[3,4].map((mm,k)=>`g${i}\t${x}AGG\tAAAA\t....\t${mm}\t0.1\t0.2\tchr9\t${100+k}\t${120+k}\t+\tintergenic`)).join("\n"))});
+  await pg.waitForFunction(()=>{const e=document.getElementById("otFileName");return e&&!e.hidden;},null,{timeout:8000});
+  await paste(flat);
+  /* The closest-scoring adjacent pair in the ranking: the one place where a
+     tie-break can show itself. */
+  const pair=await pg.evaluate(()=>{
+    const f=(window.__crisprDesign.S.final||[]).filter(g=>g.finalRank)
+            .sort((a,b)=>a.finalRank-b.finalRank);
+    let best=null;
+    for(let i=1;i<f.length;i++){
+      const d=Math.abs(f[i-1].S-f[i].S);
+      if(best===null||d<best.d) best={d,hi:f[i-1].spacer,lo:f[i].spacer};
+    }
+    /* The weakest survivor, for the opposite assertion: a low exonic CFD must
+       not drag a guide up past a real score gap. */
+    best.tail=f[f.length-1].spacer;
+    best.tailGap=f[0].S-f[f.length-1].S;
+    return best;
+  });
+  add("the fixture produced two guides inside one score band",
+      !!pair&&pair.d<4&&pair.hi!==pair.lo,pair);
+  /* 0.600 goes to the guide that currently ranks HIGHER. Without the
+     tie-break the order does not move; with it, the two swap. */
+  await pg.setInputFiles("#otFile",{name:"offtargets_order.tsv",mimeType:"text/tab-separated-values",
+    buffer:Buffer.from("guideId\tguideSeq\tofftargetSeq\tmismatchPos\tmismatchCount\tmitOfftargetScore\tcfdOfftargetScore\tchrom\tstart\tend\tstrand\tlocusDesc\n"
+      +spacers20.flatMap((x,i)=>[3,4].map((mm,k)=>`g${i}\t${x}AGG\tAAAA\t....\t${mm}\t0.1\t0.2\tchr9\t${100+k}\t${120+k}\t+\tintergenic`)).join("\n")
+      +`\nga\t${pair.hi}AGG\tAAAA\t....\t4\t0.4\t0.600\tchr9\t900\t920\t+\texon:WORSE`
+      +`\ngb\t${pair.lo}AGG\tAAAA\t....\t4\t0.4\t0.100\tchr9\t940\t960\t+\texon:MILDER`
+      +`\ngc\t${pair.tail}AGG\tAAAA\t....\t4\t0.4\t0.050\tchr9\t980\t999\t+\texon:FAINT`)});
+  await pg.waitForFunction(()=>{
+    const S=window.__crisprDesign.S;
+    return S.offt&&Object.values(S.offt).some(a=>(a.exonAll||[]).some(x=>x.g==="MILDER"));
+  },null,{timeout:8000})
+  /* Swallowed on purpose: if the parse stops reading four-mismatch exonic
+     sites, the right report is the ordering assertion below saying what the
+     ranking did, not a timeout from the harness's own wait. */
+  .catch(()=>{});
+  await paste(flat);
+  const got=await pg.evaluate(hi=>{
+    const f=(window.__crisprDesign.S.final||[]).filter(g=>g.finalRank)
+            .sort((a,b)=>a.finalRank-b.finalRank);
+    const risky=f.filter(g=>(g.exonN||0)>0);
+    const clean=f.filter(g=>!(g.exonN||0));
+    return {order:risky.map(g=>(g.exonGenes||[]).join(",")),
+            S:risky.map(g=>+g.S.toFixed(3)), band:risky.map(g=>g.band),
+            worst:risky.map(g=>g.exonWorst), top:risky.map(g=>!!g.exonTop),
+            lastClean:clean.length?clean[clean.length-1].finalRank:null,
+            firstRisky:risky.length?risky[0].finalRank:null,
+            hiWasFirst:f.length>0&&hi};
+  },pair.hi);
+  add("...the three guides carry their exonic site at four mismatches",
+      got.order.length===3&&got.worst.slice().sort().join()==="0.05,0.1,0.6",got);
+  add("...the close pair still shares one band, so the tie-break is what decides",
+      got.band[0]===got.band[1],got);
+  add("...and the guide whose worst exonic site scores lower now ranks first",
+      got.order[0]==="MILDER"&&got.order[1]==="WORSE",got);
+  add("...even though it is the lower-scoring of the two",
+      got.S[0]<=got.S[1],got);
+  /* The other direction, and the reason the band is a sort KEY rather than a
+     condition: the weakest survivor carries the LOWEST exonic CFD of the
+     three and must still rank last, because its score gap is real. A rule
+     that ordered on exonic CFD alone would put it first. */
+  add("...while the lowest exonic CFD does not drag a weak guide past a real score gap",
+      got.order[2]==="FAINT"&&got.worst[2]===0.05&&pair.tailGap>4,
+      {order:got.order,S:got.S,band:got.band,gap:pair.tailGap});
+  add("...every clean guide still ranks above all three",
+      got.lastClean!=null&&got.firstRisky!=null&&got.lastClean<got.firstRisky,got);
+  add("...and only the worst site in the list carries the coloured chip",
+      got.top.join()==="false,true,false",got);
 }
 
   const before=await pg.evaluate(()=>{
