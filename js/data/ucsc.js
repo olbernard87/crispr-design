@@ -14,9 +14,9 @@ const TRACKS=["ncbiRefSeqCurated","ncbiRefSeq","refGene"];
 /* The canonical gene symbol, taken from the annotation rather than from what
    the user typed. Both transcript fetchers already match case-insensitively,
    so every transcript they return carries the official spelling in name2 -
-   it was simply being thrown away. Typing "saxo2" produced a workbook whose
-   Gene column read "saxo2" and whose filename was saxo2_guides_hg38.xlsx,
-   while typing "SAXO2" produced a differently named file for the same gene.
+   it was simply being thrown away. Typing "rho" produced a workbook whose
+   Gene column read "rho" and whose filename was rho_guides_hg38.xlsx,
+   while typing "RHO" produced a differently named file for the same gene.
    Months later, in a folder of these, they do not sort together. */
 export function canonSymbol(txList,fallback){
   for(const t of txList||[]) if(t&&t.name2) return t.name2;

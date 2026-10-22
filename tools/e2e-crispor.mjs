@@ -488,7 +488,7 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
 }
 
 /* A SECOND gene, which is where it was found: the RT-qPCR tab showed the
-   new gene's name over the previous gene's spacer - "sgRNA absent de SPACA9" -
+   new gene's name over the previous gene's spacer - "sgRNA absent de CALM1" -
    and the project workbook, named after the new gene, still carried the old
    gene's primer sheets. Both tabs must follow the gene that is actually open,
    and a design computed for another gene must not travel with it. */

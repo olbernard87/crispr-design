@@ -83,7 +83,7 @@ function runnable(){
 }
 
 /* An analysis can run perfectly and still produce nothing. A user ticked the
-   RT-qPCR line on SAXO2: the design ran, and no pair satisfied every constraint
+   RT-qPCR line on RHO: the design ran, and no pair satisfied every constraint
    at once - its own tab says so at length, naming the constraint that
    eliminated the most combinations and what to change. But the export question
    had already closed, the workbook was written without that sheet, and NOTHING

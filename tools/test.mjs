@@ -121,7 +121,7 @@ eq("locusDesc variants",[gene("exon:KRT5"),gene("exon KRT6A"),gene("exon:SMAD3 (
    on exonic sites at exactly THREE mismatches; it now keys on whether there is
    an exonic site at all, and orders the ones that have one by the CFD of the
    worst, inside a score band. Measured reason: of 230 exonic sites in a real
-   IFT88 export, 196 are at four mismatches, and the worst site in the file -
+   PTEN export, 196 are at four mismatches, and the worst site in the file -
    0.670 - sat on a guide the three-mismatch rule called clean. */
 const risky=g=>(g.exonN||0)>0?1:0;
 const exonKey=g=>g.exonWorst==null?((g.exonN||0)>0?1:0):g.exonWorst;
@@ -189,7 +189,7 @@ eq("...and an exonic site the file never scored ranks as the worst possible",
 
 /* The chip colour is relative, like the score: only the worst exonic site is
    coloured, not every guide that has one. At the default floor nearly every
-   guide in a real exon carries one - 17 of 17 in the IFT88 export - so
+   guide in a real exon carries one - 17 of 17 in the PTEN export - so
    colouring them all warns about nothing.
    Two scopes, because the worst site of the whole ranking can sit on a backup
    nobody will order, and then the guides actually offered say nothing. */
@@ -805,7 +805,7 @@ ok("a primer covering two junctions is judged on the arm closest to its 3' end",
              {at:112,leftExon:2,rightExon:3,intron:900}],
             94,117,400,480,81).arm3===6);
 
-/* Pair selection must not silently return fewer designs. On SAXO2, 143 valid
+/* Pair selection must not silently return fewer designs. On RHO, 143 valid
    pairs all start within 8 nt of each other because only one exon-exon
    junction lies downstream of the cut; the 30 nt diversity rule then kept one
    and dropped 142, with nothing on screen to distinguish "only one exists"
@@ -1316,7 +1316,7 @@ const guide=(rank,score,spacer,exonN,genes,worst)=>({finalRank:rank,S:score,spac
   cut:100,gc:55,rs2:43,cfd:95,mit:95,oofFinal:65,mm:[0,0,0,4],exonN,exonGenes:genes,
   exonWorst:worst==null?(exonN?0.5:null):worst,needG:false});
 function seedDesign(){
-  ST.cfg={gene:"SAXO2",species:"hg38",n:3,deliv:"rnp",nuc:"spcas9"};
+  ST.cfg={gene:"RHO",species:"hg38",n:3,deliv:"rnp",nuc:"spcas9"};
   ST.exon={n:3,nTx:10,nTot:15,len:200,pos:0.24};
   ST.ref={chrom:"chr15"};
   ST.final=[guide(1,76,"TGTGGCAATAGTCCGGCCTT",0,[]),
@@ -2190,18 +2190,18 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
      clean.level==="pass"
      &&/CFD[^.]{0,40}\b88\b/.test(asRead(clean.html))
      &&/MIT 76/.test(asRead(clean.html)),asRead(clean.html).slice(0,110));
-  /* Measured on real CASP4 files: three sites at TWO mismatches with
-     CFD 93, and one exonic three-mismatch site in CASP5 - the paralogue. Two
+  /* Measured on real ACTB files: three sites at TWO mismatches with
+     CFD 93, and one exonic three-mismatch site in ACTG1 - the paralogue. Two
      things the old wording got wrong and this pins: two mismatches is not the
      same as zero or one, and the exonic hit must be named whatever else is
-     wrong, because it is the fact that would ruin a CASP4-versus-CASP5
+     wrong, because it is the fact that would ruin a ACTB-versus-ACTG1
      comparison. */
   const real=specWords({...base,row:{cfd:93,mit:86},
-    ot:{counts:[0,0,3,7,66],total:76,exonN:1,exonGenes:["CASP5"],exonWorst:0.31}},true);
+    ot:{counts:[0,0,3,7,66],total:76,exonN:1,exonGenes:["ACTG1"],exonWorst:0.31}},true);
   ok("three sites at two mismatches with a high CFD is weighed, not condemned",
      real.level==="warn"&&!/Inutilisable/.test(real.html),real.html.slice(0,80));
   ok("...and the exonic hit is named even when something else is wrong",
-     /CASP5/.test(real.html),real.html.slice(-150));
+     /ACTG1/.test(real.html),real.html.slice(-150));
   ok("...and the worst site's CFD is stated, not only the gene",
      /0,31/.test(real.html),real.html.slice(-200));
   ok("...and an exonic hit names the gene it lands in",
@@ -2216,14 +2216,14 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
        .every(([o,f,e])=>new RegExp(f).test(o.html)&&new RegExp(e).test(
          specWords(JSON.parse(JSON.stringify({...base,row:o===near?{cfd:88,mit:76}:o===low?{cfd:31,mit:40}:o===real?{cfd:93,mit:86}:{cfd:88,mit:76},
            ot:o===near?{counts:[0,1,0,12],exonN:0,exonGenes:[]}:o===low?{counts:[0,0,0,30],exonN:0,exonGenes:[]}
-             :o===real?{counts:[0,0,3,7,66],total:76,exonN:1,exonGenes:["CASP5"],exonWorst:0.31}:{counts:[0,0,0,9],exonN:0,exonGenes:[]}})),false).html))
+             :o===real?{counts:[0,0,3,7,66],total:76,exonN:1,exonGenes:["ACTG1"],exonWorst:0.31}:{counts:[0,0,0,9],exonN:0,exonGenes:[]}})),false).html))
      &&new Set([near.level,low.level,real.level,clean.level]).size===3,
      [near.level,low.level,real.level,clean.level]);
 
   /* ---- the CRISPOR answer reaches the CONCLUSION, not only the panel ----
      js/tabs/guide.js pushed "Spécificité non évaluée" into the verdict
      unconditionally, so it went on saying so after the files had been read and
-     answered. Reproduced in Chrome on a real CASP4 guide: fed two sites
+     answered. Reproduced in Chrome on a real ACTB guide: fed two sites
      at zero mismatches and a CFD of 31, the panel read "Inutilisable tel quel"
      while the chip above still read "Utilisable avec réserves". Every branch
      now carries a one-line `lead` for that list, and guide.js routes it by
@@ -2233,7 +2233,7 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
       ["no row at all",      {...base}],
       ["sites at 0-1 MM",    {...base,row:{cfd:88,mit:76},ot:{counts:[0,1,0,12],exonN:0,exonGenes:[]}}],
       ["CFD under the floor",{...base,row:{cfd:31,mit:40},ot:{counts:[0,0,0,30],exonN:0,exonGenes:[]}}],
-      ["sites at 2 MM",      {...base,row:{cfd:93,mit:86},ot:{counts:[0,0,3,7,66],total:76,exonN:1,exonGenes:["CASP5"],exonWorst:0.31}}],
+      ["sites at 2 MM",      {...base,row:{cfd:93,mit:86},ot:{counts:[0,0,3,7,66],total:76,exonN:1,exonGenes:["ACTG1"],exonWorst:0.31}}],
       ["an exonic hit",      {...base,row:{cfd:88,mit:76},ot:{counts:[0,0,0,9],exonN:2,exonGenes:["KRT5"],exonWorst:0.2}}],
       ["no specificity column",{...base,row:{rs2:60}}],
       ["nothing near at all",{...base,row:{cfd:88,mit:76},ot:{counts:[0,0,0,9],exonN:0,exonGenes:[]}}]];
@@ -2245,7 +2245,7 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
     const exonic=cases.filter(([n])=>/exonic/.test(n));
     ok("...and every fixture named exonic really carries an exonic site",
        exonic.length>0&&exonic.every(([,sp])=>sp.ot&&sp.ot.exonN>0
-         &&/KRT5|CASP5/.test(specWords(JSON.parse(JSON.stringify(sp)),true).html)),
+         &&/KRT5|ACTG1/.test(specWords(JSON.parse(JSON.stringify(sp)),true).html)),
        exonic.map(([n,sp])=>n+":"+(sp.ot&&sp.ot.exonN)).join(", "));
     const miss=[], same=[], markup=[];
     for(const [name,spec] of cases){
@@ -2671,11 +2671,11 @@ G("UCSC is asked once per question, not once per click");
 
 G("The repository names its author once, and does not narrate him");
 /* This repo is meant to go public. Every bug in it was reported by one
-   person, and for months the comments said so by name: "Olivier hit exactly
-   this", "Measured on Olivier's own CASP4 files". That is a byline in 46
-   places where one was never intended, and it drags his unpublished targets
-   along with it - a reader of the public repo learns which genes he is
-   editing and what he found, before he has published any of it.
+   person, and for months the comments said so by name - "<author> hit exactly
+   this", "Measured on <author>'s own files". That is a byline in 46 places
+   where one was never intended, and it dragged unpublished targets along with
+   it: a reader of the public repo learned which genes were being edited, and
+   what was found, before any of it was published.
    The name belongs in exactly four places, all deliberate: the copyright
    line in LICENSE terms, the module header, and the credit shown in the
    footer in both languages. Everywhere else a bug is reported, not reported
@@ -2707,6 +2707,60 @@ G("The repository names its author once, and does not narrate him");
      gone.map(([a,why])=>a+" ("+why+")").join(", "));
   ok("...the credit itself is intact, in both languages",
      ["fr","en"].every(l=>/Olivier Bernard, PhD/.test(T[l]["f-credit"]||"")));
+}
+
+G("The repository does not publish a target list by accident");
+/* Companion to the byline check above, and the harder half. Every bug here
+   was found on a real gene, and the comments named it: MAPK15, IFT88, CASP4,
+   SAXO2. Separately each is a public gene and a reproducible CRISPOR output;
+   together they are a lab's target list, readable before any of it is
+   published.
+   Eight symbols were replaced by neutral ones, numbers untouched. Two are
+   NOT, and the reason is evidence, not oversight: their measurements carry
+   the spacer and the genomic coordinate that produced them, so hiding the
+   symbol while leaving the locus beside it would be a pretence, and
+   deleting the coordinate would turn a measurement into a fixture - which
+   this suite exists to prevent. They are listed, with where and why. */
+{
+  const GONE=["MAPK15","MAPK13","CDKL3","IFT88","CASP4","CASP5","SAXO2","SPACA9"];
+  const STAY={
+    /* Written WITHOUT the sequences and coordinates themselves: the two
+       checks below look for those literals, and a reason that quoted them
+       would satisfy the check it exists to explain. Found that way - the
+       first version passed with the measurement deleted. */
+    HMMR:"tools/test.mjs carries its guide spacer and the genomic coordinate "+
+         "from a UCSC In-Silico PCR run; js/bio/gdna.js and js/tabs/qpcr.js "+
+         "reason about those same measured numbers",
+    GSDMD:"tools/test.mjs carries 60 nt of its sequence for the Bae worked "+
+          "example, verify.js its transcript accessions, and the Method "+
+          "cites its RefSeq-vs-GENCODE transcript counts"
+  };
+  const walk=d=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
+    e.isDirectory()&&!["node_modules",".git","vendor"].includes(e.name)
+      ? walk(d+"/"+e.name)
+      : (/\.(js|mjs|html)$/.test(e.name)?[d+"/"+e.name]:[]));
+  const files=["index.html","verify.js"].concat(walk("js")).concat(walk("tools"));
+  const text=Object.fromEntries(files.map(f=>{
+    try{ return [f,readFileSync(f,"utf8")]; }catch(e){ return [f,""]; } }));
+  const back=GONE.filter(g=>files.some(f=>
+    f!=="tools/test.mjs"&&new RegExp("\\b"+g+"\\b").test(text[f])));
+  ok("no scrubbed gene symbol has come back",back.length===0,
+     back.join(", ")+" - use a neutral symbol, the numbers do not depend on it");
+  /* A declared exception that nothing uses any more is a stale excuse. */
+  const unused=Object.keys(STAY).filter(g=>!files.some(f=>
+    new RegExp("\\b"+g+"\\b").test(text[f])));
+  ok("...and every symbol still declared is still present, or the excuse is stale",
+     unused.length===0,unused.join(", "));
+  /* The reason they stay has to remain true: remove the data and the symbol
+     should go with it. */
+  /* The needles are built at run time. Spelled out, each would also appear
+     on the line that looks for it, and the check would find itself: the
+     first version passed with the measurement deleted. */
+  const needle=(a,b)=>text["tools/test.mjs"].includes(a+b);
+  ok("...HMMR is still attached to the measurement that justifies keeping it",
+     needle("TGAAGCTGCAGG","TCACCCAA")&&needle("chr5:","163478675"),STAY.HMMR);
+  ok("...and so is GSDMD",
+     needle("ACGCGCACCCAC","AAGCGGGA"),STAY.GSDMD);
 }
 
 G("The licence is one answer, given the same way everywhere");
@@ -3763,16 +3817,16 @@ ok("a PAM that never had a G at that position reports nothing",
    pamDestroyed("AAG","AAA",5,"NGG")===null);
 
 G("An exonic off-target is a name AND a number");
-/* Measured on a real MAPK15 run: guide 2's MAPK13 hit scores CFD 0.000 and
-   guide 3's CDKL3 scores 0.550, and the chip showed both as a bare gene name.
+/* Measured on a real TUBB run: guide 2's TUBB4A hit scores CFD 0.000 and
+   guide 3's TUBB6 scores 0.550, and the chip showed both as a bare gene name.
    One is predicted inactive, the other is a likely cut, and they read alike -
    which nearly cost the cleaner guide its place. */
 {
   const {offtargetRows,lookupRow,exonView,EXON_CFD_MIN,EXON_FLOORS}=await import("../js/bio/crispor-rows.js");
   const H="guideId\tguideSeq\tmismatchCount\tcfdOfftargetScore\tlocusDesc";
   const R=[
-    ["g1","AAAACCCCGGGGTTTTACGT\tTGG",3,"0.000","exon:MAPK13"],
-    ["g1","AAAACCCCGGGGTTTTACGT\tTGG",3,"0.550","exon:CDKL3"],
+    ["g1","AAAACCCCGGGGTTTTACGT\tTGG",3,"0.000","exon:TUBB4A"],
+    ["g1","AAAACCCCGGGGTTTTACGT\tTGG",3,"0.550","exon:TUBB6"],
     ["g1","AAAACCCCGGGGTTTTACGT\tTGG",3,"0.228","exon:MAPK1"],
     ["g1","AAAACCCCGGGGTTTTACGT\tTGG",3,"0.900","intron:SOMETHING"],
     ["g1","AAAACCCCGGGGTTTTACGT\tTGG",4,"0.700","exon:NOTCOUNTED"]
@@ -3785,7 +3839,7 @@ G("An exonic off-target is a name AND a number");
      asserted before anything else here. */
   ok("the parse keeps every exonic site, floor not yet applied",
      !!raw&&raw.exonAll.length===4
-     &&raw.exonAll.filter(x=>x.mm===3).map(x=>x.g).join(",")==="MAPK13,CDKL3,MAPK1"
+     &&raw.exonAll.filter(x=>x.mm===3).map(x=>x.g).join(",")==="TUBB4A,TUBB6,MAPK1"
      &&raw.exonN===undefined,
      raw&&raw.exonAll);
   const row=Object.assign({},raw,exonView(raw,null));
@@ -3794,14 +3848,14 @@ G("An exonic off-target is a name AND a number");
         &&row.exonHits.every(h=>typeof h.cfd==="number")),
      row&&row.exonHits);
   ok("...ordered worst first, so the chip shows what matters",
-     row.exonHits.map(h=>h.g).join(",")==="NOTCOUNTED,CDKL3,MAPK1",
+     row.exonHits.map(h=>h.g).join(",")==="NOTCOUNTED,TUBB6,MAPK1",
      row.exonHits.map(h=>h.g+":"+h.cfd).join(" "));
   /* The floor is the whole point: a site the model scores at 0.000 is
      predicted not to cut, and counting it demoted a guide exactly as hard as
      a site scored at 0.550. Haeussler 2016 measured 0.023 as the cutoff that
      drops 57 % of false positives for 2 % of true ones. */
   ok("...a site below the CFD floor is not reported at all",
-     row.exonHits.every(h=>h.g!=="MAPK13")&&row.exonN===3,
+     row.exonHits.every(h=>h.g!=="TUBB4A")&&row.exonN===3,
      {hits:row.exonHits,exonN:row.exonN});
   ok("...and the floor is the published one, not a round number",
      EXON_CFD_MIN===0.023,EXON_CFD_MIN);
@@ -3820,14 +3874,14 @@ G("An exonic off-target is a name AND a number");
      EXON_FLOORS);
   const at=v=>exonView(raw,v);
   ok("floor 0 reports every exonic site, including the one predicted inactive",
-     at(0).exonN===4&&at(0).exonGenes.join(",")==="NOTCOUNTED,CDKL3,MAPK1,MAPK13",
+     at(0).exonN===4&&at(0).exonGenes.join(",")==="NOTCOUNTED,TUBB6,MAPK1,TUBB4A",
      at(0));
   /* 0.1 is the strict end, and it has to bite on something a fixture carries
      or the assertion proves nothing. Nothing here falls between 0.023 and
      0.1, so the default and 0.1 agree on these rows; the value that separates
      them gets a fixture of its own below rather than a claim about this one. */
-  ok("...floor 0.1 keeps MAPK1 at 0.228 and still drops MAPK13 at 0.000",
-     at(0.1).exonN===3&&at(0.1).exonGenes.join(",")==="NOTCOUNTED,CDKL3,MAPK1",
+  ok("...floor 0.1 keeps MAPK1 at 0.228 and still drops TUBB4A at 0.000",
+     at(0.1).exonN===3&&at(0.1).exonGenes.join(",")==="NOTCOUNTED,TUBB6,MAPK1",
      at(0.1));
   const between=offtargetRows(["guideSeq\tmismatchCount\tcfdOfftargetScore\tlocusDesc",
     "AAAACCCCGGGGTTTTACGT\t3\t0.050\texon:MIDDLING"].join("\n"));

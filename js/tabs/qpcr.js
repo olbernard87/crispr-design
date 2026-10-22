@@ -92,7 +92,7 @@ export const Q_ROOM=90;                       // mRNA needed downstream of the c
  * secondary structure under one is unlikely to sit under the others. But that
  * rule can only be met when the usable window is wide enough, and often it is
  * not - a gene with a single exon-exon junction downstream of the cut confines
- * every valid forward primer to a few nucleotides. On SAXO2, 143 valid pairs
+ * every valid forward primer to a few nucleotides. On RHO, 143 valid pairs
  * all start between 427 and 434, and this step used to keep ONE and drop 142
  * usable designs, leaving no way to tell "only one is possible" from "many
  * exist, all close together". The remaining slots are now filled with variants

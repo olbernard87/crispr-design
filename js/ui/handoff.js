@@ -5,7 +5,7 @@ import {S} from "../core/state.js";
    prefilled last is remembered here.
 
    A user analysed a second gene and found the RT-qPCR tab carrying the NEW
-   gene's name over the OLD gene's spacer - "sgRNA absent de SPACA9", a guide
+   gene's name over the OLD gene's spacer - "sgRNA absent de CALM1", a guide
    that cannot exist in the gene named beside it.
 
    A field the reader typed themselves is never overwritten: only a value this

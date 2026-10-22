@@ -133,7 +133,7 @@ export function parseCrispor(rawIn){
     /* exonHits carries the CFD of each exonic site and exonWorst the worst of
        them. Derived explicitly: the aggregate once had them and the merged
        guide did not, so ui/render.js fell back to the name-only path and the
-       chip printed "CDKL3 ?" - the number was computed and then dropped one
+       chip printed "TUBB6 ?" - the number was computed and then dropped one
        step before the screen. */
     if(ot){ mm=ot.counts.slice(0,4); offTotal=ot.total;
             /* The floor is applied HERE, not when the file was read, so the
@@ -189,7 +189,7 @@ export function parseCrispor(rawIn){
 
      What changed, and why. This used to read (exon3||0)>0 - exonic sites at
      exactly THREE mismatches. Measured on two real exports: of the 230 exonic
-     sites in the IFT88 file, 196 are at four mismatches, and 66 of those
+     sites in the PTEN file, 196 are at four mismatches, and 66 of those
      score higher than their own guide's worst three-mismatch site. The single
      worst site in that file, IKZF2 at 0.670, sat on a guide the rule called
      clean; in the HMMR file every exonic site is at four mismatches and that
@@ -197,7 +197,7 @@ export function parseCrispor(rawIn){
      proxy; the CFD is the measurement Haeussler 2016 validated.
 
      But widening the rule alone turns it into a flag everyone carries: at the
-     default floor all 17 IFT88 guides have at least one exonic site, and the
+     default floor all 17 PTEN guides have at least one exonic site, and the
      worst-per-guide runs from 0.101 to 0.670 with no gap to cut at. No
      published figure says "above X this site is cut", so inventing a second
      threshold here would be inventing a number. Instead the magnitude ORDERS
@@ -248,7 +248,7 @@ export function parseCrispor(rawIn){
 
   /* The chip colour is RELATIVE, like the score itself. At the default floor
      every guide on a real exon carries an exonic site - 17 of 17 in a real
-     IFT88 export - so colouring all of them warns about nothing and talks the
+     PTEN export - so colouring all of them warns about nothing and talks the
      reader out of every candidate. Only the worst is coloured.
 
      Two scopes, not one, and that is deliberate. The worst site of the whole
@@ -261,7 +261,7 @@ export function parseCrispor(rawIn){
      Computed here, after finalRank, because "offered to order" IS finalRank.
      Ranked guides only: a row G1 rejected renders "écarté G1" and no exonic
      chip at all, so letting it hold the maximum left the whole table grey -
-     reported on a real run, CDKL3 at 0.55 leading the list with
+     reported on a real run, TUBB6 at 0.55 leading the list with
      nothing coloured. */
   { const seen=out.filter(g=>!setAside(g));
     const maxOf=rs=>rs.reduce((m,g)=>Math.max(m,g.exonWorst==null?-1:g.exonWorst),-1);

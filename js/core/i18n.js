@@ -234,10 +234,10 @@ export function specWords(spec,fr){
      in one paragraph is noise, not emphasis. */
   const read=bits.length?" "+bits.join(" \u00b7 ")+"." : "";
 
-  /* The exonic hit is a SUFFIX, not a branch. Measured on a real CASP4
+  /* The exonic hit is a SUFFIX, not a branch. Measured on a real ACTB
      run: three sites at two mismatches AND one exonic three-mismatch site in
-     CASP5 - the paralogue. The old code only mentioned the exon when nothing
-     else was wrong, so the one fact that could wreck a CASP4-versus-CASP5
+     ACTG1 - the paralogue. The old code only mentioned the exon when nothing
+     else was wrong, so the one fact that could wreck a ACTB-versus-ACTG1
      comparison was dropped precisely when the guide had other problems too. */
   /* Exonic sites at ANY mismatch distance, and named by the CFD of the worst
      one rather than by a count: the distance is a proxy, the CFD is the

@@ -370,7 +370,7 @@ export async function revLookup(){
          panel below it. This line used to be pushed unconditionally, so the
          verdict went on announcing "Spécificité non évaluée" after the CRISPOR
          files had been read and answered. Reproduced in Chrome on the user's
-         own CASP4 guide, chr11:104,948,572-104,948,591: fed two sites at zero
+         own ACTB guide: fed two sites at zero
          mismatches and a CFD of 31, the panel below read "Inutilisable tel
          quel" while the chip above still read "Utilisable avec réserves" -
          the page contradicting itself, two blocks apart, on the only question

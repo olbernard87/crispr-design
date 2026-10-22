@@ -13,7 +13,7 @@ import {renderCrispor, renderExons, renderFinal, renderGuides} from "./ui/render
 import {SORT} from "./ui/sort.js";
 
 /* A result computed for ANOTHER gene is not a sheet of this project: the
-   workbook is named after S.cfg.gene, so keeping them turned "SPACA9_...xlsx"
+   workbook is named after S.cfg.gene, so keeping them turned "CALM1_...xlsx"
    into a file whose primer sheets describe DNAAF9. They are dropped when the
    gene changes, which also puts both analyses back in the export question as
    "to calculate" - the only way to get them for the gene actually open. */

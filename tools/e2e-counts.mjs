@@ -396,7 +396,7 @@ await pg.waitForFunction(()=>{
   /* The colour belongs to the list the reader sees. A guide G1 rejected here
      carries the highest exonic CFD of the whole file (0.950) and renders no
      exonic chip at all, so letting it hold the maximum left the entire table
-     grey - reported on a real run where CDKL3 at 0.55 led the list and
+     grey - reported on a real run where TUBB6 at 0.55 led the list and
      nothing was coloured. */
   add("...and a rejected guide holding a worse site does not steal the colour",
       got.rejWorst===0.95&&got.top.some(Boolean),

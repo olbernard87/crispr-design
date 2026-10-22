@@ -322,7 +322,7 @@ const layout=await pg.evaluate(async()=>{
     exonHits:(genes||[]).map((n,i)=>({g:n,cfd:+(0.6-i*0.1).toFixed(2),mm:3+(i%2)})),
     exonWorst:genes&&genes.length?0.6:null, exonTop:!!(genes&&genes.length>1),
     needG:false,warns:[],fails:[]});
-  S.cfg={gene:"SAXO2",species:"hg38",n:3,deliv:"rnp",nuc:"spcas9"};
+  S.cfg={gene:"RHO",species:"hg38",n:3,deliv:"rnp",nuc:"spcas9"};
   S.exon={n:3,nTx:10,nTot:15,len:200,pos:0.24}; S.ref={chrom:"chr15"};
   S.lang="fr"; S.tieMax=4;
   // Worst case the code can emit: the longest paralogue list (4 names).
