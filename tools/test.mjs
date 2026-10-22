@@ -2983,6 +2983,57 @@ G("The order inside a tier is noise, and the page now says so where it matters")
      (r.match(/const tied=[^\n]*\n[^\n]*/)||[])[0]);
 }
 
+G("The statistics behind the published validation figures");
+/* They used to live inside tools/validate-eff.mjs, which `npm run check`
+   never runs: that harness needs a dataset deliberately not vendored here.
+   So the arithmetic behind every figure on the Method page sat outside every
+   test in the repository, and an edit to the tie handling would have moved a
+   published number with nothing to catch it.
+   Pinned to values that can be worked out by hand. The harness keeps its own
+   and stronger check - it reproduces nine published correlations first. */
+{
+  const {ranks,spearman,auc}=await import("./stats.mjs");
+
+  eq("ranks are 1-based and follow the values, not the order given",
+     ranks([30,10,20]),[3,1,2]);
+  /* The half of this that every naive implementation gets wrong. Without
+     averaged ties the result is not Spearman, and it disagrees with every
+     published correlation on any dataset holding a repeated value - which is
+     all of them, since a dropout screen reports plenty of equal scores. */
+  eq("...and tied values share their average rank",ranks([5,5,9]),[1.5,1.5,3]);
+  eq("...including a tie that spans the middle",ranks([1,7,7,7,9]),[1,3,3,3,5]);
+
+  const rho=(a,b)=>{const r=spearman(a,b);return r?+r.rho.toFixed(6):null;};
+  const asc=[1,2,3,4,5,6,7,8,9,10];
+  ok("a perfectly ordered pair scores 1",rho(asc,asc)===1,rho(asc,asc));
+  ok("...and a perfectly reversed one scores -1",
+     rho(asc,asc.slice().reverse())===-1,rho(asc,asc.slice().reverse()));
+  ok("...rank, not value: squaring one side changes nothing",
+     rho(asc,asc.map(x=>x*x))===1,rho(asc,asc.map(x=>x*x)));
+  /* Below eight pairs the figure is noise with a decimal point on it. */
+  ok("too few pairs yields no number rather than a confident one",
+     spearman([1,2,3],[3,2,1])===null);
+  /* A missing value drops the PAIR. Imputing zero would not be neutral: it
+     would place that guide at the bottom of one ranking and leave it where
+     it was in the other. */
+  { const r=spearman([1,2,3,4,5,6,7,8,9,null],[1,2,3,4,5,6,7,8,9,99]);
+    ok("a missing value drops its pair instead of becoming a zero",
+       r.n===9&&+r.rho.toFixed(6)===1,r); }
+  ok("...and a constant column has no ranking to correlate with",
+     spearman([1,1,1,1,1,1,1,1,1],[1,2,3,4,5,6,7,8,9])===null);
+
+  /* P(a beats b), by hand. */
+  ok("every value of a above every value of b gives 1",auc([3,4],[1,2])===1);
+  ok("...and entirely below gives 0",auc([1,2],[3,4])===0);
+  ok("...two identical values give 0.5, not 1 or 0",auc([1],[1])===0.5);
+  ok("...and a half-overlap lands at 0.5",auc([1,4],[2,3])===0.5);
+  ok("...an empty side has no answer",auc([],[1,2])===null&&auc([1,2],[])===null);
+  /* The direction the Method states: "a guide inside the band beats one
+     outside it with probability 0.62" must mean INSIDE is the first argument. */
+  ok("...and the first argument is the one being asked about",
+     auc([10,10,10],[1,2,3])===1,auc([10,10,10],[1,2,3]));
+}
+
 G("The licence is one answer, given the same way everywhere");
 /* Three places say what a reader may do with this code - LICENSE, the
    package metadata, and the footer - and a project that disagrees with itself

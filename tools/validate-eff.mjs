@@ -41,6 +41,10 @@ import {readFileSync, existsSync} from "fs";
 import {GC, RC, baeOOF} from "../js/bio/seq.js";
 import {scoreSet, VALIDATION, WEIGHTS} from "../js/bio/score.js";
 import {GC_COMFORT} from "../js/bio/nucleases.js";
+/* The statistics live in tools/stats.mjs so that `npm run check` can test
+   them: this harness needs a dataset that is deliberately not vendored, so
+   nothing here is ever run by the standard suite. */
+import {auc, ranks, spearman} from "./stats.mjs";
 
 const arg=k=>{const a=process.argv.find(x=>x.startsWith("--"+k+"="));return a?a.slice(k.length+3):null;};
 const DIR=arg("data")||"../maximilianh/crisporpaper/effData";
@@ -76,29 +80,6 @@ const PUBLISHED={
 /* T7 in-vitro transcription, fish and worm embryos - where the Method says
    the model does NOT transfer. The negative control. */
 const T7=["morenoMateos2015","varshney2015","gagnon2014","farboud2015"];
-
-/* Spearman: rank both, average tied ranks, Pearson on the ranks. */
-function ranks(v){
-  const idx=v.map((x,i)=>[x,i]).sort((a,b)=>a[0]-b[0]);
-  const r=new Array(v.length);
-  for(let i=0;i<idx.length;){
-    let j=i; while(j+1<idx.length&&idx[j+1][0]===idx[i][0]) j++;
-    const avg=(i+j)/2+1;
-    for(let k=i;k<=j;k++) r[idx[k][1]]=avg;
-    i=j+1;
-  }
-  return r;
-}
-function spearman(a,b){
-  const pair=a.map((x,i)=>[x,b[i]]).filter(([x,y])=>isFinite(x)&&isFinite(y));
-  if(pair.length<8) return null;
-  const ra=ranks(pair.map(p=>p[0])), rb=ranks(pair.map(p=>p[1]));
-  const n=ra.length, m=k=>k.reduce((s,x)=>s+x,0)/n;
-  const ma=m(ra), mb=m(rb);
-  let num=0,da=0,db=0;
-  for(let i=0;i<n;i++){ const x=ra[i]-ma, y=rb[i]-mb; num+=x*y; da+=x*x; db+=y*y; }
-  return (da&&db)?{rho:num/Math.sqrt(da*db),n}:null;
-}
 
 function readTab(f){
   const lines=readFileSync(f,"utf8").split(/\r?\n/).filter(l=>l.trim());
@@ -159,15 +140,6 @@ function run(name){
   const band=keep.filter(k=>k.gc>=GC_COMFORT[0]&&k.gc<=GC_COMFORT[1]).map(k=>k.mod);
   const outside=keep.filter(k=>k.gc<GC_COMFORT[0]||k.gc>GC_COMFORT[1]).map(k=>k.mod);
   const med=v=>{const s=v.slice().sort((a,b)=>a-b);return s.length?s[Math.floor(s.length/2)]:null;};
-  /* How often a guide inside the GC band out-performs one outside it, over
-     every pair - the common-language effect size behind Mann-Whitney. 0.5 is
-     "the band separates nothing"; a median comparison alone cannot say that.
-     Ties count as half, which is what the statistic does. */
-  const auc=(a,b)=>{
-    if(!a.length||!b.length) return null;
-    const rk=ranks(a.concat(b)), sa=rk.slice(0,a.length).reduce((s,x)=>s+x,0);
-    return (sa-a.length*(a.length+1)/2)/(a.length*b.length);
-  };
   return {
     name, n:keep.length, placed, total:rows.length,
     rs2:spearman(mod,keep.map(k=>k.rs2)),
