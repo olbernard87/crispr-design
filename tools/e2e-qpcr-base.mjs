@@ -132,9 +132,15 @@ async function qpcrCase(minus){
     const chem=document.getElementById("qChem"), lab=document.getElementById("l-qvend");
     const field=lab&&lab.closest?lab.closest("label.f"):null;
     chem.value="sybr"; chem.dispatchEvent(new Event("change",{bubbles:true}));
-    const hiddenOnSybr=field?field.hidden:null;
+    /* Measured as RENDERED, not as the property that was just set: label.f is
+       display:flex, and an author rule beats the UA default for [hidden], so
+       the attribute alone would hide nothing without css/app.css's
+       [hidden]{display:none!important}. Asserting field.hidden would have been
+       asserting our own assignment. */
+    const shown=()=>field?(getComputedStyle(field).display!=="none"&&field.offsetParent!==null):null;
+    const hiddenOnSybr=field?shown()===false:null;
     chem.value="probe"; chem.dispatchEvent(new Event("change",{bubbles:true}));
-    const shownOnProbe=field?!field.hidden:null;
+    const shownOnProbe=field?shown()===true:null;
     chem.value="sybr"; chem.dispatchEvent(new Event("change",{bubbles:true}));
     await run(3);
     return {one,five,hiddenOnSybr,shownOnProbe};
