@@ -1,1 +1,4 @@
-export const S={lang:"fr",cfg:null,tx:[],ref:null,exons:[],exon:null,seq:null,seqStart:0,guides:[],final:[]};
+/* exonMin: the CFD floor the reader chose for exonic off-targets, or null for
+   "the default". Null rather than the number, so the default has exactly one
+   home - EXON_CFD_MIN in js/bio/crispor-rows.js - and cannot drift from it. */
+export const S={lang:"fr",cfg:null,tx:[],ref:null,exons:[],exon:null,seq:null,seqStart:0,guides:[],final:[],exonMin:null};

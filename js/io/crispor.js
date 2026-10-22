@@ -1,4 +1,4 @@
-import {guideRows, lookupRow, metaMismatch, offtargetRows, ownExport, readMeta} from "../bio/crispor-rows.js";
+import {exonView, guideRows, lookupRow, metaMismatch, offtargetRows, ownExport, readMeta} from "../bio/crispor-rows.js";
 export {ownExport};
 import {$, say, setStep} from "../core/dom.js";
 import {F, coord} from "../core/i18n.js";
@@ -131,13 +131,16 @@ export function parseCrispor(rawIn){
     let mm=r?r.mm:null, offTotal=r?r.offTotal:null, exon3=null, exon3Genes=[],
         exon3Hits=[], exonWorst=null;
     /* exon3Hits carries the CFD of each exonic site and exonWorst the worst of
-       them. Copied through explicitly: the aggregate had them and the merged
+       them. Derived explicitly: the aggregate once had them and the merged
        guide did not, so ui/render.js fell back to the name-only path and the
        chip printed "CDKL3 ?" - the number was computed and then dropped one
        step before the screen. */
-    if(ot){ mm=ot.counts.slice(0,4); offTotal=ot.total; exon3=ot.exon3;
-            exon3Genes=ot.exon3Genes||[]; exon3Hits=ot.exon3Hits||[];
-            exonWorst=ot.exonWorst==null?null:ot.exonWorst; }
+    if(ot){ mm=ot.counts.slice(0,4); offTotal=ot.total;
+            /* The floor is applied HERE, not when the file was read, so the
+               reader can change it and get a new ranking from the same file. */
+            const v=exonView(ot,S.exonMin);
+            exon3=v.exon3; exon3Genes=v.exon3Genes;
+            exon3Hits=v.exon3Hits; exonWorst=v.exonWorst; }
     // Absent from the pasted table is "not assessed", never "rejected":
     // a partial paste must not look like a wall of failures.
     // `why` records WHICH of G1's two conditions failed and with what value, so

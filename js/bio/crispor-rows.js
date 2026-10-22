@@ -112,6 +112,18 @@ export function guideRows(raw){
    at all - demoted a guide exactly as hard as one scored at 0.550. */
 export const EXON_CFD_MIN=0.023;
 
+/* The floor is a CHOICE, and the three defensible ones are named here rather
+   than left to a free dial. A dial invites 0.4 "to be safe", which is not
+   safer but quieter: it hides sites the evaluation above says are real. Each
+   value below is somebody's published operating point.
+     0.023  the measured one, and the default (Haeussler 2016, above);
+     0.1    CRISPOR's own per-site floor when it computes a specificity score,
+            roughly four times stricter - fewer names, each worth chasing;
+     0      no floor at all, which is what you want when inspecting a locus
+            rather than deciding between guides.
+   Ordered strictest-reported-last on purpose: 0 is not the safe end. */
+export const EXON_FLOORS=[0.023,0.1,0];
+
 /** The Off-targets file, aggregated per spacer. Only this file carries the
  *  per-mismatch breakdown and the exonic hits. */
 export function offtargetRows(text){
@@ -136,7 +148,7 @@ export function offtargetRows(text){
     const mm=parseInt(c[iM],10);
     if(!isFinite(mm)) continue;
     const key=seq.slice(0,20);
-    const a=agg[key]||(agg[key]={counts:[0,0,0,0,0],exon3:0,exon3Genes:[],exon3Hits:[],total:0});
+    const a=agg[key]||(agg[key]={counts:[0,0,0,0,0],exon3All:[],total:0});
     if(mm<=4) a.counts[mm]++;
     a.total++;
     /* Keep the GENE an exonic off-target lands in, not just the count. For a
@@ -144,40 +156,51 @@ export function offtargetRows(text){
        coding sequence precisely because of conservation, so "2 exonic 3MM" and
        "3MM exonic in KRT5" are different pieces of information: one is a
        number, the other tells you the experiment may co-edit the gene you are
-       comparing against. CRISPOR carries it in locusDesc and it was discarded. */
+       comparing against. CRISPOR carries it in locusDesc and it was discarded.
+       Collected RAW: every site, with its CFD, floor NOT applied. The floor
+       used to be applied right here, which made it unchangeable without
+       re-reading the file - and by the time anyone asks, the text is gone. It
+       is a reader's choice, so it belongs at the moment of reading, not at the
+       moment of parsing. exonView() below applies it. */
     if(mm===3 && iL>=0){
       const d=String(c[iL]||"").trim();
       if(/^exon/i.test(d)){
         const cfd=iC>=0?parseFloat(c[iC]):NaN;
-        /* A site below the floor is not counted and not named: it is noise the
-           evaluation above says to discard, and counting it demoted guides for
-           sites predicted not to cut. When the file carries no CFD column at
-           all the site is kept, because silence is not evidence of absence. */
-        if(isFinite(cfd)&&cfd<EXON_CFD_MIN) continue;
-        a.exon3++;
         const g=d.replace(/^exon[:\s]*/i,"").split(/[\s,;(]/)[0].trim();
-        if(g&&!/^\d+$/.test(g)){
-          const seen=a.exon3Hits.find(x=>x.g===g);
-          /* Keep the WORST score for a gene hit more than once: the question is
-             whether this guide can cut that coding sequence at all. */
-          if(seen){ if(isFinite(cfd)&&(!isFinite(seen.cfd)||cfd>seen.cfd)) seen.cfd=cfd; }
-          else a.exon3Hits.push({g,cfd:isFinite(cfd)?cfd:null});
-        }
+        a.exon3All.push({g:(g&&!/^\d+$/.test(g))?g:null,
+                         cfd:isFinite(cfd)?cfd:null});
       }
     }
   }
-  /* Ordered by CFD, worst first, and exon3Genes derived from it rather than
-     collected separately - one list, one order, so the chip and the tooltip
-     cannot disagree about which hit matters most. */
-  for(const k in agg){
-    const a=agg[k];
-    a.exon3Hits.sort((x,y)=>(y.cfd==null?-1:y.cfd)-(x.cfd==null?-1:x.cfd));
-    a.exon3Genes=a.exon3Hits.map(x=>x.g);
-    /* The single worst exonic site, which is what a reader actually weighs:
-       one site at 0.55 is a different experiment from eight at 0.05. */
-    a.exonWorst=a.exon3Hits.length?a.exon3Hits[0].cfd:null;
-  }
   return Object.keys(agg).length?agg:null;
+}
+
+/* What one aggregate entry looks like UNDER a given floor: the count of sites
+   that clear it, the genes they fall in with the worst CFD each, and the worst
+   of all. Pure, so the same entry can be re-read at another floor without the
+   file - which is the whole reason the floor moved out of the loop above.
+   min null means "the default", so no caller has to know the number.
+   A site the file gave no CFD for is always kept: silence is not evidence of
+   absence, and a floor must not delete what it cannot judge.
+   Genes are deduped keeping the WORST score, because the question a reader
+   asks is whether this guide can cut that coding sequence at all. */
+export function exonView(a,min){
+  const lim=(min==null||!isFinite(min))?EXON_CFD_MIN:min;
+  const hits=[]; let n=0;
+  const all=(a&&a.exon3All)||[];
+  for(const s of all){
+    if(s.cfd!=null&&s.cfd<lim) continue;
+    n++;
+    if(!s.g) continue;
+    const seen=hits.find(x=>x.g===s.g);
+    if(seen){ if(s.cfd!=null&&(seen.cfd==null||s.cfd>seen.cfd)) seen.cfd=s.cfd; }
+    else hits.push({g:s.g,cfd:s.cfd});
+  }
+  /* One list, one order, so the chip and the tooltip cannot disagree about
+     which hit matters most. */
+  hits.sort((x,y)=>(y.cfd==null?-1:y.cfd)-(x.cfd==null?-1:x.cfd));
+  return {exon3:n,exon3Hits:hits,exon3Genes:hits.map(x=>x.g),
+          exonWorst:hits.length?hits[0].cfd:null};
 }
 
 /* A guide is found by its SEQUENCE, on either strand: CRISPOR reports the

@@ -1216,7 +1216,23 @@ ok("the Verdict column distinguishes choices from the backup",
    t.slice(1).map(r=>r[1]).join("|")==="choix n° 1|choix n° 2|choix n° 3|réserve",
    t.slice(1).map(r=>r[1]).join("|"));
 ok("Rang comes from finalRank, not the row index",t.slice(1).map(r=>r[0]).join()==="1,2,3,4");
-const exonCol=t[0].indexOf("Off-targets exoniques à 3 MM");
+/* Found by PREFIX, because the header now also states the CFD floor the
+   column was computed at - the value a reader needs months later to know what
+   this column counted, and why the rows above are in this order. */
+const exonCol=t[0].findIndex(h=>/^Off-targets exoniques à 3 MM/.test(h));
+ok("the exonic column names the floor it was computed at",
+   t[0][exonCol]==="Off-targets exoniques à 3 MM (CFD ≥ 0,023)",t[0][exonCol]);
+{ /* ...and the header follows the reader's choice, or the workbook claims a
+     threshold that did not produce it. Restored immediately: every assertion
+     after this one is written against the default. */
+  const keep=ST.exonMin;
+  ST.exonMin=0; const h0=EX.tableRows()[0][exonCol];
+  ST.exonMin=0.1; const h1=EX.tableRows()[0][exonCol];
+  ST.exonMin=keep;
+  ok("...and follows the floor actually in force, zero being the absence of one",
+     h0==="Off-targets exoniques à 3 MM (aucun seuil)"
+     &&h1==="Off-targets exoniques à 3 MM (CFD ≥ 0,1)",[h0,h1].join(" / "));
+}
 ok("the paralogue NAMES reach the file, not just the count",
    t[1][exonCol]==="0"&&t[3][exonCol]==="1 (STAC)"&&t[4][exonCol]==="2 (ARHGAP32, TMEM168)",
    [t[3][exonCol],t[4][exonCol]].join(" / "));
@@ -1851,7 +1867,14 @@ G("The Méthode page describes the tool that exists");
       if(t==null) return null;
       let x=t.replace(/\$\{(\w+)\}/g,(_,k)=>k in CONSTS?String(CONSTS[k]):"?"+k);
       x=x.replace(/<[^>]*>/g,"").replace(/&[a-z]+;/g,"")
-         .replace(/\\u[0-9a-f]{4}/gi,"-")
+         .replace(/\\u[0-9a-f]{4}/gi,"-");
+      /* A leading-zero decimal is protected FIRST: the thousands rule below
+         sees three digits after the separator and turned the French "0,023"
+         into 0023 while English "0.023" stayed 0.023 - two different numbers
+         for one value, reported as a translation defect in m-p4b when the two
+         texts in fact agreed. No grouped number has a bare 0 as its first
+         group, so the two cases are told apart by exactly that. */
+      x=x.replace(/(?<!\d)0,(\d+)/g,"0.$1")
          .replace(/(\d)[   ,](\d{3})\b/g,"$1$2");   // 92 423 -> 92423
       return (x.match(/\d+(?:[.,]\d+)?/g)||[]).map(v=>v.replace(",",".")).sort().join("|");
     };
@@ -1983,9 +2006,10 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
     `${SPACER}\t3\texon:KRT5`,`${SPACER}\t3\texon:KRT5`,
     `${SPACER}\t3\tintron:FOO`,`${SPACER}\t4\tintergenic`].join("\n");
   const agg=CR.offtargetRows(offt);
+  const aggView=agg&&CR.exonView(agg[SPACER],null);
   ok("the Off-targets file is aggregated per spacer, with the exonic gene kept",
      !!agg&&agg[SPACER].total===4&&agg[SPACER].counts[3]===3
-     &&agg[SPACER].exon3===2&&agg[SPACER].exon3Genes.join()==="KRT5",agg&&agg[SPACER]);
+     &&aggView.exon3===2&&aggView.exon3Genes.join()==="KRT5",agg&&agg[SPACER]);
 
   /* Meta travels as DATA, so two tabs with different expectations can each
      phrase the same mismatch in their own words. */
@@ -2291,7 +2315,7 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
      is rebuilt from state rather than from the file inputs, which is why a
      language switch does not lose what was loaded. */
   ok("...and the verdict is rendered from state, so a language switch keeps it",
-     /const spec=S\.revSpec\?specWords\(S\.revSpec,fr\):null;/.test(g)
+     /const spec=S\.revSpec\?specWords\((?:\w+\()?S\.revSpec\)?,fr\):null;/.test(g)
      &&/\bw=spec\b/.test(g)
      &&!/specWords\([^)]*\b(files?|input|value)\b/.test(g));
 }
@@ -3566,7 +3590,7 @@ G("An exonic off-target is a name AND a number");
    One is predicted inactive, the other is a likely cut, and they read alike -
    which nearly cost the cleaner guide its place. */
 {
-  const {offtargetRows,lookupRow,EXON_CFD_MIN}=await import("../js/bio/crispor-rows.js");
+  const {offtargetRows,lookupRow,exonView,EXON_CFD_MIN,EXON_FLOORS}=await import("../js/bio/crispor-rows.js");
   const H="guideId\tguideSeq\tmismatchCount\tcfdOfftargetScore\tlocusDesc";
   const R=[
     ["g1","AAAACCCCGGGGTTTTACGT\tTGG",3,"0.000","exon:MAPK13"],
@@ -3576,7 +3600,17 @@ G("An exonic off-target is a name AND a number");
     ["g1","AAAACCCCGGGGTTTTACGT\tTGG",4,"0.700","exon:NOTCOUNTED"]
   ].map(r=>[r[0],r[1].split("\t")[0],r[2],r[3],r[4]].join("\t"));
   const map=offtargetRows([H].concat(R).join("\n"));
-  const row=lookupRow(map,"AAAACCCCGGGGTTTTACGT");
+  const raw=lookupRow(map,"AAAACCCCGGGGTTTTACGT");
+  /* The parse keeps every exonic site; the floor is applied by exonView, so
+     the same file can be re-read at another threshold without being reloaded.
+     That is the property the control in the interface rests on, so it is
+     asserted before anything else here. */
+  ok("the parse keeps every exonic site, floor not yet applied",
+     !!raw&&raw.exon3All.length===3
+     &&raw.exon3All.map(x=>x.g).join(",")==="MAPK13,CDKL3,MAPK1"
+     &&raw.exon3===undefined,
+     raw&&raw.exon3All);
+  const row=Object.assign({},raw,exonView(raw,null));
   ok("the exonic hits carry their CFD, not only a gene name",
      !!(row&&row.exon3Hits&&row.exon3Hits.length===2
         &&row.exon3Hits.every(h=>typeof h.cfd==="number")),
@@ -3597,6 +3631,53 @@ G("An exonic off-target is a name AND a number");
      row.exonWorst===0.55,row.exonWorst);
   ok("...exon3Genes follows the same order, so chip and tooltip agree",
      row.exon3Genes.join(",")===row.exon3Hits.map(h=>h.g).join(","));
+
+  /* The floor is the READER's, and the three offered values are the whole
+     point of the control: the same file has to give three different answers
+     and no fourth. Asserted against the published numbers, not against
+     whatever EXON_FLOORS happens to contain, so reordering the list cannot
+     quietly change which thresholds the site offers. */
+  ok("three floors are offered, and 0.023 is the default one",
+     EXON_FLOORS.join(",")==="0.023,0.1,0"&&EXON_FLOORS[0]===EXON_CFD_MIN,
+     EXON_FLOORS);
+  const at=v=>exonView(raw,v);
+  ok("floor 0 reports every exonic site, including the one predicted inactive",
+     at(0).exon3===3&&at(0).exon3Genes.join(",")==="CDKL3,MAPK1,MAPK13",
+     at(0));
+  /* 0.1 is the strict end, and it has to bite on something a fixture carries
+     or the assertion proves nothing. Nothing here falls between 0.023 and
+     0.1, so the default and 0.1 agree on these rows; the value that separates
+     them gets a fixture of its own below rather than a claim about this one. */
+  ok("...floor 0.1 keeps MAPK1 at 0.228 and still drops MAPK13 at 0.000",
+     at(0.1).exon3===2&&at(0.1).exon3Genes.join(",")==="CDKL3,MAPK1",
+     at(0.1));
+  const between=offtargetRows(["guideSeq\tmismatchCount\tcfdOfftargetScore\tlocusDesc",
+    "AAAACCCCGGGGTTTTACGT\t3\t0.050\texon:MIDDLING"].join("\n"));
+  const bt=lookupRow(between,"AAAACCCCGGGGTTTTACGT");
+  ok("...and a site at 0.050 separates the three floors: kept, kept, dropped",
+     exonView(bt,0).exon3===1&&exonView(bt,null).exon3===1&&exonView(bt,0.1).exon3===0,
+     [exonView(bt,0).exon3,exonView(bt,null).exon3,exonView(bt,0.1).exon3]);
+  /* A site whose locusDesc names no gene is counted but never named: the
+     count is the fact, the name is the actionable part, and inventing one
+     would be worse than the gap. */
+  const anon=offtargetRows(["guideSeq\tmismatchCount\tcfdOfftargetScore\tlocusDesc",
+    "AAAACCCCGGGGTTTTACGT\t3\t0.500\texon:12345"].join("\n"));
+  const an=exonView(lookupRow(anon,"AAAACCCCGGGGTTTTACGT"),null);
+  ok("...and a site with no gene name is counted but not named",
+     an.exon3===1&&an.exon3Hits.length===0&&an.exonWorst===null,an);
+  /* A site the file scored at nothing is kept at every floor. A threshold may
+     discard what it judged; it must not discard what it could not judge. */
+  const noCfd=offtargetRows(["guideSeq\tmismatchCount\tlocusDesc",
+    "AAAACCCCGGGGTTTTACGT\t3\texon:UNSCORED"].join("\n"));
+  const nc=lookupRow(noCfd,"AAAACCCCGGGGTTTTACGT");
+  ok("...a site with no CFD in the file survives the strictest floor",
+     exonView(nc,0.1).exon3===1&&exonView(nc,0.1).exon3Genes.join()==="UNSCORED",
+     exonView(nc,0.1));
+  /* null means "the default", so no caller has to know the number and the
+     constant keeps exactly one home. */
+  ok("...and a null floor is the default, not the absence of one",
+     exonView(raw,null).exon3===exonView(raw,EXON_CFD_MIN).exon3
+     &&exonView(raw,null).exon3!==exonView(raw,0).exon3);
 }
 
 G("Build stamp: a result can be attributed to the code that produced it");

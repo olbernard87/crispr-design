@@ -229,6 +229,53 @@ await pg.waitForFunction(()=>{
       chip.n===1&&!/GENEDEAD/.test(chip.text), {n:chip.n,text:chip.text});
 }
 
+/* The floor is the READER's, through a real <select>, and the same file has to
+   give a different answer at a different value. Driven through the control
+   rather than by writing S.exonMin, because the whole claim being tested is
+   that the control re-ranks: the sites are kept raw by offtargetRows, so
+   nothing is read again, and a floor applied at parse time - as it was until
+   now - could not do this at all. */
+{
+  const read=()=>pg.evaluate(()=>{
+    const S=window.__crisprDesign.S;
+    const g=(S.final||[]).find(x=>x.exon3>0)||{};
+    const hdr=(window.__crisprDesign.tableRows?window.__crisprDesign.tableRows():[[]])[0]||[];
+    return {n:g.exon3==null?null:g.exon3,
+            genes:(g.exon3Genes||[]).join(","),
+            chip:[...document.querySelectorAll(".chip")]
+                 .map(e=>e.textContent.replace(/\s+/g," ").trim())
+                 .find(t=>/GENE/.test(t))||"",
+            header:hdr.find(h=>/exoniques|Exonic off/.test(h))||"",
+            gate:[...document.querySelectorAll("#gateTable tr")]
+                 .map(r=>r.textContent.replace(/\s+/g," ").trim())
+                 .find(t=>/^G1b/.test(t))||""};
+  });
+  const present=await pg.$("#exonMin");
+  add("the floor is a control on the page, not a constant",!!present,!!present);
+  await pg.selectOption("#exonMin","0");
+  await pg.waitForFunction(()=>{
+    const f=window.__crisprDesign.S.final||[];
+    return f.some(x=>(x.exon3Genes||[]).some(g=>/GENEDEAD/.test(g)));
+  },null,{timeout:8000}).catch(()=>{});
+  const all=await read();
+  add("...and at floor 0 the site predicted inactive is reported again",
+      all.n===2&&/GENEDEAD/.test(all.genes), all);
+  add("...the chip on screen shows it, not only the state behind it",
+      /GENEDEAD/.test(all.chip), all.chip||"(no chip)");
+  add("...and the workbook header says which floor produced that column",
+      /aucun seuil|no floor/.test(all.header), all.header||"(no header)");
+  add("...as does the gate table, which is read before any file is loaded",
+      /aucun seuil|no floor/.test(all.gate), all.gate||"(no G1b row)");
+  await pg.selectOption("#exonMin","0.023");
+  await pg.waitForFunction(()=>{
+    const f=window.__crisprDesign.S.final||[];
+    return f.length&&!f.some(x=>(x.exon3Genes||[]).some(g=>/GENEDEAD/.test(g)));
+  },null,{timeout:8000}).catch(()=>{});
+  const back=await read();
+  add("...and going back to the measured floor removes it again, same file",
+      back.n===1&&!/GENEDEAD/.test(back.genes)&&/0,023|0\.023/.test(back.header), back);
+}
+
   const before=await pg.evaluate(()=>{
     const S=window.__crisprDesign.S;
     return {names:[(document.getElementById("guidesFileName")||{}).textContent||"",

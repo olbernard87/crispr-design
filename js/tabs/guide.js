@@ -4,13 +4,14 @@ import {NUC, pamRegex, tRun} from "../bio/nucleases.js";
 import {GC, RC, baeOOF} from "../bio/seq.js";
 import {appliesTo, explainIndel, forecastGuide} from "../bio/forecast.js";
 import {CFD_MIN} from "../bio/score.js";
-import {guideRows, lookupRow, metaMismatch, offtargetRows, ownExport, readMeta} from "../bio/crispor-rows.js";
+import {exonView, guideRows, lookupRow, metaMismatch, offtargetRows, ownExport, readMeta} from "../bio/crispor-rows.js";
 import {fileToText} from "../io/crispor.js";
 import {$, copy, esc, needGene, say} from "../core/dom.js";
 import {F, assemblyWords, coord, exonWords, specWords} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {dropZone, showClear, showName, wireClear, wireDrop} from "../ui/dropzone.js";
+import {exonFloorField, wireExonFloor} from "../ui/exon-floor.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 
 /* How a T run reads depends on delivery, exactly as gates() decides it on
@@ -67,6 +68,14 @@ export function guideGeom(dna,spacer,nucKey){
 
    The result is kept in state rather than in the DOM because this panel is
    rebuilt on every render and on every language switch. */
+/* S.revSpec with its off-target entry read at the floor in force. Shallow
+   copies only: two objects, so nothing downstream can write the floored view
+   back over the raw sites. */
+function flooredSpec(sp){
+  if(!sp||!sp.ot) return sp;
+  return Object.assign({},sp,{ot:Object.assign({},sp.ot,exonView(sp.ot,S.exonMin))});
+}
+
 function bindSpecFiles(target,specId){
   const spacer=String(target||"").toUpperCase().replace(/[^ACGT]/g,"").slice(0,20);
   const want=S.rev?{species:S.rev.species,chrom:S.rev.chrom,
@@ -158,6 +167,9 @@ function bindSpecFiles(target,specId){
   };
   wireClear("revClrGuides",()=>forget("guides"));
   wireClear("revClrOt",()=>forget("offt"));
+  /* Same control, same S.exonMin, as the Design flow: one value for the site,
+     because two that could disagree would be two answers to one question. */
+  wireExonFloor("exonMinRev",()=>{ if(S.revDraw) S.revDraw(); });
   showClear("revClrGuides",!!(sp&&sp.nameGuides));
   showClear("revClrOt",!!(sp&&sp.nameOfft));
 }
@@ -365,7 +377,12 @@ export async function revLookup(){
          that decides whether the guide gets ordered.
          Computed once here and handed to the CRISPOR block below, so the two
          cannot drift: one call, one answer, rendered twice. */
-      const spec=S.revSpec?specWords(S.revSpec,fr):null;
+      /* The exonic hits are floored HERE, not when the file was read, so the
+         control under the drop zone changes this verdict without the file
+         being loaded again. sp.ot holds every exonic site raw; exonView picks
+         the ones that clear S.exonMin. A copy, never a mutation: the raw list
+         has to survive for the next value the reader tries. */
+      const spec=S.revSpec?specWords(flooredSpec(S.revSpec),fr):null;
       if(!spec)
         nt.push(fr?"Spécificité non évaluée : seule une recherche génome entier par CRISPOR dira si ce guide coupe ailleurs.":"Specificity not assessed: only a genome-wide CRISPOR search will tell whether this guide cuts elsewhere.");
       else if(spec.level==="fail") bl.push(spec.lead);
@@ -437,6 +454,7 @@ export async function revLookup(){
           ${dropZone({id:"revDropOt",inputId:"revOtFile",nameId:"revOtName",clearId:"revClrOt",clearLabel:fr?"\u2715 Retirer ce fichier":"\u2715 Remove this file",style:"margin-top:10px",
               title:fr?"Puis le fichier Off-targets (recommand\u00e9)":"Then the Off-targets file (recommended)",
               hint:fr?"Sans lui, le verdict ne pourra pas compter les sites \u00e0 z\u00e9ro, un et deux m\u00e9sappariements.":"Without it, the verdict cannot count the sites at zero, one and two mismatches."})}
+          ${exonFloorField("exonMinRev",fr)}
           ${w?`<div class="note ${w.level}" style="margin-top:10px">${w.html}</div>`:""}`;
         })()}
         ${(()=>{

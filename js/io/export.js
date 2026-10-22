@@ -5,12 +5,19 @@ import {VERSION} from "../version.js";
 import {END_RUN_MIN, taBoost} from "../bio/primers.js";
 import {XL_LEVEL, legend} from "../core/glossary.js";
 import {refHowLabel} from "../bio/model.js";
+import {exonMinWords} from "../ui/exon-floor.js";
 
 export function tableRows(){
   const fr=S.lang==="fr";
+  /* The exonic column carries the FLOOR it was computed at. The floor is a
+     reader's choice between three published values, and it decides both what
+     this column reports and the order of the rows above it - so a workbook
+     without it is uninterpretable six months later, and two workbooks from
+     the same CRISPOR file can disagree with nothing on the page to say why. */
+  const floor=exonMinWords(fr);
   const hdr=fr
-   ?["Rang","Verdict","Score S","Gène","Espèce","Génome","Exon","Transcrits ciblés","Longueur exon","% CDS","Brin","Chrom","Coupure (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt À COMMANDER`,"PAM NGG — NE PAS COMMANDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM","Off-targets exoniques à 3 MM","Délivrance","Nucléase","Source des scores"]
-   :["Rank","Verdict","Score S","Gene","Species","Genome","Exon","Transcripts hit","Exon length","% CDS","Strand","Chrom","Cut (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt TO ORDER`,"PAM NGG — DO NOT ORDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM","Exonic off-targets at 3 MM","Delivery","Nuclease","Score source"];
+   ?["Rang","Verdict","Score S","Gène","Espèce","Génome","Exon","Transcrits ciblés","Longueur exon","% CDS","Brin","Chrom","Coupure (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt À COMMANDER`,"PAM NGG — NE PAS COMMANDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM",`Off-targets exoniques à 3 MM (${floor})`,"Délivrance","Nucléase","Source des scores"]
+   :["Rank","Verdict","Score S","Gene","Species","Genome","Exon","Transcripts hit","Exon length","% CDS","Strand","Chrom","Cut (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt TO ORDER`,"PAM NGG — DO NOT ORDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM",`Exonic off-targets at 3 MM (${floor})`,"Delivery","Nuclease","Score source"];
   /* Every RANKED guide, not just the first cfg.n. The screen tells the user
      "les prédicteurs on-target sont faibles : la réserve existe pour ça", and
      then the file they actually order from silently dropped every backup -

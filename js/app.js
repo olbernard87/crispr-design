@@ -368,7 +368,9 @@ document.addEventListener("exon:choose", async e => {
   await chooseExon(e.detail.n);
   scrollToStep("s3");
 });
-document.addEventListener("crispor:parse", () => parseCrispor());
+/* The raw table travels with the event. The threshold control re-ranks from
+   S.guidesRaw rather than from the textarea, which a panel redraw empties. */
+document.addEventListener("crispor:parse", e => parseCrispor(e.detail && e.detail.raw));
 document.addEventListener("crispor:file", e => {
   const { file, kind } = e.detail;
   (kind === "guides" ? loadCrisporFile : loadOfftargetFile)(file);
@@ -422,8 +424,11 @@ wireGeneMemory();
 }
 /* METHOD_IDS is exposed so the browser harness can assert that every Method
    paragraph actually changes language, which the unit suite cannot see. */
+/* tableRows is here for the same reason S is: it is what the Export button
+   calls, so a harness that reads it is reading the workbook the user gets
+   rather than a reconstruction of it. */
 window.__crisprDesign = { S, chooseExon, runGene, designPrime, designPrimers, designQpcr,
-                          designBase, designExcision, revLookup, METHOD_IDS };
+                          designBase, designExcision, revLookup, tableRows, METHOD_IDS };
 
 /* ---------- boot ---------- */
 renderGateTable();

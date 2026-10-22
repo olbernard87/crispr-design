@@ -1,0 +1,71 @@
+/* The CFD floor, as a control the reader sets rather than a constant.
+
+   The number decides whether a predicted exonic off-target is reported at
+   all, so it decides the ranking: a guide carrying one site at 0.000 ranks
+   below every clean guide at floor 0, and alongside them at the default. A
+   value that moves the answer has to be visible, and a workbook exported with
+   it has to say which one was active - that is the other half of this module
+   (exonMinWords, read by js/io/export.js).
+
+   Deliberately a short list and not a dial. A dial invites "0.4, to be safe",
+   which is not safer: it hides sites the Haeussler evaluation measured as
+   real. Every offered value is somebody's published operating point; the
+   reasoning lives with the values, in js/bio/crispor-rows.js.
+
+   One value for the whole site, held in S.exonMin, with the same control drawn
+   in both places that load an Off-targets file - the Design flow and the
+   guide-check tab. Two controls that disagreed would be two answers. */
+import {$} from "../core/dom.js";
+import {S} from "../core/state.js";
+import {EXON_CFD_MIN, EXON_FLOORS} from "../bio/crispor-rows.js";
+
+/** The floor in force. S.exonMin stays null until the reader touches the
+ *  control, so the default lives in ONE place and never drifts. */
+export const exonMinNow=()=>{
+  const v=S.exonMin;
+  return (v==null||!isFinite(+v))?EXON_CFD_MIN:+v;
+};
+
+const num=(v,fr)=>fr?String(v).replace(".",","):String(v);
+
+/** How to name the floor in force, for a workbook header or a table cell.
+ *  Zero is not "CFD ≥ 0": it is the absence of a floor, and saying it the
+ *  other way reads as a threshold that happens to be low. */
+export function exonMinWords(fr,v){
+  const x=v==null?exonMinNow():+v;
+  if(!(x>0)) return fr?"aucun seuil":"no floor";
+  return `CFD ≥ ${num(x,fr)}`;
+}
+
+const OPT={
+  0.023:{fr:v=>`CFD ≥ ${num(v,true)} — seuil mesuré (défaut)`,
+         en:v=>`CFD ≥ ${num(v,false)} — measured floor (default)`},
+  0.1  :{fr:v=>`CFD ≥ ${num(v,true)} — strict (plancher de CRISPOR)`,
+         en:v=>`CFD ≥ ${num(v,false)} — strict (CRISPOR's own)`},
+  0    :{fr:()=>"Aucun seuil — tout afficher",
+         en:()=>"No floor — show everything"}
+};
+
+/** The control, as markup. `id` because it is drawn twice on the same site. */
+export function exonFloorField(id,fr){
+  const cur=exonMinNow();
+  const opts=EXON_FLOORS.map(v=>{
+    const o=OPT[v]||{fr:x=>`CFD ≥ ${num(x,true)}`,en:x=>`CFD ≥ ${num(x,false)}`};
+    return `<option value="${v}"${v===cur?" selected":""}>${(fr?o.fr:o.en)(v)}</option>`;
+  }).join("");
+  return `<label class="f" style="margin-top:10px"><span data-tipkey="g.exonmin" tabindex="0">${
+    fr?"Seuil de signalement des cibles exoniques":"Exonic off-target reporting floor"
+  }</span><select id="${id}">${opts}</select></label>`;
+}
+
+/** Bound on every draw, because the markup is rebuilt each time and listeners
+ *  go with the nodes they were attached to. `after` redraws whatever the
+ *  caller owns: the ranking in the Design flow, the verdict in guide-check. */
+export function wireExonFloor(id,after){
+  const sel=$(id); if(!sel) return;
+  sel.onchange=()=>{
+    const v=parseFloat(sel.value);
+    S.exonMin=isFinite(v)?v:null;
+    if(after) after();
+  };
+}

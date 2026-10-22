@@ -21,12 +21,16 @@ import {renderMap} from "./map.js";
 import {SORT, sortHint, sortRows, th} from "./sort.js";
 import {CFD_MIN, setAside} from "../bio/score.js";
 import {dropZone, showClear, wireClear, wireDrop} from "./dropzone.js";
+import {exonFloorField, exonMinWords, wireExonFloor} from "./exon-floor.js";
 
 export function renderGateTable(){
   const fr=S.lang==="fr";
   const rows=[
     ["G1", fr?`Spécificité CFD (<i>Cutting Frequency Determination</i>) ≥ ${CFD_MIN} et zéro off-target à 0, 1 ou 2 mismatches`:`CFD (<i>Cutting Frequency Determination</i>) specificity ≥ ${CFD_MIN} and zero off-target at 0, 1 or 2 mismatches`, fr?"CRISPOR, fichiers Guides + Off-targets":"CRISPOR, Guides + Off-targets files"],
-    ["G1b", fr?"Off-targets exoniques à 3 mismatches : signalés, pas éliminatoires":"Exonic off-targets at 3 mismatches: flagged, not disqualifying", fr?"CRISPOR, fichier Off-targets":"CRISPOR, Off-targets file"],
+    /* The floor is named here because it decides what this row REPORTS, and
+       because the row is drawn whether or not the control below is on screen:
+       the policy must be readable before the Off-targets file is loaded. */
+    ["G1b", fr?`Off-targets exoniques à 3 mismatches : signalés (${exonMinWords(true)}), pas éliminatoires`:`Exonic off-targets at 3 mismatches: flagged (${exonMinWords(false)}), not disqualifying`, fr?"CRISPOR, fichier Off-targets":"CRISPOR, Off-targets file"],
     ["G2", fr?"Pas de TTTT dans le spacer (terminateur Pol-III)":"No TTTT in the spacer (Pol-III terminator)", fr?"ce site":"this site"],
     ["G3", fr?"GC entre 35 % et 75 %":"GC between 35% and 75%", fr?"ce site":"this site"],
     ["G4", fr?`Pas de SNP commun dans le PAM ni les ${SEED_NT} nt de la graine`:`No common SNP in the PAM or the ${SEED_NT} nt seed`, "CRISPOR"],
@@ -269,6 +273,14 @@ export function renderCrispor(){
     ${dropZone({id:"dropOt",inputId:"otFile",nameId:"otFileName",hintId:"otState",clearId:"clrOt",clearLabel:fr?"\u2715 Retirer ce fichier":"\u2715 Remove this file",style:"margin-top:10px",
       title:fr?"Puis le fichier Off-targets (recommandé)":"Then the Off-targets file (recommended)",
       hint:fr?"Sans lui, le critère G1 ne vérifie que le score CFD, pas le nombre de mismatches.":"Without it, gate G1 checks only the CFD score, not the mismatch counts."})}
+    ${/* Drawn whether or not a file is in. Gating it on S.offt looked tidier
+          and was wrong twice over: loading the Off-targets file does not
+          redraw this panel, so the control would not have appeared until the
+          next exon change - and redrawing the panel to make it appear would
+          empty the textarea the Guides file was just read into. It is also a
+          policy worth reading before the file arrives, which is what the
+          status line below says when it is changed early. */""}
+    ${exonFloorField("exonMin",fr)}
     <div class="orsep">${fr?"ou":"or"}</div>
     <label class="f"><span>${fr?"Collez le tableau à la main":"Paste the table by hand"}</span>
       <textarea id="crisporIn" rows="4" placeholder="guideId&#9;targetSeq&#9;mitSpecScore&#9;cfdSpecScore&#9;…"></textarea></label>
@@ -299,6 +311,17 @@ export function renderCrispor(){
   };
   wireClear("clrGuides",()=>forget("guides"));
   wireClear("clrOt",()=>forget("offtargets"));
+  /* Changing the floor re-ranks from the SAME file: the sites were kept raw by
+     offtargetRows, so nothing has to be read again. renderCrispor is not
+     redrawn here - the select already holds the new value, and rebuilding the
+     panel mid-event would throw away the node the event came from. */
+  wireExonFloor("exonMin",()=>{
+    renderGateTable();
+    if(S.final.length&&S.guidesRaw) emit("crispor:parse",{raw:S.guidesRaw});
+    else say("st4",(fr)=>fr
+      ?`Seuil retenu : ${exonMinWords(true)}. Il s'appliquera au prochain classement.`
+      :`Floor set to ${exonMinWords(false)}. It applies to the next ranking.`);
+  });
   showClear("clrGuides",!!S.fileGuides);
   showClear("clrOt",!!S.fileOfft);
   if(S.offt&&$("otState")) $("otState").textContent=F().offtLoaded(Object.keys(S.offt).length);
