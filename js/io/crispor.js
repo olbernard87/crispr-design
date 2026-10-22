@@ -231,22 +231,6 @@ export function parseCrispor(rawIn){
                  ||a.band-b.band
                  ||exonKey(a)-exonKey(b)
                  ||b.S-a.S);
-  /* The chip colour is RELATIVE, like the score itself. At the default floor
-     every guide on a real exon carries an exonic site, so colouring all of
-     them warns about nothing and talks the reader out of every candidate.
-     Only the worst site in the RANKED list is coloured; the rest state their
-     number in a neutral chip.
-
-     Ranked, not `out`. Computed over every guide, the maximum could sit on a
-     guide that G1 rejected - and a rejected row renders "écarté G1" with no
-     exonic chip at all, so the colour had nowhere to land and the whole table
-     came back grey. Reported by Olivier on a real run: CDKL3 at 0.55 led the
-     visible list and nothing was coloured. The text beside it promised "the
-     worst site in the list on screen"; this is that list. */
-  { const seen=out.filter(g=>!setAside(g));
-    const top=seen.reduce((m,g)=>Math.max(m,g.exonWorst==null?-1:g.exonWorst),-1);
-    out.forEach(g=>{ g.exonTop=top>0&&!setAside(g)
-                               &&g.exonWorst!=null&&g.exonWorst===top; }); }
   /* Tiers follow the BAND, not the raw score: the band is what the order was
      built from, so reading the tier off anything else lets the two contradict
      each other on screen - which is exactly what happened when tiers were
@@ -261,6 +245,35 @@ export function parseCrispor(rawIn){
   });
   S.tieMax=tier;
   let k=0; out.forEach(g=>{ if(!setAside(g)) g.finalRank=++k; });
+
+  /* The chip colour is RELATIVE, like the score itself. At the default floor
+     every guide on a real exon carries an exonic site - 17 of 17 in a real
+     IFT88 export - so colouring all of them warns about nothing and talks the
+     reader out of every candidate. Only the worst is coloured.
+
+     Two scopes, not one, and that is deliberate. The worst site of the whole
+     ranking can sit on a backup nobody will order, and then the top of the
+     table goes grey again and says nothing about the guides actually being
+     proposed. So the worst among the guides offered to order is coloured too,
+     when it is not already the global one. The tooltip says which is which;
+     without that the two chips would look like one claim.
+
+     Computed here, after finalRank, because "offered to order" IS finalRank.
+     Ranked guides only: a row G1 rejected renders "écarté G1" and no exonic
+     chip at all, so letting it hold the maximum left the whole table grey -
+     reported by Olivier on a real run, CDKL3 at 0.55 leading the list with
+     nothing coloured. */
+  { const seen=out.filter(g=>!setAside(g));
+    const maxOf=rs=>rs.reduce((m,g)=>Math.max(m,g.exonWorst==null?-1:g.exonWorst),-1);
+    const top=maxOf(seen);
+    const topPick=maxOf(seen.filter(g=>g.finalRank<=S.cfg.n));
+    out.forEach(g=>{
+      const v=(!setAside(g)&&g.exonWorst!=null)?g.exonWorst:null;
+      g.exonTop     = v!=null&&top>0&&v===top;
+      g.exonTopPick = !g.exonTop&&v!=null&&topPick>0&&v===topPick
+                      &&g.finalRank<=S.cfg.n;
+    });
+  }
   SORT.final=null;
   S.final=out;renderFinal();setStep(5);
   /* The ranking changes which guide is "the best one": before the CRISPOR file

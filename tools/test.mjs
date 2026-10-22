@@ -187,22 +187,54 @@ eq("...and an exonic site the file never scored ranks as the worst possible",
      {want:want.join(","),seen:[...new Set(perms)]});
 }
 
-/* The chip colour is relative, like the score: only the worst exonic site in
-   THIS list is coloured. At the default floor nearly every guide in a real
-   exon carries one - 17 of 17 in the IFT88 export - so colouring them all
-   warns about nothing. */
+/* The chip colour is relative, like the score: only the worst exonic site is
+   coloured, not every guide that has one. At the default floor nearly every
+   guide in a real exon carries one - 17 of 17 in the IFT88 export - so
+   colouring them all warns about nothing.
+   Two scopes, because the worst site of the whole ranking can sit on a backup
+   nobody will order, and then the guides actually offered say nothing. */
 {
-  const mark=rs=>{ const top=rs.reduce((m,g)=>Math.max(m,g.exonWorst==null?-1:g.exonWorst),-1);
-                   rs.forEach(g=>{ g.exonTop=top>0&&g.exonWorst!=null&&g.exonWorst===top; });
-                   return rs; };
-  const m=mark([{id:"a",exonWorst:0.67},{id:"b",exonWorst:0.10},{id:"c",exonWorst:null}]);
+  const mark=rs=>{
+    const seen=rs.filter(g=>!g.out);
+    const maxOf=l=>l.reduce((m,g)=>Math.max(m,g.exonWorst==null?-1:g.exonWorst),-1);
+    const top=maxOf(seen), topPick=maxOf(seen.filter(g=>g.rank<=g.n));
+    rs.forEach(g=>{
+      const v=(!g.out&&g.exonWorst!=null)?g.exonWorst:null;
+      g.exonTop=v!=null&&top>0&&v===top;
+      g.exonTopPick=!g.exonTop&&v!=null&&topPick>0&&v===topPick&&g.rank<=g.n;
+    });
+    return rs;
+  };
+  const row=(id,rank,worst,extra)=>Object.assign({id,rank,n:3,exonWorst:worst},extra);
+  const m=mark([row("a",1,0.67),row("b",2,0.10),row("c",3,null)]);
   ok("only the worst exonic site in the list is coloured",
      m[0].exonTop===true&&m[1].exonTop===false&&m[2].exonTop===false,
      m.map(g=>g.id+":"+g.exonTop).join(" "));
-  ok("...and a list with no exonic site colours nothing",
-     mark([{id:"x",exonWorst:null},{id:"y",exonWorst:null}]).every(g=>!g.exonTop));
+  ok("...and when it is already one of the offered guides, no second chip lights up",
+     m.every(g=>!g.exonTopPick),m.map(g=>g.id+":"+g.exonTopPick).join(" "));
+  ok("...a list with no exonic site colours nothing",
+     mark([row("x",1,null),row("y",2,null)]).every(g=>!g.exonTop&&!g.exonTopPick));
   ok("...while a tie at the worst value colours both, not an arbitrary one",
-     mark([{id:"p",exonWorst:0.4},{id:"q",exonWorst:0.4}]).every(g=>g.exonTop));
+     mark([row("p",1,0.4),row("q",2,0.4)]).every(g=>g.exonTop));
+  /* The case option A exists for: the worst site sits on a backup. The top of
+     the table must still say which of the offered guides is the one to watch,
+     or it goes silent about exactly the guides the reader will order. */
+  const far=mark([row("pick1",1,0.12),row("pick2",2,0.30),row("pick3",3,null),
+                  row("backup",9,0.80)]);
+  ok("...a worst site on a backup still colours that backup",
+     far[3].exonTop===true&&!far[3].exonTopPick,far.map(g=>g.id+":"+g.exonTop).join(" "));
+  ok("...and the worst among the guides offered to order is coloured as well",
+     far[1].exonTopPick===true&&far[1].exonTop===false,
+     far.map(g=>g.id+":"+g.exonTopPick).join(" "));
+  ok("...but no third chip: the other offered guides stay neutral",
+     !far[0].exonTop&&!far[0].exonTopPick&&!far[2].exonTop&&!far[2].exonTopPick,
+     far.map(g=>g.id+":"+(g.exonTop||g.exonTopPick)).join(" "));
+  /* A guide G1 rejected renders no exonic chip at all, so it must not hold a
+     maximum - that left the whole table grey on a real run. */
+  const rej=mark([row("kept",1,0.20),row("rejected",null,0.90,{out:true})]);
+  ok("...and a rejected guide never takes a colour the table cannot show",
+     rej[0].exonTop===true&&rej[1].exonTop===false,
+     rej.map(g=>g.id+":"+g.exonTop).join(" "));
 }
 
 G("Variant panel: unchecked must not look clean");

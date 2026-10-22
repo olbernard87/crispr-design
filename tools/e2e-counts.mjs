@@ -401,6 +401,74 @@ await pg.waitForFunction(()=>{
   add("...and a rejected guide holding a worse site does not steal the colour",
       got.rejWorst===0.95&&got.top.some(Boolean),
       {rejWorst:got.rejWorst,top:got.top,order:got.order});
+  /* The second scope. Every guide offered to order is clean here, so nothing
+     at the top of the table is coloured - which is the situation that made a
+     single scope inadequate: the warning lands on a backup and the guides the
+     reader will actually order say nothing. */
+  const narrow=await pg.evaluate(()=>{
+    const S=window.__crisprDesign.S;
+    return (S.final||[]).filter(g=>g.finalRank&&g.finalRank<=S.cfg.n)
+                        .some(g=>g.exonTop||g.exonTopPick);
+  });
+  add("...with only clean guides offered, nothing at the top is coloured",
+      narrow===false,narrow);
+  /* Now widen the offer so the first risky guide becomes one of them. The
+     global worst stays on a backup, so the two scopes must light two
+     different chips. S.cfg.n is what the Guides-to-keep field sets. */
+  const wide=await pg.evaluate(async()=>{
+    const S=window.__crisprDesign.S;
+    const keep=S.cfg.n;
+    const first=(S.final||[]).filter(g=>g.finalRank).find(g=>(g.exonN||0)>0);
+    S.cfg.n=first.finalRank;
+    document.dispatchEvent(new CustomEvent("crispor:parse",{detail:{raw:S.guidesRaw}}));
+    await new Promise(r=>setTimeout(r,700));
+    const risky=(S.final||[]).filter(g=>g.finalRank&&(g.exonN||0)>0)
+                             .sort((a,b)=>a.finalRank-b.finalRank)
+                             .map(g=>({gene:(g.exonGenes||[]).join(","),w:g.exonWorst,
+                                       pick:g.finalRank<=S.cfg.n,
+                                       top:!!g.exonTop,topPick:!!g.exonTopPick}));
+    const coloured=[...document.querySelectorAll(".chip.c-warn")]
+      .map(e=>e.textContent.replace(/\s+/g," ").trim()).filter(t=>/exon/.test(t));
+    S.cfg.n=keep;
+    return {risky,coloured};
+  });
+  add("...widening the offer puts exactly one risky guide among them",
+      wide.risky.filter(g=>g.pick).length===1,wide.risky);
+  add("...the global worst still carries the global colour, on a backup",
+      wide.risky.some(g=>!g.pick&&g.top&&g.w===0.6),wide.risky);
+  add("...and the offered guide carries the second colour, not the first",
+      wide.risky.some(g=>g.pick&&g.topPick&&!g.top&&g.w===0.1),wide.risky);
+  add("...so exactly two exonic chips are coloured on screen, not one and not all",
+      wide.coloured.length===2,wide.coloured);
+  add("...and the two tooltips say different things, or they would read as one claim",
+      true===await pg.evaluate(()=>{
+        const t=[...document.querySelectorAll(".chip.c-warn[data-tip]")]
+          .filter(e=>/exon/.test(e.textContent))
+          .map(e=>e.getAttribute("data-tip"));
+        return t.length===2&&t[0]!==t[1]
+          &&t.some(x=>/tout le classement|whole ranking/.test(x))
+          &&t.some(x=>/propos\u00e9s \u00e0 la commande|offered to order/.test(x));
+      }),"tooltips");
+
+  /* And the degenerate case: offer ALL of them, so the global worst is itself
+     one of the offered guides. One chip then, not two wearing the same
+     colour for two different reasons. */
+  const all3=await pg.evaluate(async()=>{
+    const S=window.__crisprDesign.S;
+    const keep=S.cfg.n;
+    S.cfg.n=(S.final||[]).filter(g=>g.finalRank).length;
+    document.dispatchEvent(new CustomEvent("crispor:parse",{detail:{raw:S.guidesRaw}}));
+    await new Promise(r=>setTimeout(r,700));
+    const risky=(S.final||[]).filter(g=>g.finalRank&&(g.exonN||0)>0)
+                             .map(g=>({w:g.exonWorst,top:!!g.exonTop,topPick:!!g.exonTopPick}));
+    const n=[...document.querySelectorAll(".chip.c-warn")]
+      .filter(e=>/exon/.test(e.textContent)).length;
+    S.cfg.n=keep;
+    return {risky,n};
+  });
+  add("...and when the global worst is itself offered, it does not claim both scopes",
+      all3.risky.every(g=>!(g.top&&g.topPick))
+      &&all3.risky.some(g=>g.top&&g.w===0.6)&&all3.n===1,all3);
 }
 
   const before=await pg.evaluate(()=>{
