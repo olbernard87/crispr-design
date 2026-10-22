@@ -1389,6 +1389,13 @@ ok("the paralogue NAMES reach the file, not just the count",
     ST.fetched=keep;
     ok("...and says nothing rather than inventing a date it does not have",
        blank[1][iD]==="",blank[1][iD]); }
+  /* A new gene clears it, or a failure between the click and the fetch would
+     leave an export stamped with the previous gene's read date - a date that
+     is not wrong in form, only about something else. */
+  ok("...and the flow clears the read date when a new gene is started",
+     /S\.exon=null;S\.guides=\[\];S\.final=\[\];S\.fetched=null;/
+       .test(readFileSync("js/flow.js","utf8")),
+     (readFileSync("js/flow.js","utf8").match(/[^\n]*S\.exon=null;[^\n]*/)||[])[0]);
 }
 
 /* The Design sheet once set column widths by hard-coded index, so inserting

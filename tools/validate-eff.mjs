@@ -190,11 +190,16 @@ console.log(`data ${DIR}\n`);
 for(const [label,list] of [["U6 lentiviral screens, mammalian cells",U6],
                            ["T7 in vitro, fish and worm embryos (negative control)",T7]]){
   console.log(label);
-  console.log("  dataset                     n      rs2     oof      S   | port rho  identical");
+  console.log("  dataset                       n      rs2     oof      S   | port rho  identical");
   for(const name of list){
     const r=run(name); out.push(r);
     if(r.skip){ console.log(`  ${name.padEnd(24)} SKIP ${r.skip}`); continue; }
-    console.log(`  ${r.name.padEnd(24)} ${String(r.n).padStart(5)} `
+    /* A row the published table does not cover is marked, and left out of
+       the means: this harness may read an aggregate differently from the
+       evaluation that produced it, and a mean is exactly where that would
+       hide. Printing it unmarked beside anchored rows would lend it their
+       credibility. */
+    console.log(`  ${(r.name+(r.anchored?"":" *")).padEnd(26)} ${String(r.n).padStart(5)} `
       +`${f(r.rs2)} ${f(r.oofOurs)} ${f(r.S)}  | ${f(r.port)}  `
       +`${r.identical}/${r.bothOof}`);
   }
@@ -210,6 +215,7 @@ const loose=ok.filter(r=>!r.anchored).map(r=>r.name);
 const avg=(l,k)=>l.length?l.reduce((s,r)=>s+(r[k]?r[k].rho:0),0)/l.length:null;
 /* The anchor. Before any new number is believed, the harness has to land on
    the published one for the score the evaluation already measured. */
+console.log("* not covered by the published table: reported, never averaged.\n");
 console.log("Against the published evaluation (Fusi/Doench Spearman):");
 let worst=0, checked=0;
 for(const r of ok){

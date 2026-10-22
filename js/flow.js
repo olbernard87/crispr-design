@@ -28,7 +28,11 @@ export async function runGene(){
   // shipping a default value. Every other tab says this; so does this one now.
   if(!gene){ needGene("st1"); return; }
   S.cfg={gene,species:$("species").value,deliv:$("deliv").value,nuc:$("nuc").value,cells:$("cells").value,annot:$("annot").value,n:+$("nGuides").value};
-  S.exon=null;S.guides=[];S.final=[];renderFinal();
+  /* The read date belongs to the catalogue fetched below, not to the gene
+     that was on screen a moment ago. Cleared with everything else it
+     describes, or a failure between here and the fetch would leave an export
+     stamped with the previous gene's date. */
+  S.exon=null;S.guides=[];S.final=[];S.fetched=null;renderFinal();
   dropForeignDesigns(gene);
   syncHandoffFields();
   $("goGene").disabled=true;
