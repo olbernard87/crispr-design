@@ -147,6 +147,38 @@ async function qpcrCase(minus){
   add(`${who}, RT-qPCR: ...and shown again for a hydrolysis probe`,
       counts.shownOnProbe===true,counts);
 
+  /* Under probe chemistry the tab designs NO oligos: it lists usable junctions
+     and points at a vendor catalogue. The export must not stop there asking for
+     an In-Silico PCR on pairs that do not exist on that view. */
+  const probe=await pg.evaluate(async({sp})=>{
+    const chem=document.getElementById("qChem");
+    chem.value="probe"; chem.dispatchEvent(new Event("change",{bubbles:true}));
+    window.__crisprDesign.S.qpcr=null;
+    document.getElementById("qSeq").value=sp;
+    document.getElementById("goQpcr").click();
+    for(let i=0;i<500&&document.getElementById("goQpcr").disabled;i++)
+      await new Promise(r=>setTimeout(r,20));
+    await new Promise(r=>setTimeout(r,80));
+    const Q=window.__crisprDesign.S.qpcr;
+    const m=await import("/js/ui/gate.js");
+    const answer=await m.askCheck("qpcr",true);          // must not open a box
+    const box=!!document.querySelector("[data-gate]");
+    const links=document.querySelectorAll("[data-ucscq]").length;
+    chem.value="sybr"; chem.dispatchEvent(new Event("change",{bubbles:true}));
+    return {chem:Q&&Q.chem, junc:Q&&Q.okJunc?Q.okJunc.length:0,
+            /* `picked` is still computed under probe chemistry - the design runs
+               and only the RENDER branches - so the property worth asserting is
+               what the reader is SHOWN, not what the state happens to hold. */
+            inState:Q&&Q.picked?Q.picked.length:0,
+            cards:document.querySelectorAll(".qpick").length,
+            answer, box, links};
+  },{sp:site.spacer});
+  add(`${who}, RT-qPCR probe: the catalogue view lists junctions and shows no pair`,
+      probe.chem==="probe"&&probe.junc>0&&probe.cards===0&&probe.links===0,probe);
+  add(`${who}, RT-qPCR probe: ...so the export does not stop for a check that cannot be run`,
+      probe.answer==="ok"&&probe.box===false,probe);
+
+
   add(`${who}, RT-qPCR: every pair carries its own In-Silico PCR link`,
       Q.ucscLinks.length>=Q.picked.length&&Q.ucscLinks.every(u=>/hgPcr/.test(u)),
       {links:Q.ucscLinks.length,pairs:Q.picked.length});

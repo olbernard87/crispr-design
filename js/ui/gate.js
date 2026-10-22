@@ -1,4 +1,5 @@
 import {$} from "../core/dom.js";
+import {S} from "../core/state.js";
 
 /* The one check that matters most is the one this site cannot run. BLAT and
    In-Silico PCR are served by a UCSC host that refuses cross-origin requests,
@@ -17,9 +18,18 @@ import {$} from "../core/dom.js";
 const WHERE={ sanger:{out:"pOut", fr:"Primers Sanger",   en:"Sanger primers"},
               qpcr  :{out:"qOut", fr:"Amorces RT-qPCR", en:"RT-qPCR primers"} };
 
+/* Nothing of ours to verify, nothing to ask. Under hydrolysis-probe chemistry
+   the RT-qPCR tab designs no oligos: it lists the usable exon-exon junctions
+   and sends the reader to a vendor catalogue, and the vendor validates its own
+   assay. Asking for an In-Silico PCR there pointed at pairs that do not exist
+   on that view - a stop with no way to answer it. */
+function nothingToCheck(kind){
+  return kind==="qpcr" && !!(S.qpcr && S.qpcr.chem==="probe");
+}
+
 export function askCheck(kind,fr){
   const w=WHERE[kind];
-  if(!w||typeof document==="undefined") return Promise.resolve("ok");
+  if(!w||typeof document==="undefined"||nothingToCheck(kind)) return Promise.resolve("ok");
   const host=$(w.out);
   if(!host||!host.parentNode) return Promise.resolve("ok");
   host.parentNode.querySelectorAll("[data-gate]").forEach(n=>n.remove());

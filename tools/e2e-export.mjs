@@ -204,6 +204,36 @@ add("the fixture reaches a tab with its own export button",ready.ok,ready);
   add("...while the default still gives three",counts.three.n===3,counts);
 }
 
+/* The ordering advice used to open by naming ONE pair - "check pair #1" - which
+   stopped being right once every pair carried its own link. It is a tip now,
+   about whichever pair the reader means to order, and it must read that way in
+   both languages. */
+{
+  const tip=await pg.evaluate(async()=>{
+    const grab=()=>{
+      const n=[...document.querySelectorAll("#pOut .note")]
+        .map(x=>x.textContent.replace(/\s+/g," ").trim());
+      return n.find(t=>/Conseil|Tip\./.test(t))||"";
+    };
+    document.querySelector('[data-lang="fr"]').click();
+    await new Promise(r=>setTimeout(r,200));
+    const fr=grab();
+    document.querySelector('[data-lang="en"]').click();
+    await new Promise(r=>setTimeout(r,250));
+    const en=grab();
+    document.querySelector('[data-lang="fr"]').click();
+    await new Promise(r=>setTimeout(r,200));
+    return {fr,en};
+  });
+  add("the ordering advice opens as a tip, not an instruction about one pair",
+      /^Conseil\./.test(tip.fr)&&/^Tip\./.test(tip.en),
+      {fr:tip.fr.slice(0,70),en:tip.en.slice(0,70)});
+  add("...and no longer names a pair number there",
+      !/paire n° 1|pair #1/.test(tip.fr+tip.en), {fr:tip.fr.slice(0,110)});
+  add("...while keeping the ordering advice that followed it",
+      /25 nmol/.test(tip.fr)&&/25 nmol/.test(tip.en), {fr:tip.fr.slice(-90)});
+}
+
 const opened=await pg.evaluate(async()=>{
   document.querySelector('[data-xl="primers"][data-xlmode="dl"]').click();
   await new Promise(r=>setTimeout(r,120));
