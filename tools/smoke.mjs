@@ -38,7 +38,11 @@ const b=await launcher.launch();
 const pg=await b.newPage();
 const crashes=[];                       // uncaught exceptions only
 const noise=[];                         // deliberately blocked externals
-pg.on("pageerror",e=>crashes.push(String(e.message)));
+/* The STACK, not the message. "Cannot read properties of null" names
+   nothing: the same sentence covers a hundred defects, and this harness
+   reports it from a page that has been through forty states. The stack
+   pointed straight at renderCrispor reading S.seq after a language switch. */
+pg.on("pageerror",e=>crashes.push(String(e.stack||e.message).slice(0,500)));
 pg.on("console",m=>{ if(m.type()==="error"){
   (/ERR_FAILED|ERR_BLOCKED|net::/.test(m.text())?noise:crashes).push(m.text()); }});
 await pg.route("**", r => r.request().url().startsWith("http://localhost:8099") ? r.continue() : r.abort());
@@ -456,6 +460,58 @@ const ui=await pg.evaluate(async()=>{
   await new Promise(r=>setTimeout(r,120));
   out.successReported=/presse-papier|clipboard/i.test(st.textContent);
 
+  /* The problem-report button, through the SAME clipboard path and on the
+     real footer. The unit suite checks what the text contains; this checks
+     that a reader pressing the button in a browser gets it, which is the only
+     part that can silently not exist. */
+  {
+    let got=null;
+    Object.defineProperty(navigator,"clipboard",
+      {value:{writeText:t=>{got=t;return Promise.resolve();}},configurable:true});
+    const b=document.getElementById("f-report");
+    out.reportButtonExists=!!b;
+    if(b){
+      /* A real failure first, so the text cannot come from a stale capture. */
+      window.dispatchEvent(new ErrorEvent("error",
+        {message:"smoke-probe-boom",filename:"/js/ui/render.js",lineno:7}));
+      b.click();
+      await new Promise(r=>setTimeout(r,150));
+      out.reportCopied=typeof got==="string"&&got.length>40;
+      out.reportHasBuild=!!got&&/build [0-9a-f]{6,}/.test(got);
+      out.reportHasError=!!got&&/smoke-probe-boom/.test(got);
+      out.reportHasPrompt=!!got&&/Ce qui s'est pass|What happened instead/.test(got);
+      /* It must be the LANGUAGE on screen, not the one the module was
+         written in. */
+      document.querySelector('.lang button[data-lang="en"]').click();
+      await new Promise(r=>setTimeout(r,100));
+      got=null; b.click();
+      await new Promise(r=>setTimeout(r,150));
+      out.reportFollowsLanguage=!!got&&/problem report/.test(got)&&!/rapport/.test(got);
+      document.querySelector('.lang button[data-lang="fr"]').click();
+      await new Promise(r=>setTimeout(r,100));
+    }
+  }
+
+  /* The defect the probe above uncovered, pinned on its own. S.exon is set
+     before the sequence is fetched, so a failed UCSC call leaves it standing
+     with S.seq null - and every later language switch went through
+     renderCrispor and threw, aborting the switch half-done. */
+  {
+    const St=(await import("/js/core/state.js")).S;
+    const keep={exon:St.exon,seq:St.seq,ref:St.ref,cfg:St.cfg};
+    St.exon={n:3}; St.seq=null;
+    let threw=null;
+    try{ document.querySelector('.lang button[data-lang="en"]').click();
+         await new Promise(r=>setTimeout(r,100));
+         document.querySelector('.lang button[data-lang="fr"]').click();
+         await new Promise(r=>setTimeout(r,100)); }
+    catch(e){ threw=String(e&&e.message); }
+    out.langSwitchSurvivesHalfLoadedExon=threw===null;
+    out.halfLoadedExonSaysSo=/UCSC/.test(
+      (document.getElementById("crisporBox")||{textContent:""}).textContent);
+    Object.assign(St,keep);
+  }
+
   document.execCommand=realExec;
   if(realClip) Object.defineProperty(navigator,"clipboard",realClip);
   st.remove(); btn.remove();
@@ -527,6 +583,20 @@ add("...and its button actually reaches the Dons tab",ui.reachesDonate&&ui.close
 add("clipboard reports FAILURE when execCommand returns false",
     ui.failureReported&&ui.notClaimedCopied,ui);
 add("clipboard reports success when it really copied",ui.successReported,ui);
+/* The problem-report button, through the same clipboard path and on the real
+   footer. The unit suite checks what the text holds; only a browser can say
+   the button is there and wired. */
+add("the problem-report button is on the page",ui.reportButtonExists,ui);
+add("...pressing it puts a report on the clipboard",ui.reportCopied,ui);
+add("...carrying the build, so a result can be pinned to the code",ui.reportHasBuild,ui);
+add("...and the error that had just been thrown",ui.reportHasError,ui);
+add("...and the two questions the reader has to answer",ui.reportHasPrompt,ui);
+add("...in the language on screen, not the one it was written in",
+    ui.reportFollowsLanguage,ui);
+add("a language switch survives an exon whose sequence never loaded",
+    ui.langSwitchSurvivesHalfLoadedExon,ui);
+add("...and the CRISPOR box says what happened instead of keeping stale text",
+    ui.halfLoadedExonSaysSo,ui);
 
 add("no uncaught exception",crashes.length===0,crashes);
 

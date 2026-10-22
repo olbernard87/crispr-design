@@ -250,6 +250,24 @@ function nucPanel(fr){
 
 export function renderCrispor(){
   const fr=S.lang==="fr";
+  /* Everything below reads S.seq, and S.exon is set BEFORE the fetch that
+     loads it: js/flow.js assigns S.exon the moment an exon is clicked, then
+     awaits UCSC for the sequence. If that call is slow or fails, the catch
+     reports it and leaves S.exon set with S.seq null - and it stays that way.
+     Any language switch after that reaches here through applyLang and threw
+     on S.seq.length, which aborted the switch half-done and left the page in
+     two languages at once. Found by a browser probe that pressed the
+     problem-report button and then switched language.
+     Guarded on what this function actually reads, not on the one field the
+     caller happened to check, and the box says what to do rather than
+     keeping whatever the previous exon left in it. */
+  if(!S.cfg||!S.exon||!S.ref||!S.seq){
+    const box=$("crisporBox");
+    if(box) box.innerHTML=`<div class="note warn">${fr
+      ?"La séquence de cet exon n'a pas été chargée — la requête UCSC a échoué ou n'a pas abouti. Cliquez à nouveau sur l'exon pour réessayer."
+      :"This exon's sequence was never loaded — the UCSC request failed or never completed. Click the exon again to retry."}</div>`;
+    return;
+  }
   const nucTxt=NUC(S.cfg.nuc).crispor;
   const fasta=`>${S.cfg.gene}_exon${S.exon.n}_${S.cfg.species}\n${S.seq}`;
   const locus=`${S.ref.chrom}:${coord(S.seqStart+1)}–${coord(S.seqStart+S.seq.length)}`;

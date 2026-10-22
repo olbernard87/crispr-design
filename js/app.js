@@ -25,6 +25,7 @@ import {chooseExon, runGene} from "./flow.js";
 import {loadCrisporFile, loadOfftargetFile, parseCrispor} from "./io/crispor.js";
 import {fitCols, paintSheet, sheetFor, tableRows} from "./io/export.js";
 import {thanks} from "./ui/thanks.js";
+import {buildReport, installErrorCapture} from "./ui/report.js";
 import {askScope, setPreparer} from "./io/scope.js";
 import {designBase} from "./tabs/base.js";
 import {designExcision} from "./tabs/excision.js";
@@ -431,6 +432,15 @@ window.__crisprDesign = { S, chooseExon, runGene, designPrime, designPrimers, de
                           designBase, designExcision, revLookup, tableRows, METHOD_IDS };
 
 /* ---------- boot ---------- */
+/* FIRST, before anything else can throw. The buffer exists so that a reader
+   who hits a failure can hand over what actually happened; installed after
+   the modules it is meant to catch, it would miss exactly the failures that
+   happen on load - which are the ones nobody can describe. */
+installErrorCapture(window);
+/* The report is copied, never posted: this site has no server and this does
+   not give it one. The reader holds the text and decides. */
+{ const b=$("f-report");
+  if(b) b.onclick=e=>copy(buildReport(S.lang==="fr"),"st1",e.currentTarget); }
 renderGateTable();
 /* initSteps BEFORE setStep: setStep now announces step:activate, and the
    listener that re-opens a folded step is registered by initSteps. In the

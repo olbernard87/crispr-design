@@ -2815,6 +2815,91 @@ G("The repository does not publish a target list by accident");
      needle("ACGCGCACCCAC","AAGCGGGA"),STAY.GSDMD);
 }
 
+G("A problem report a stranger can produce, and this author can reproduce from");
+/* The Contact link in the footer predates this and is the right channel. What
+   it was missing is content: "it does not work" cannot be reproduced, and
+   with no server there is no second chance to ask. */
+{
+  const R=await import("../js/ui/report.js");
+  const BUILD=storedVersion().build;
+  const keep={lang:ST.lang,cfg:ST.cfg,exon:ST.exon,ref:ST.ref,src:ST.src,
+              fetched:ST.fetched,guides:ST.guides,final:ST.final,
+              fileGuides:ST.fileGuides,fileOfft:ST.fileOfft,offt:ST.offt};
+  R.resetErrorCapture();
+
+  /* A session that has done nothing still produces a report. The first thing
+     a stranger does when something breaks is press the button, and that is
+     usually before any design has run. */
+  ST.cfg=null; ST.exon=null; ST.guides=[]; ST.final=[]; ST.offt=null;
+  ST.fileGuides=null; ST.fileOfft=null; ST.lang="fr";
+  const cold=R.buildReport(true);
+  ok("an empty session still produces a report",cold.length>40,cold.slice(0,60));
+  ok("...which names the build, so a result can be pinned to the code",
+     cold.includes(BUILD),cold.slice(0,200));
+  /* Blank fields are LEFT OUT, not printed empty: a report that is mostly
+     colons reads as a broken tool and buries the two lines that matter. */
+  ok("...and leaves out what the session never set, rather than printing blanks",
+     !/:\s*$/m.test(cold.split("Erreurs")[0].replace(/\n\n+/g,"\n")),
+     cold.split("Erreurs")[0]);
+  ok("...and says plainly that no error was seen",/aucune/.test(cold),cold.slice(-200));
+
+  /* A full session puts the inputs in, because those are what a reproduction
+     needs: the gene, the assembly, the catalogue, the nuclease. */
+  ST.lang="fr";
+  ST.cfg={gene:"RHO",species:"hg38",annot:"gencode",nuc:"spcas9",deliv:"rnp",n:3};
+  ST.src="GENCODE"; ST.ref={chrom:"chr3",name:"ENST00000296271.5"};
+  ST.exon={n:3}; ST.fetched="2026-10-23";
+  ST.guides=[{},{},{}]; ST.final=[{finalRank:1},{finalRank:2},{gateFail:"G1"}];
+  ST.fileGuides="guides_hg38.xls"; ST.fileOfft="offtargets_hg38.xls";
+  ST.offt={AAA:{}};
+  const full=R.buildReport(true);
+  for(const [what,needle] of [["the gene","RHO"],["the assembly","hg38"],
+      ["the catalogue","GENCODE"],["the nuclease","spcas9"],
+      ["the reference transcript","ENST00000296271.5"],
+      ["the day UCSC was read","2026-10-23"],
+      ["the exonic floor in force","0,023"],
+      ["both CRISPOR file names","offtargets_hg38.xls"]])
+    ok(`...a full session carries ${what}`,full.includes(needle),full);
+  ok("...and how many guides were found and ranked",
+     /3 trouvés, 2 classés/.test(full),full);
+
+  /* The errors are the half nobody can reconstruct afterwards. Captured as
+     they happen, through the same listeners the browser fires. */
+  const bus={fns:{},addEventListener(k,f){(this.fns[k]=this.fns[k]||[]).push(f);},
+             fire(k,e){(this.fns[k]||[]).forEach(f=>f(e));}};
+  R.installErrorCapture(bus);
+  bus.fire("error",{message:"boom",filename:"https://x/js/ui/render.js",lineno:42});
+  bus.fire("unhandledrejection",{reason:new Error("fetch failed")});
+  const withErr=R.buildReport(true);
+  ok("a thrown error reaches the report, with where it came from",
+     /boom/.test(withErr)&&/render\.js:42/.test(withErr),R.capturedErrors());
+  ok("...and so does a rejected promise, which throws nothing at all",
+     /fetch failed/.test(withErr),R.capturedErrors());
+  /* The same error firing in a loop must not push the two useful lines out
+     of a six-deep buffer. */
+  R.resetErrorCapture(); R.installErrorCapture(bus);
+  for(let i=0;i<20;i++) bus.fire("error",{message:"same",filename:"a.js",lineno:1});
+  ok("...a repeating error is recorded once, not twenty times",
+     R.capturedErrors().length===1,R.capturedErrors());
+  R.resetErrorCapture(); R.installErrorCapture(bus);
+  for(let i=0;i<20;i++) bus.fire("error",{message:"e"+i,filename:"a.js",lineno:i});
+  ok("...and the buffer keeps the LAST few, not the first",
+     R.capturedErrors().length===6&&/e19/.test(R.capturedErrors().join()),
+     R.capturedErrors());
+
+  /* Both languages, since the footer button is translated. */
+  ST.lang="en";
+  const en=R.buildReport(false);
+  ok("the report is written in the reader's language",
+     /problem report/.test(en)&&/What happened instead/.test(en)
+     &&!/rapport de probl/.test(en),en.slice(0,120));
+  ok("...and still carries the same facts",
+     en.includes("RHO")&&en.includes(BUILD),en.slice(0,200));
+
+  R.resetErrorCapture();
+  Object.assign(ST,keep);
+}
+
 G("The licence is one answer, given the same way everywhere");
 /* Three places say what a reader may do with this code - LICENSE, the
    package metadata, and the footer - and a project that disagrees with itself
@@ -4938,6 +5023,11 @@ ok("no tooltip has an empty English string",
       "tools/smoke.mjs can exercise the thanks panel twice",
     resetFetchCache:"js/data/cache.js - empties the response memo so each "+
       "case in the suite starts from a known-cold state",
+    capturedErrors:"js/ui/report.js - reads the error ring buffer, so the "+
+      "suite can check that a thrown error reaches the problem report "+
+      "instead of asserting on a string the report happened to build",
+    resetErrorCapture:"js/ui/report.js - empties that buffer between cases, "+
+      "or one case's deliberate error shows up in the next one's report",
   };
   const walkJs=d=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
     e.isDirectory()?walkJs(d+"/"+e.name):(/\.js$/.test(e.name)?[d+"/"+e.name]:[]));

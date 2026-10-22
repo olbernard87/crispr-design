@@ -378,6 +378,11 @@ export function applyLang(){
   renderGateTable();
   if(S.exons.length) renderExons();
   if(S.guides.length) renderGuides();
+  /* Still just S.exon, deliberately. renderCrispor is total now - it draws a
+     line saying the sequence never loaded rather than throwing on it - and
+     adding S.seq to this condition stopped it being called at all, which put
+     the stale panel of the previous exon back on screen in silence. The
+     guard belongs where the fields are read, not here. */
   if(S.exon) renderCrispor();
   if(S.final.length){ renderFinal(); }
   // Every tab that holds a result must redraw it, or switching language leaves
