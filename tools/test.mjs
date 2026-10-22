@@ -50,7 +50,7 @@ import {dimer3,primerStats} from "../js/bio/primers.js";
 import {TERMS as GTERMS, XL_LEVEL, chip as gchip, legend as glegend, tipEntries as gtips} from "../js/core/glossary.js";
 import {tMax, polyRank, typeIIS, nickFromPam, pamDestroyed, RTT_MAX as RTT_MAX_LIVE, PBS_LENGTHS, PE3_MIN, PE3_MAX, PE3_GOOD_MIN} from "../js/tabs/prime.js";
 import {BE_EDITOR,BE_WINDOW} from "../js/tabs/base.js";
-import {CFD_MIN, VALIDATION, scoreSet, WEIGHTS, setAside} from "../js/bio/score.js";
+import {CFD_MIN, TIER_NOISE, VALIDATION, scoreSet, WEIGHTS, setAside} from "../js/bio/score.js";
 import {chips} from "../js/data/variants.js";
 import {existsSync, readFileSync, readdirSync} from "fs";
 import {buildHash,storedVersion,pkgVersion} from "./stamp.mjs";
@@ -2943,6 +2943,37 @@ G("Something to cite, and nothing pretending to be a DOI");
      cffHasDoi===(C.DOI!==null),{cff:cffHasDoi,code:C.DOI});
   ok("...with no placeholder DOI sitting in the file",
      !/10\.5281\/zenodo\.(x|0|1234567|NNNN)/i.test(cff),cff.slice(0,0));
+}
+
+G("The order inside a tier is noise, and the page now says so where it matters");
+/* tools/sensitivity.mjs measures it: varying the weights by a quarter changes
+   WHICH guide ranks first in 52 % of draws, while the set of kept guides never
+   moves. The tier chip has carried that for a while; the sentence the reader
+   acts on - "Commandez les choix n° 1 à 3" - still read like a podium. */
+{
+  const r=readFileSync("js/ui/render.js","utf8");
+  ok("the resolution of the predictors has ONE home",TIER_NOISE===4,TIER_NOISE);
+  /* Four copies of a number is three chances to drift from the one doing the
+     work. The band that BUILDS the ranking is the one that matters. */
+  const io=readFileSync("js/io/crispor.js","utf8");
+  ok("...and the ranking's own band reads it instead of restating it",
+     /TIER_NOISE/.test(io)&&!/spread<4\b/.test(io),
+     (io.match(/[^\n]*spread<[^\n]*/)||[])[0]);
+  for(const [file,src] of [["js/ui/render.js",r],
+                           ["js/core/tips.js",readFileSync("js/core/tips.js","utf8")]])
+    ok(`...and ${file} interpolates it rather than typing it`,
+       !new RegExp(String(TIER_NOISE)+"\\s*points").test(src),
+       (src.match(new RegExp("[^\\n]{0,60}"+TIER_NOISE+"\\s*points[^\\n]{0,40}"))||[])[0]);
+  /* The sentence itself, and the two conditions under which it must NOT
+     appear: with one guide to order there is no order to describe, and when
+     the whole list is flat the note above already says it about everything. */
+  ok("the order line tells the reader when the first few are one tier",
+     /partag|share one tier|m\u00eame niveau/.test(r),null);
+  ok("...and it is skipped when the whole ranking is already called flat",
+     /!S\.flat&&tied>1/.test(r),(r.match(/const level=[^\n]*/)||[])[0]);
+  ok("...and counts by RANK, not by whatever column the table is sorted on",
+     /S\.final\.filter\(g=>g\.finalRank&&g\.finalRank<=nOrder/.test(r),
+     (r.match(/const tied=[^\n]*\n[^\n]*/)||[])[0]);
 }
 
 G("The licence is one answer, given the same way everywhere");

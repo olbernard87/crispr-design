@@ -19,7 +19,7 @@ import {S} from "../core/state.js";
 import {SEED_NT, chips as ctxChips} from "../data/variants.js";
 import {renderMap} from "./map.js";
 import {SORT, sortHint, sortRows, th} from "./sort.js";
-import {CFD_MIN, setAside} from "../bio/score.js";
+import {CFD_MIN, TIER_NOISE, setAside} from "../bio/score.js";
 import {dropZone, showClear, wireClear, wireDrop} from "./dropzone.js";
 import {exonFloorField, exonMinWords, wireExonFloor} from "./exon-floor.js";
 
@@ -501,7 +501,7 @@ export function renderFinal(){
        it says how many it is holding back. */
     const ctxc=ctxChips(g,fr);
     return `<tr class="${out?"dead":(top?"sel":"")}">
-      <td class="num-c">${g.finalRank||"—"}${g.tier&&S.tieMax>1?`<span class="chip c-mut" style="margin-left:5px" data-tip="${esc(fr?`Niveau ${g.tier}. Les guides d'un même niveau sont séparés par moins de 4 points sur 100, ce qui est en dessous de la résolution des prédicteurs : leur ordre relatif n'est pas une information. Mesuré sur un exon réel (tools/sensitivity.mjs, graine fixe, 4 000 tirages) : en faisant varier d'un quart les pondérations du score, l'ordre de deux guides séparés de moins de deux points s'inverse dans 17 % des tirages, 7 % entre deux et quatre points, 2 % entre quatre et six, et plus aucune inversion au-delà de huit points. L'identité du guide classé premier change dans 52 % des tirages, alors que l'ensemble des guides retenus, lui, ne bouge jamais (0 %). Choisissez à l'intérieur d'un niveau sur un autre critère — position dans l'exon, variants, répétitions, facilité de validation.`:`Tier ${g.tier}. Guides in the same tier are separated by less than 4 points out of 100, below the resolution of the predictors: their relative order is not information. Measured on a real exon (tools/sensitivity.mjs, fixed seed, 4,000 draws): varying the score's weights by a quarter flips the order of two guides less than two points apart in 17 % of draws, 7 % between two and four points, 2 % between four and six, and none at all beyond eight points. Which guide ranks first changes in 52 % of draws, while the set of kept guides never moves (0 %). Choose within a tier on another criterion — position in the exon, variants, repeats, ease of validation.`)}" tabindex="0">T${g.tier}</span>`:""}</td>
+      <td class="num-c">${g.finalRank||"—"}${g.tier&&S.tieMax>1?`<span class="chip c-mut" style="margin-left:5px" data-tip="${esc(fr?`Niveau ${g.tier}. Les guides d'un même niveau sont séparés par moins de ${TIER_NOISE} points sur 100, ce qui est en dessous de la résolution des prédicteurs : leur ordre relatif n'est pas une information. Mesuré sur un exon réel (tools/sensitivity.mjs, graine fixe, 4 000 tirages) : en faisant varier d'un quart les pondérations du score, l'ordre de deux guides séparés de moins de deux points s'inverse dans 17 % des tirages, 7 % entre deux et quatre points, 2 % entre quatre et six, et plus aucune inversion au-delà de huit points. L'identité du guide classé premier change dans 52 % des tirages, alors que l'ensemble des guides retenus, lui, ne bouge jamais (0 %). Choisissez à l'intérieur d'un niveau sur un autre critère — position dans l'exon, variants, répétitions, facilité de validation.`:`Tier ${g.tier}. Guides in the same tier are separated by less than ${TIER_NOISE} points out of 100, below the resolution of the predictors: their relative order is not information. Measured on a real exon (tools/sensitivity.mjs, fixed seed, 4,000 draws): varying the score's weights by a quarter flips the order of two guides less than two points apart in 17 % of draws, 7 % between two and four points, 2 % between four and six, and none at all beyond eight points. Which guide ranks first changes in 52 % of draws, while the set of kept guides never moves (0 %). Choose within a tier on another criterion — position in the exon, variants, repeats, ease of validation.`)}" tabindex="0">T${g.tier}</span>`:""}</td>
       <td class="num-c"><b>${g.notScored?"—":g.S.toFixed(1)}</b></td>
       <td class="seq">${g.needG?'<span style="color:var(--warn)">g</span>':''}${g.spacer}</td>
       <td class="seq pam">${g.pam}</td><td class="seq">${g.strand}</td>
@@ -583,8 +583,8 @@ export function renderFinal(){
      </div>`;
    })()}
    ${S.flat&&nOk>1?`<div class="note warn">${fr
-     ?`<b>Ce classement ne sépare rien.</b> Tous les guides retenus tiennent dans moins de 4 points sur 100, soit en dessous de la résolution des prédicteurs d'efficacité. Prenez-les comme équivalents et départagez-les sur autre chose : position dans l'exon, variant commun ou répétition sous le protospacer, facilité de la PCR de validation.`
-     :`<b>This ranking separates nothing.</b> Every kept guide falls within 4 points out of 100, below the resolution of the efficiency predictors. Treat them as equivalent and choose on something else: position in the exon, a common variant or repeat under the protospacer, ease of the validation PCR.`}</div>`:""}
+     ?`<b>Ce classement ne sépare rien.</b> Tous les guides retenus tiennent dans moins de ${TIER_NOISE} points sur 100, soit en dessous de la résolution des prédicteurs d'efficacité. Prenez-les comme équivalents et départagez-les sur autre chose : position dans l'exon, variant commun ou répétition sous le protospacer, facilité de la PCR de validation.`
+     :`<b>This ranking separates nothing.</b> Every kept guide falls within ${TIER_NOISE} points out of 100, below the resolution of the efficiency predictors. Treat them as equivalent and choose on something else: position in the exon, a common variant or repeat under the protospacer, ease of the validation PCR.`}</div>`:""}
    ${(()=>{
      /* How many guides there ARE to order, not how many were asked for. This
         read "Commandez les choix n° 1 à ${S.cfg.n}" whatever survived, so an
@@ -600,6 +600,27 @@ export function renderFinal(){
      const order=nOrder>1
        ? (fr?`Commandez les choix n° 1 à ${nOrder}.`:`Order choices 1 to ${nOrder}.`)
        : (fr?`Commandez le choix n° 1.`:`Order choice 1.`);
+     /* "Choix n° 1, 2, 3" reads as a podium, and this tool's own measurement
+        says it is not one: varying the weights by a quarter changes WHICH
+        guide ranks first in 52 % of draws, while the set of kept guides never
+        moves (tools/sensitivity.mjs). Inside one tier that is true by
+        construction - a tier spans less than the resolution of the
+        predictors - so when the guides being ordered share the top tier, the
+        numbering is a way to refer to a row, not a preference. Said here
+        rather than left to the tier chip, because this is the sentence the
+        reader acts on.
+        Not when S.flat already fired: that note says the same thing about the
+        whole list, and two notes saying it is worse than one. */
+     /* From S.final, not from the SORTED rows: the table can be sorted by any
+        column, and "the first few" must mean the first few by rank, not
+        whatever the reader clicked. */
+     const top=S.final.filter(g=>g.finalRank===1)[0];
+     const tied=top?S.final.filter(g=>g.finalRank&&g.finalRank<=nOrder
+                                      &&g.tier===top.tier).length:0;
+     const level=(!S.flat&&tied>1)
+       ? (fr?` Les ${tied} premiers sont au même niveau : à moins de ${TIER_NOISE} points sur 100, leur ordre relatif n'est pas une information. Départagez-les sur la position dans l'exon, un variant ou une répétition sous le protospacer, ou la facilité de la PCR de validation.`
+            :` The first ${tied} share one tier: within ${TIER_NOISE} points out of 100, their relative order is not information. Choose between them on position in the exon, a variant or repeat under the protospacer, or ease of the validation PCR.`)
+       : "";
      const spare=nOrder>1
        ? (fr?" Les prédicteurs on-target sont faibles : la réserve existe pour ça."
             :" On-target predictors are weak: that is what the spares are for.")
@@ -609,7 +630,7 @@ export function renderFinal(){
        ? (fr?" Un score S élevé en face d'un guide écarté montre seulement ce que vous auriez choisi sans contrôle des off-targets."
             :" A high S next to a rejected guide shows only what you would have picked without an off-target check.")
        : "";
-     return `<div class="note">${order}${spare}${out}</div>`;
+     return `<div class="note">${order}${level}${spare}${out}</div>`;
    })()}
    ${floor.length?`<div class="note warn">${fr
      ?`<b>Le meilleur guide de cette liste est faible dans l'absolu.</b> Le score S classe les guides les uns par rapport aux autres : le premier affiche toujours 100, même quand tout l'exon est mauvais. Ici ${floor.join(", et ")}. Essayez un autre exon avant de commander celui-ci. À noter que ce constat ne s'appuie pas sur le score d'efficacité RS2 : les prédicteurs on-target ne corrèlent que faiblement avec l'activité mesurée (r = 0,04 à 0,20 sur 430 guides, Labuhn et al. 2017), donc aucun seuil n'est appliqué dessus.`

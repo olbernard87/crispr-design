@@ -44,6 +44,17 @@ export const CFD_MIN=50;
 
 export const WEIGHTS={rs2:47,cfd:29,oof:24};   // 40/25/20 renormalised to 100
 
+/* Below this many points out of 100, the order is noise rather than a result.
+   Measured, not chosen: tools/sensitivity.mjs varies the weights above by a
+   quarter over 4,000 draws with a fixed seed, and the order of two guides
+   less than two points apart flips in 17 % of them, 7 % between two and four,
+   2 % between four and six, and never beyond eight.
+   It had four homes - the band that builds the ranking, the "this ranking
+   separates nothing" note, the tier chip's tooltip and the sentence that
+   tells the reader what to order - and four copies of a number is three
+   chances for it to drift from the one that does the work. */
+export const TIER_NOISE=4;
+
 /* What this ranking is worth against MEASURED cutting, and where it is not
    worth anything. The Method used to list this as the project's missing
    piece, waiting on feedback from users. It did not have to wait: the

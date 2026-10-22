@@ -4,7 +4,7 @@ import {$, say, setStep} from "../core/dom.js";
 import {F, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {syncHandoffFields} from "../ui/handoff.js";
-import {CFD_MIN, scoreSet, setAside} from "../bio/score.js";
+import {CFD_MIN, TIER_NOISE, scoreSet, setAside} from "../bio/score.js";
 import {renderFinal} from "../ui/render.js";
 import {SORT} from "../ui/sort.js";
 import {showClear} from "../ui/dropzone.js";
@@ -178,7 +178,7 @@ export function parseCrispor(rawIn){
   ref.forEach((g,i)=>{ g.S=sc.scores[i]; });
   out.forEach(g=>{ if(g.S==null) g.S=g.notScored?0:one(g); });
   S.spread=sc.spread;
-  S.flat=sc.flat||sc.spread<4;     // below 4 points the order is noise
+  S.flat=sc.flat||sc.spread<TIER_NOISE;   // below that, the order is noise
 
   /* A guide carrying an exonic off-target ranks below every guide carrying
      none, whatever its score. Not a gate: making it eliminating would empty
@@ -215,7 +215,7 @@ export function parseCrispor(rawIn){
      otherwise by exonic CFD" is not transitive - 10 vs 12 and 12 vs 15 both
      fall inside the band while 10 vs 15 does not - and an intransitive
      comparator makes the result depend on the sort algorithm. */
-  const NOISE=4;                        // the resolution of the predictors
+  const NOISE=TIER_NOISE;               // the resolution of the predictors
   const bandOrder=out.slice().sort((a,b)=>(a.notScored?1:0)-(b.notScored?1:0)
                                         ||(a.gateFail?1:0)-(b.gateFail?1:0)
                                         ||risky(a)-risky(b)||b.S-a.S);

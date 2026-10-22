@@ -471,6 +471,33 @@ await pg.waitForFunction(()=>{
       &&all3.risky.some(g=>g.top&&g.w===0.6)&&all3.n===1,all3);
 }
 
+/* The sentence the reader acts on. Inside one tier the order is noise - this
+   tool's own sensitivity run says WHICH guide ranks first changes in 52 % of
+   draws while the kept set never moves - so when the guides being ordered
+   share the top tier, the line has to say the numbering refers to a row and
+   not to a preference. Asserted BOTH ways: it must also stay quiet when there
+   is nothing to say, or it becomes a sentence nobody reads. */
+{
+  const t=await pg.evaluate(()=>{
+    const S=window.__crisprDesign.S;
+    const ranked=(S.final||[]).filter(g=>g.finalRank)
+                 .sort((a,b)=>a.finalRank-b.finalRank);
+    const n=Math.min(S.cfg.n,ranked.length);
+    const top=ranked[0];
+    return {tied:top?ranked.filter(g=>g.finalRank<=n&&g.tier===top.tier).length:0,
+            flat:!!S.flat, n,
+            text:[...document.querySelectorAll("#s5 .note")]
+                 .map(e=>e.textContent.replace(/\s+/g," ").trim())
+                 .find(x=>/Commandez|Order choice/.test(x))||""};
+  });
+  const says=/m\u00eame niveau|share one tier/.test(t.text);
+  const should=!t.flat&&t.tied>1;
+  add("the order line says when the guides to order share one tier",
+      says===should,t);
+  if(should) add("...naming how many of them, not a number from elsewhere",
+      new RegExp("(Les "+t.tied+" premiers|first "+t.tied+" share)").test(t.text),t);
+}
+
   const before=await pg.evaluate(()=>{
     const S=window.__crisprDesign.S;
     return {names:[(document.getElementById("guidesFileName")||{}).textContent||"",
