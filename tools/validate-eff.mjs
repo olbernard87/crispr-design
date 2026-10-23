@@ -296,11 +296,27 @@ const wavg=(l,k)=>{
 const distinct=new Set();
 ok.forEach(r=>(r.spacers||[]).forEach(x=>distinct.add(x)));
 const nDistinct=distinct.size;
+/* WHERE the duplication comes from. The page says "because two of the
+   datasets are the same guides read in a second cell line" - true for the
+   largest share, but not the whole of it: independent screens overlap too.
+   Measured rather than asserted, so the sentence can say "mostly". */
+const dupTotal=nOf(ok)-nDistinct;
+const seenOnce=new Set(), seenTwice=new Set();
+ok.forEach(r=>(r.spacers||[]).forEach(x=>{
+  if(seenOnce.has(x)) seenTwice.add(x); else seenOnce.add(x); }));
+const pairDup=(()=>{
+  const a=ok.find(r=>r.name==="xu2015TrainHl60"), b=ok.find(r=>r.name==="xu2015TrainKbm7");
+  if(!a||!b) return 0;
+  const B=new Set(b.spacers||[]);
+  return (a.spacers||[]).filter(x=>B.has(x)).length;
+})();
 /* The smallest out-of-band group behind the G3 figure. Two of the eight are
    single digits and carry the same weight as a group of 355. */
 const gcOut=ok.filter(r=>r.gcAuc!=null).map(r=>r.gcOut).sort((a,b)=>a-b);
 console.log(`mean Spearman over ANCHORED sets only`
   +(loose.length?`  (left out of the means: ${loose.join(", ")})`:""));
+console.log(`  duplicated observations: ${dupTotal}  (the xu cell-line pair accounts`
+  +` for ${pairDup}; the rest are overlaps between independent screens)`);
 console.log(`  distinct guide sequences across all ${ok.length} sets: ${nDistinct}`
   +`   (observations: ${nOf(ok)})`);
 console.log(`  smallest out-of-band group behind the GC figure: ${gcOut[0]}`

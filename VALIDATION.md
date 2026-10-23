@@ -95,7 +95,7 @@ renormalised.
 | T7 in vitro, fish and worm embryos | 4 | 1,283 | 0.246 | 0.236 | −0.011 |
 
 18,568 guide×dataset observations across 11 datasets — 16,124 distinct
-sequences, because `xu2015TrainHl60` and `xu2015TrainKbm7` are the same 2,076
+sequences, mostly because `xu2015TrainHl60` and `xu2015TrainKbm7` are the same 2,076
 guides read in two cell lines.
 
 **Read that as it is.** A Spearman near 0.38 means the ranking carries real

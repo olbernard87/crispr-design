@@ -67,8 +67,13 @@ const rejected=[];
 await pg.exposeFunction("__rejSink",s=>{rejected.push(String(s));});
 await pg.addInitScript(()=>{
   addEventListener("unhandledrejection",e=>{
-    try{ window.__rejSink(String((e.reason&&(e.reason.stack||e.reason.message))
-                                 ||e.reason).slice(0,400)); }catch(_){} }); });
+    const s=String((e.reason&&(e.reason.stack||e.reason.message))||e.reason).slice(0,400);
+    /* If the sink is missing - exposeFunction not called, or called twice and
+       thrown - the rejection must not vanish. It goes to a page-local list the
+       assertion also reads, so "nothing collected" cannot be mistaken for
+       "nothing happened". */
+    try{ window.__rejSink(s); }
+    catch(_){ (window.__rejFallback=window.__rejFallback||[]).push(s); } }); });
 
 await pg.addInitScript(({CHR,T})=>{
   window.fetch=async(url)=>{
@@ -210,8 +215,10 @@ const wrong=async(name,F,R,fr,en)=>{
 
 add("no uncaught exception anywhere in the run",errors.length===0,errors.slice(0,2));
 /* And nothing rejected, asked of the page itself. */
-add("no promise rejected unhandled, on any document this run visited",
-    rejected.length===0,rejected.slice(0,3));
+{ const stranded=await pg.evaluate(()=>window.__rejFallback||[]);
+  const all=rejected.concat(stranded);
+  add("no promise rejected unhandled, on any document this run visited",
+      all.length===0,all.slice(0,3)); }
 
 await browser.close(); srv.close();
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);

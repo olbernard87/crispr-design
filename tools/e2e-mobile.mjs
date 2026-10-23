@@ -61,8 +61,13 @@ async function measure(ctx,label){
   await pg.exposeFunction("__rejSink",x=>{rej.push(String(x));});
   await pg.addInitScript(()=>{
     addEventListener("unhandledrejection",e=>{
-      try{ window.__rejSink(String((e.reason&&(e.reason.stack||e.reason.message))
-                                   ||e.reason).slice(0,400)); }catch(_){} }); });
+      const s=String((e.reason&&(e.reason.stack||e.reason.message))||e.reason).slice(0,400);
+      /* If the sink is missing - exposeFunction not called, or called twice
+         and thrown - the rejection must not vanish. It goes to a page-local
+         list the assertion also reads, so "nothing collected" cannot be
+         mistaken for "nothing happened". */
+      try{ window.__rejSink(s); }
+      catch(_){ (window.__rejFallback=window.__rejFallback||[]).push(s); } }); });
   await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
   // Every tab, so nothing is measured on a page that never rendered.
   await pg.evaluate(()=>document.querySelectorAll("[data-tab]").forEach(t=>t.click()));

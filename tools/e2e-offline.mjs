@@ -97,8 +97,13 @@ async function session(fail,afterFirst,noClick){
   await pg.exposeFunction("__rejSink",x=>{rejected.push(String(x));});
   await pg.addInitScript(()=>{
     addEventListener("unhandledrejection",e=>{
-      try{ window.__rejSink(String((e.reason&&(e.reason.stack||e.reason.message))
-                                   ||e.reason).slice(0,400)); }catch(_){} }); });
+      const s=String((e.reason&&(e.reason.stack||e.reason.message))||e.reason).slice(0,400);
+      /* If the sink is missing - exposeFunction not called, or called twice
+         and thrown - the rejection must not vanish. It goes to a page-local
+         list the assertion also reads, so "nothing collected" cannot be
+         mistaken for "nothing happened". */
+      try{ window.__rejSink(s); }
+      catch(_){ (window.__rejFallback=window.__rejFallback||[]).push(s); } }); });
   await stubPartial(pg,{fail,afterFirst});
   await stubXlsx(pg);
   await pg.goto(`http://localhost:${PORT}/index.html`,{waitUntil:"load"});
@@ -240,8 +245,13 @@ for(const fail of ["search","track","sequence"]){
   await pg.exposeFunction("__rejSink",x=>{rejected2.push(String(x));});
   await pg.addInitScript(()=>{
     addEventListener("unhandledrejection",e=>{
-      try{ window.__rejSink(String((e.reason&&(e.reason.stack||e.reason.message))
-                                   ||e.reason).slice(0,400)); }catch(_){} }); });
+      const s=String((e.reason&&(e.reason.stack||e.reason.message))||e.reason).slice(0,400);
+      /* If the sink is missing - exposeFunction not called, or called twice
+         and thrown - the rejection must not vanish. It goes to a page-local
+         list the assertion also reads, so "nothing collected" cannot be
+         mistaken for "nothing happened". */
+      try{ window.__rejSink(s); }
+      catch(_){ (window.__rejFallback=window.__rejFallback||[]).push(s); } }); });
   await stubPartial(pg,{fail:null,afterFirst:false});
   await stubXlsx(pg);
   await pg.goto(`http://localhost:${PORT}/index.html`,{waitUntil:"load"});
@@ -268,7 +278,13 @@ for(const fail of ["search","track","sequence"]){
     let clip=null;
     if(cp){ cp.click(); await new Promise(r=>setTimeout(r,250));
       try{ clip=await navigator.clipboard.readText(); }catch(e){ clip=null; } }
+    const on=[...document.querySelectorAll("[id^=s][class*=step]")]
+      .filter(e=>/\bon\b/.test(e.className)).length;
     return {first,
+      statuses:["st2","st3","st4","st5"]
+        .map(i=>(document.getElementById(i)||{textContent:""}).textContent.trim())
+        .filter(Boolean).join(" | "),
+      stepsOn:on,
       field:document.getElementById("gene").value,
       stateExons:(S.exons||[]).length, reco:S.reco, stateGuides:(S.guides||[]).length,
       txInfo:txt("txInfo"), exonWell:txt("exonWell"),
@@ -291,6 +307,14 @@ for(const fail of ["search","track","sequence"]){
   /* The one that matters: nothing offers the previous gene's sequence. */
   add("...so no button offers the previous gene's bases for copying",
       st.copyButton===false&&st.clip===null,{button:st.copyButton,clip:st.clip});
+  /* The STATUS LINES and the step indicator, which the first version of this
+     case did not read. say() remembers each message as a function and re-runs
+     it on a language switch, so a stale line does not merely sit there - it
+     is re-rendered, for a gene that was never found. */
+  add("...nor any status line describing the previous gene's exon or guides",
+      !/[Ee]xon\s*2|43 guides|guides retenus/.test(st.statuses),st.statuses.slice(0,160));
+  add("...and the step indicator is back at step 1",st.stepsOn===1,
+      {stepsOn:st.stepsOn});
   add("...with no uncaught exception",errs.length===0,errs.slice(0,2));
   add("...and nothing rejected unhandled on the gene change",
       rejected2.length===0,rejected2.slice(0,2));

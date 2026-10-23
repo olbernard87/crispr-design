@@ -114,7 +114,15 @@ const ALLOW=[
   {re:/7 nt of homology/,      why:"quoted, likewise"},
   {re:/21 nt/,                 why:"length of a guide after prepending a 5' G, a property of the construct, stated where it is explained"},
   {re:/50 mM|50 nM/,           why:"the Tm conditions, stated beside the method they belong to"},
-  {re:/35[–-]75|25[–-]85|35 %|75 %/, why:"GC bands, stated in the tooltip whose job is to explain them"},
+  /* The bare "35 %" and "75 %" alternatives were NOT scoped to that tooltip:
+     an ALLOW entry matches anywhere in all 31 scanned files, so these two
+     silenced the GC band wherever it was typed. Harmless while the percent
+     rule was dead; the moment the rule started firing they hid three tooltips
+     stating the opposite of the gate table and one half-interpolated pair.
+     The range forms stay - "35-75" and "25-85" are how r.gc names the two
+     bands it exists to explain - and every bare number now has to be
+     interpolated or argued for on its own. */
+  {re:/35[–-]75|25[–-]85/, why:"the two GC band RANGES, named in the tooltip whose job is to explain them; the bare numbers are interpolated from GC_COMFORT"},
   {re:/linker de 8 nt|8 nt linker/,  why:"PegLIT's linker length - a property of the external tool this text sends the user to, not a bound in this code"},
   {re:/9 construction|9 construct/, why:"the panel size the protocol prescribes (3 PBS x 3 RTT), quoted; the heading that reports what was actually produced interpolates p.matrix.length"},
   {re:/92[  ,]423/,                 why:"the size of the PRIDICT screen, a published figure"},
@@ -247,8 +255,14 @@ function literalText(src){
    site whose score weights, GC band and agreement figures are all
    percentages. Verified against the old expression: "35 %", "35%", "29% of
    the score" and "7.4% of values" all came back with no match. It is its own
-   alternative now, with no trailing boundary. */
-const UNIT=/\b(\d[\d\u202f\u00a0 ,.]*)\s*(?:%|(?:nt|pb|bp|\u00b0C|nucl\u00e9otides|nucleotides|e?pegRNAs?|paires?|pairs?|guides?|constructions?|constructs?|amorces?|primers?|transcrits?|transcripts?|isoformes?|isoforms?|exons?)\b)/gi;
+   alternative now, with no trailing boundary.
+   The ASCII space is deliberately NOT in the digit class: it is already in
+   the \\s* that follows, and having it in both made the expression quadratic
+   on a run of spaces - 60 000 of them took 8 s. Unreachable with this corpus
+   (tags collapse to one space), but a scanner that can be made slow by its
+   input is one nobody runs. Verified identical findings on the corpus after
+   the change. */
+const UNIT=/\b(\d[\d\u202f\u00a0,.]*)\s*(?:%|(?:nt|pb|bp|\u00b0C|nucl\u00e9otides|nucleotides|e?pegRNAs?|paires?|pairs?|guides?|constructions?|constructs?|amorces?|primers?|transcrits?|transcripts?|isoformes?|isoforms?|exons?)\b)/gi;
 
 let bad=0;
 for(const f of FILES){

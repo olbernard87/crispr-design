@@ -41,6 +41,13 @@ function clearGeneModel(){
   S.tx=[]; S.src=null; S.ref=null; S.exons=[]; S.refHow=null;
   S.dom=null; S.domRaw=null; S.alt=null; S.reco=null;
   S.nucScan=null; S.guideShowAll=false;
+  /* The CRISPOR upload belongs to the gene too. These were cleared in
+     chooseExon and not here, so after a failed second lookup S.fileGuides
+     still held the previous gene's file name - invisible only because
+     renderCrispor's guard fires first, which puts it one successful render
+     away from printing "Chargé : guides_<other gene>.xls". */
+  S.guidesRaw=null; S.offt=null; S.fileGuides=null; S.fileOfft=null; S.ctx=null;
+  SORT.guide=null; SORT.final=null;
   S.fetched=null;
   /* AND REDRAW, from here, so the clear and the screen cannot drift apart.
      The first version of this function cleared the state and left the caller
@@ -55,7 +62,26 @@ function clearGeneModel(){
      Five panels, five owners: #crisprFinal, #txInfo + #exonWell, #geneMap,
      #guideWell, #crisporBox. Each renderer blanks its own, because only it
      knows which element it owns. */
-  renderFinal(); renderExons(); renderMap(); renderGuides(); renderCrispor();
+  /* The STATUS LINES and the step indicator belong to the previous gene too.
+     say() remembers each message as a function and re-runs it on a language
+     switch, so after a failed second lookup pressing EN actively re-rendered
+     "Exon 2 selected - 400 bp of coding sequence" and "43 guides kept out of
+     43 PAM sites found" for a gene that was never found. Measured by an
+     independent review; the five panels were empty and these were not.
+     Passed a plain string, say() forgets - which is exactly what a cleared
+     line wants. */
+  ["st2","st3","st4","st5"].forEach(id=>say(id,""));
+  setStep(1);
+  /* Each renderer in its own try. These five run BEFORE the try below, so one
+     of them throwing used to abort the rest and leave precisely the half-stale
+     screen this function exists to prevent: measured with a throw injected
+     into renderMap, the map, the guide table and the CRISPOR box all kept the
+     previous gene, with its FASTA still copyable, and nothing said so.
+     The error is not swallowed - it is re-thrown asynchronously, so it still
+     reaches the window handler and the problem report. */
+  [["final",renderFinal],["exons",renderExons],["map",renderMap],
+   ["guides",renderGuides],["crispor",renderCrispor]]
+    .forEach(([,fn])=>{ try{ fn(); }catch(e){ setTimeout(()=>{throw e;},0); } });
 }
 
 export async function runGene(){

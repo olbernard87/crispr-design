@@ -47,10 +47,15 @@ add("the fallback's delay is read from the page, not typed here",
 
 /* One module can be made to 404, which is what a half-finished deploy looks
    like from the browser's side. */
-async function session(breakPath,slowPath,slowMs){
+async function session(breakPath,slowPath,slowMs,replace){
   const srv=http.createServer((q,r)=>{
     let f=decodeURIComponent(q.url.split("?")[0]); if(f==="/")f="/index.html";
     if(breakPath&&f===breakPath){ r.writeHead(404); return r.end("gone"); }
+    /* A file served with a different body: a module that LOADS and then
+       throws is a different failure from one that 404s, and the sentinel
+       could not tell them apart. */
+    if(replace&&replace[f]){ r.writeHead(200,{"content-type":"text/javascript"});
+      return r.end(replace[f]); }
     /* A file served LATE rather than not at all. Reviewer-measured: cold at
        400 kbps this page boots in about 30 s, so the notice fires on a link
        that is merely slow, and nothing else ever writes that element. */
@@ -90,7 +95,7 @@ async function session(breakPath,slowPath,slowMs){
     let copied=null;
     if(btn&&btn.onclick){ btn.click(); await new Promise(r=>setTimeout(r,250));
       try{ copied=await navigator.clipboard.readText(); }catch(e){ copied=null; } }
-    return {booted:!!window.__crisprDesign,
+    return {booted:!!window.__booted,
             warned:!!window.__bootWarned,
             citeHidden:!!(document.getElementById("f-cite")||{}).hidden,
             pre:window.__preErr===null?"drained":(window.__preErr||[]).length,
@@ -156,6 +161,33 @@ async function session(breakPath,slowPath,slowMs){
   add("...and is reported too",
       !!dead.copied&&/load failed/.test(dead.copied),
       (dead.copied||"(nothing copied)").slice(0,200));
+}
+
+/* ---------- the application throws AFTER publishing its debug seam ------
+ * The sentinel used to test window.__crisprDesign, which js/app.js publishes
+ * 38 lines before it finishes wiring the page. A throw in between produced
+ * the one state the whole mechanism exists for and could not see: a dead
+ * page, a dead "Copy a problem report" button, and no notice at all.
+ * Reproduced by serving a js/app.js with a throw injected right after the
+ * seam - which is where this commit's own two blocks live. */
+{
+  /* AFTER the seam, not before it: the point is the window between
+     window.__crisprDesign being published and the page being wired. An
+     injection above the seam fails with either sentinel and proves nothing -
+     which is what the first version of this case did. */
+  const appSrc=fs.readFileSync(path.join(ROOT,"js/app.js"),"utf8");
+  const at=appSrc.indexOf("installErrorCapture(window);");
+  if(at<0) add("the injection point exists in js/app.js",false,"installErrorCapture not found");
+  const broken=appSrc.slice(0,at)
+    +'throw new Error("HARNESS: thrown after the seam, before the button");\n'
+    +appSrc.slice(at);
+  const r=await session(null,null,null,{"/js/app.js":broken});
+  add("a throw after the debug seam still counts as not booted",!r.booted,
+      {booted:r.booted,warned:r.warned});
+  add("...so the notice fires",r.footErr&&/met du temps|taking a long time/.test(r.foot),
+      r.foot.slice(0,120));
+  add("...and the footer button works",r.handler&&!!r.copied,
+      (r.copied||"(nothing copied)").slice(0,120));
 }
 
 /* ---------- the page boots, but a RESOURCE beside it did not -----------

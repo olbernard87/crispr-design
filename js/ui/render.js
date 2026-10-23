@@ -40,9 +40,16 @@ export function renderGateTable(){
     ["G2", fr?`Sous U6 : ${T_RUN_FAIL} T de suite dans le spacer éliminent (terminateur Pol-III) ; ${T_RUN_WARN} ou ${T_RUN_FAIL-1} sont signalés. Sans effet en RNP.`
              :`Under U6: a run of ${T_RUN_FAIL} T in the spacer disqualifies (Pol-III terminator); ${T_RUN_WARN} or ${T_RUN_FAIL-1} are flagged. No effect for RNP.`, fr?"ce site":"this site"],
     ["G3", fr?`GC entre ${GC_COMFORT[0]} % et ${GC_COMFORT[1]} % : signalé hors bande, pas éliminatoire`:`GC between ${GC_COMFORT[0]}% and ${GC_COMFORT[1]}%: flagged outside the band, not disqualifying`, fr?"ce site":"this site"],
-    ["G4", fr?`Pas de SNP commun dans le PAM ni les ${SEED_NT} nt de la graine`:`No common SNP in the PAM or the ${SEED_NT} nt seed`, "CRISPOR"],
-    ["G5", fr?"Coupure dans un exon codant constitutif, hors dernier exon et zone NMD":"Cut in a constitutive coding exon, outside the last exon and NMD zone", fr?"ce site":"this site"],
-    ["G6", fr?"Si U6 : première base = G, sinon ajouter un G en 5′":"If U6: first base = G, otherwise prepend a G", fr?"ce site":"this site"]
+    /* G4, G5 and G6 disqualify nothing either. Checked against the code, not
+       against this table: gateFail is only ever "G1" (js/io/crispor.js), the
+       only push into the failure list is the T-run under U6
+       (js/bio/nucleases.js), the SNP columns render chips and nothing else,
+       and the U6 5' rule sets needG - an ordering instruction. G5 is about
+       the EXON, not the guide: an excluded exon scores 0.00 in the exon table
+       and is not recommended, but a reader who targets it still gets guides. */
+    ["G4", fr?`Pas de SNP commun dans le PAM ni les ${SEED_NT} nt de la graine\u00a0: signal\u00e9, pas \u00e9liminatoire`:`No common SNP in the PAM or the ${SEED_NT} nt seed: flagged, not disqualifying`, "CRISPOR"],
+    ["G5", fr?"Coupure dans un exon codant constitutif, hors dernier exon et zone NMD\u00a0: crit\u00e8re de l'exon, pas du guide \u2014 un exon exclu est not\u00e9 0,00 et non recommand\u00e9, mais reste ciblable":"Cut in a constitutive coding exon, outside the last exon and NMD zone: a criterion on the exon, not the guide \u2014 an excluded exon scores 0.00 and is not recommended, but can still be targeted", fr?"ce site":"this site"],
+    ["G6", fr?"Si U6\u00a0: première base = G, sinon ajouter un G en 5′\u00a0: consigne de commande, pas un rejet":"If U6: first base = G, otherwise prepend a G: an ordering instruction, not a rejection", fr?"ce site":"this site"]
   ];
   $("gateTable").innerHTML="<thead><tr><th>"+(fr?"Critère":"Gate")+"</th><th>"+(fr?"Condition":"Criterion")+"</th><th>"+(fr?"Calculé par":"Computed by")+"</th></tr></thead><tbody>"+
     rows.map(r=>`<tr><td class="seq">${r[0]}</td><td style="white-space:normal">${r[1]}</td><td>${r[2]}</td></tr>`).join("")+"</tbody>";

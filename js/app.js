@@ -448,6 +448,10 @@ installErrorCapture(window);
 if(window.__bootWarned){
   const f=$("stFoot"); if(f){ f.textContent=""; f.className="status"; }
   ["f-cite","f-build","f-cite-copy"].forEach(id=>{const e=$(id); if(e) e.hidden=false;});
+  /* And the fallback's own textarea, if the reader pressed the button while
+     the page was still arriving: it says "the page did not finish loading"
+     and the page has since finished loading. */
+  const dump=$("bootDump"); if(dump) dump.remove();
 }
 /* The report is copied, never posted: this site has no server and this does
    not give it one. The reader holds the text and decides. */
@@ -469,3 +473,12 @@ renderGateTable();
    other order the very first announcement had nobody listening. */
 initSteps();
 setStep(1);
+
+/* THE LAST STATEMENT IN THIS FILE, and the only thing the inline script in
+   <head> should test. It used to test window.__crisprDesign, which is a debug
+   seam published at line ~432 - 38 lines before the page is wired. A throw
+   anywhere in between gave a dead page, a dead "Copy a problem report" button
+   AND no notice at all: the flag said the application was up while the button
+   it points at had no handler. Measured by an independent review with a throw
+   injected right after installErrorCapture. */
+window.__booted=1;

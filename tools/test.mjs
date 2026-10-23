@@ -43,10 +43,10 @@
  * about what ships, and nothing here should be read as if it were.
  * ======================================================================== */
 
-import {gates, tRun, scanPAM, identifySite, SPACER_LENGTHS, NUCLEASES, GC_COMFORT, GC_SEVERE} from "../js/bio/nucleases.js";
+import {gates, GC_COMFORT, GC_SEVERE, identifySite, NUCLEASES, scanPAM, SPACER_LENGTHS, T_RUN_FAIL, T_RUN_WARN, tRun} from "../js/bio/nucleases.js";
 import {allIdx,guideGeom,tRunCell} from "../js/tabs/guide.js";
 import {DEL_HEADROOM, DEL_MAX_BASE, DEL_MIN, EXON_CLEAR, INTRON_KEEP, PAIR_SEP, bestPair, delWindow, minPossibleDel, sharedPcr} from "../js/tabs/excision.js";
-import {dimer3,primerStats} from "../js/bio/primers.js";
+import {dimer3, PRIMER_GC, primerStats} from "../js/bio/primers.js";
 import {TERMS as GTERMS, XL_LEVEL, chip as gchip, legend as glegend, tipEntries as gtips} from "../js/core/glossary.js";
 import {tMax, polyRank, typeIIS, nickFromPam, pamDestroyed, RTT_MAX as RTT_MAX_LIVE, PBS_LENGTHS, PE3_MIN, PE3_MAX, PE3_GOOD_MIN} from "../js/tabs/prime.js";
 import {BE_EDITOR,BE_WINDOW} from "../js/tabs/base.js";
@@ -1436,10 +1436,34 @@ ok("the paralogue NAMES reach the file, not just the count",
        and left the map, the guide table and the CRISPOR box showing the
        previous gene - with its FASTA still copyable. Checked as a set, not
        as a line, so a sixth panel added later has to be added here too. */
-    const PANELS=["renderFinal","renderExons","renderMap","renderGuides","renderCrispor"];
-    const absent=PANELS.filter(f=>!new RegExp(f+"\\(\\)").test(clear));
+    /* Derived from js/ui/render.js and js/ui/map.js rather than typed here:
+       the comment used to promise that a sixth panel would have to be added
+       to this list, and a typed list promises nothing of the kind. Every
+       exported render* function must be called by the clear. */
+    const renSrc=readFileSync("js/ui/render.js","utf8")+readFileSync("js/ui/map.js","utf8");
+    const PANELS=[...new Set([...renSrc.matchAll(/export function (render[A-Z]\w*)/g)]
+      .map(m=>m[1]))]
+      /* renderGateTable draws the static criteria table and renderFinal's
+         helpers are not panels of the gene; the ones a gene change
+         invalidates are those that read S.exons, S.guides, S.seq or S.final. */
+      .filter(f=>{ const i=renSrc.indexOf("export function "+f);
+        const body=renSrc.slice(i,i+2600);
+        return /S\.(?:exons|guides|seq|final|exon)\b/.test(body); });
+    ok("the panel list was derived from the renderers",PANELS.length>=5,PANELS.join(", "));
+    const absent=PANELS.filter(f=>!new RegExp("\\b"+f+"\\b").test(clear));
     ok("...and every panel is redrawn from inside that same function",
        absent.length===0,"not redrawn: "+absent.join(", "));
+    /* And each one in its own try, so a renderer that throws cannot leave the
+       others showing the previous gene. */
+    ok("...each inside its own try, so one failure cannot stop the rest",
+       /try\{\s*fn\(\);\s*\}catch/.test(clear),clear.slice(-260));
+    /* The status lines and the step indicator belong to the gene too: say()
+       re-runs a remembered message on a language switch, so a stale one comes
+       back to life rather than merely sitting there. */
+    ok("...and the status lines are cleared with them",
+       /\["st2","st3","st4","st5"\]\.forEach\(id=>say\(id,""\)\)/.test(clear),clear.slice(0,200));
+    ok("...and the step indicator goes back to step 1",
+       /setStep\(1\)/.test(clear),clear.slice(0,200));
     /* Each renderer blanks its OWN element, because only it knows which one
        it owns - flow.js reaching into #guideWell by id would be a second
        place to keep in step. */
@@ -5696,8 +5720,19 @@ G("the problem report, and the status it writes into");
   const head=html.slice(0,html.indexOf("</head>"));
   ok("the pre-boot capture is inline in <head>, before any module",
      /__preErr=\[\]/.test(head)&&/addEventListener\("error"/.test(head),"");
+  /* __booted, set as the LAST statement of js/app.js, not __crisprDesign,
+     which is a debug seam published 38 lines before the page is wired: a
+     throw in between gave a dead page, a dead button and no notice, because
+     the sentinel believed the application was up. */
   ok("...and gives the footer button a handler when the modules never run",
-     /__crisprDesign\) return/.test(head)&&/f-report/.test(head),"");
+     /__booted\) return/.test(head)&&/f-report/.test(head),"");
+  const appSrc=readFileSync("js/app.js","utf8").trimEnd();
+  ok("...keyed on a flag set after everything else in js/app.js",
+     /window\.__booted=1;$/.test(appSrc),appSrc.slice(-120));
+  ok("...and not on the debug seam, which is published far earlier",
+     appSrc.indexOf("window.__crisprDesign")<appSrc.indexOf("window.__booted=1"),
+     "seam at "+appSrc.indexOf("window.__crisprDesign")
+       +", flag at "+appSrc.indexOf("window.__booted=1"));
   const inline=head.slice(head.lastIndexOf("<script>")+8,head.lastIndexOf("</script>"));
   ok("...without an import, which is the thing it exists to survive",
      !/\bimport\b/.test(inline),"");
@@ -6097,6 +6132,139 @@ G("the observation count is never called a guide count");
      withSep.join(" / "));
   ok("...and nowhere is it called a count of guides",
      guilty.length===0,guilty.join("  ||  "));
+}
+
+G("nothing on screen calls a warning a disqualification");
+{
+  /* The gate table was corrected to say GC is flagged and not disqualifying,
+     and three tooltips on the SAME screen went on saying the opposite - one
+     of them hovered from the very column the table describes. Fixing them one
+     at a time is how the third was left behind, so this is written over the
+     property: no user-facing sentence may say a guide is dropped, eliminated
+     or rejected in the same breath as GC.
+     What actually disqualifies is read from gates(), not from a list here. */
+  const nuc=readFileSync("js/bio/nucleases.js","utf8");
+  const body=(nuc.match(/export function gates\([\s\S]*?\n\}/)||[""])[0];
+  ok("gates() was extracted",body.length>300,body.slice(0,60));
+  /* Everything pushed into the FAILURE list, as opposed to the warning one. */
+  const fails=[...body.matchAll(/\bf\.push\(([^)]*)\)/g)].map(m=>m[1]);
+  ok("...and something in it can disqualify",fails.length>0,body.slice(0,200));
+  ok("...and GC is not among the things that do",
+     !fails.some(x=>/GC/i.test(x)),fails.join(" | "));
+
+  const strip=t=>t.replace(/\/\*[\s\S]*?\*\//g,"").replace(/(?<!:)\/\/[^\n]*/g,"");
+  const faces=[];
+  for(const f of ["js/core/i18n.js","js/core/tips.js"])
+    for(const m of strip(readFileSync(f,"utf8")).matchAll(/(["`])((?:[^\\\n]|\\.){12,}?)\1/g))
+      faces.push([f,m[2]]);
+  for(const m of readFileSync("index.html","utf8")
+      .replace(/<!--[\s\S]*?-->/g,"").replace(/<script[\s\S]*?<\/script>/g,"")
+      .matchAll(/>([^<>]{12,})</g)) faces.push(["index.html",m[1]]);
+  ok("the user-facing text was found for the GC check",faces.length>400,faces.length);
+  /* GC_LO2 and GC_SEVERE name GC too. The first version asked for a bare
+     "GC" with a word boundary after it, and "_" is a word character - so the
+     moment the band was interpolated, the sentence stopped being about GC as
+     far as this check could tell, and the mutation that put "le guide est
+     écarté" back passed. Found by running that mutation rather than by
+     reading the regex. */
+  const GCRE=/\bGC(?:\b|_)/;
+  const aboutGC=faces.filter(([,t])=>GCRE.test(t));
+  ok("...and some of it is about GC",aboutGC.length>=4,aboutGC.length);
+  /* "flagged, not dropped" and "signalé, pas écarté" are the correct form, so
+     the test looks for the claim WITHOUT its negation. */
+  /* Scoped to the SENTENCE that names GC, not to the paragraph around it.
+     The first version judged whole entries and flagged m-p4, which says
+     "a guide failing a disqualifying criterion is eliminated" in one sentence
+     and "GC outside the band is flagged" in the next - both true. A guard
+     that cannot tell those apart would be switched off rather than fixed. */
+  const sentences=t=>String(t).split(/(?<=[.!?:;])\s+/);
+  const DROP=/(?:est|sont)\s+(?:écarté|éliminé|rejeté)|\b(?:is|are)\s+(?:dropped|eliminated|rejected|disqualified)/i;
+  const NEG=/pas\s+(?:écarté|éliminé|éliminatoire)|not\s+(?:dropped|disqualif|eliminated|a rejection)|signalé, pas|flagged, not/i;
+  const guilty=[];
+  for(const [f,t] of aboutGC)
+    for(const sen of sentences(t))
+      if(GCRE.test(sen)&&DROP.test(sen)&&!NEG.test(sen))
+        guilty.push(f+": "+sen.replace(/\s+/g," ").slice(0,90));
+  ok("...and no sentence naming GC says the guide is dropped for it",
+     guilty.length===0,guilty.join("  ||  "));
+  /* The gate table and the tooltips must also agree on what DOES disqualify:
+     only a T-run, only under U6. A sentence naming TTTT as a flat rule is the
+     old wording. */
+  /* Same scoping. A sentence may name TTTT as a criterion as long as the
+     condition travels with it: U6, or the run length that actually fails. */
+  const tttt=[];
+  for(const [f,t] of faces)
+    for(const sen of sentences(t))
+      if(/TTTT/.test(sen)&&/(?:crit|gate|élimin|disqualif|rejet)/i.test(sen)
+         &&!/U6|RNP|\b[4-9]\s*T\b|run of|de suite/i.test(sen))
+        tttt.push(f+": "+sen.replace(/\s+/g," ").slice(0,90));
+  ok("...nor names TTTT as a criterion without saying when it applies",
+     tttt.length===0,tttt.join("  ||  "));
+
+  /* HOW MANY rows disqualify, counted from the table rather than typed into
+     the paragraph above it. m-p4 said "two of the rows below do not
+     disqualify" when five do not - it had been corrected for exactly this
+     and corrected by two. The table's own rows now carry the qualifier, so
+     the count is derivable. */
+  const ren=readFileSync("js/ui/render.js","utf8");
+  const tbl=ren.slice(ren.indexOf("const rows=["),ren.indexOf('$("gateTable")'));
+  ok("the gate table was extracted",tbl.length>600,tbl.slice(0,60));
+  const rowIds=[...tbl.matchAll(/\["(G\d[a-z]?)",/g)].map(m=>m[1]);
+  ok("...with every row",rowIds.length>=7,rowIds.join(","));
+  const soft=rowIds.filter(id=>{
+    const i=tbl.indexOf('["'+id+'",'); const j=tbl.indexOf('\n',i);
+    const line=tbl.slice(i,j<0?tbl.length:j);
+    return /pas \u00e9liminatoire|not disqualifying|pas un rejet|not a rejection|crit\u00e8re de l'exon|criterion on the exon|signal\u00e9, pas/.test(line);
+  });
+  ok("...and five of the seven say they do not disqualify",
+     soft.length===5,soft.join(",")+" of "+rowIds.join(","));
+  /* And the paragraph above agrees with that count, in both languages. */
+  const nums={2:/\bdeux\b|\btwo\b/i,5:/\bcinq\b|\bfive\b/i};
+  const p4en=(readFileSync("js/core/tips.js","utf8").match(/"m-p4":"([^"]*)"/)||["",""])[1];
+  const p4fr=(readFileSync("index.html","utf8").match(/id="m-p4">([\s\S]*?)<\/p>/)||["",""])[1];
+  for(const [lang,txt] of [["English",p4en],["French",p4fr]]){
+    ok(`the gate paragraph exists in ${lang}`,txt.length>120,txt.slice(0,60));
+    /* The exclusion names the OLD claim, not the word "two": the corrected
+       sentence says two rows CAN remove a guide, which is right, and five
+       flag. Excluding the word itself made the check fail on the fix. */
+    const OLD=/deux des lignes[^.]*pas \u00e9liminatoires|two of the rows below do not disqualify/i;
+    ok(`...and counts ${soft.length} flagging rows, not two`,
+       nums[soft.length].test(txt)&&!OLD.test(txt),txt.slice(0,160));
+  }
+}
+
+G("the named windows match the code that uses them");
+{
+  /* PRIMER_GC could be changed to anything and the suite stayed green: the
+     interpolation claim was checked, the VALUE was not. Same for the other
+     two windows named during the prose work. Pinned against the behaviour,
+     not against a number typed twice: the primer filter is called with
+     spacers either side of each bound. */
+  const P=readFileSync("js/bio/primers.js","utf8");
+  ok("the primer GC window is read from the constant, not typed",
+     /gc>=PRIMER_GC\[0\]\s*&&\s*gc<=PRIMER_GC\[1\]/.test(P),
+     (P.match(/[^\n]*PRIMER_GC\[0\][^\n]*/)||[])[0]);
+  ok("...and is a two-ended window inside 0-100",
+     Array.isArray(PRIMER_GC)&&PRIMER_GC.length===2
+       &&PRIMER_GC[0]>0&&PRIMER_GC[0]<PRIMER_GC[1]&&PRIMER_GC[1]<100,
+     JSON.stringify(PRIMER_GC));
+  /* A primer window WIDER than the guide comfort band would be odd enough to
+     be worth stopping on: the two describe the same chemistry. */
+  ok("...no wider than the guide comfort band it sits inside",
+     PRIMER_GC[0]>=GC_COMFORT[0]&&PRIMER_GC[1]<=GC_COMFORT[1],
+     JSON.stringify({PRIMER_GC,GC_COMFORT}));
+  /* POS_FLAT is the plateau of posTerm, checked by calling it rather than by
+     reading the line: the value 1 inside, below 1 just outside. */
+  const lo=POS_FLAT[0]/100, hi=POS_FLAT[1]/100;
+  near("the flat optimum really is flat at its low end",pt(lo),1);
+  near("...and at its high end",pt(hi),1);
+  ok("...and falls away below it",pt(lo-0.03)<0.999,pt(lo-0.03));
+  ok("...and above it",pt(hi+0.03)<0.999,pt(hi+0.03));
+  /* T_RUN_WARN must be below T_RUN_FAIL, or the warning band is empty and the
+     gate table's "4 or 5 are flagged" names a range that cannot occur. */
+  ok("the T-run warning band is not empty",
+     T_RUN_WARN<T_RUN_FAIL&&T_RUN_WARN>=2,
+     `warn ${T_RUN_WARN}, fail ${T_RUN_FAIL}`);
 }
 
 console.log(`\n${p}/${n} passed`);
