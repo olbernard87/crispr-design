@@ -157,6 +157,7 @@ function run(name){
     placed++;
     const ours=baeOOF(loc.ctx,loc.cut);
     keep.push({mod, rs2:num(r.fusi), theirOof:num(r.oof), oof:ours,
+               spacer:loc.spacer,
                gc:GC(loc.spacer), tttt:/TTTT/.test(loc.spacer)});
   }
   if(keep.length<30) return {name,skip:`only ${keep.length} placed of ${rows.length}`};
@@ -171,6 +172,7 @@ function run(name){
   const med=v=>{const s=v.slice().sort((a,b)=>a-b);return s.length?s[Math.floor(s.length/2)]:null;};
   return {
     name, n:keep.length, placed, total:rows.length,
+    spacers:keep.map(k=>k.spacer),
     rs2:spearman(mod,keep.map(k=>k.rs2)),
     oofOurs:spearman(mod,keep.map(k=>k.oof)),
     oofTheirs:spearman(mod,keep.map(k=>k.theirOof)),
@@ -252,12 +254,42 @@ const nOf=l=>l.reduce((s,r)=>s+r.n,0);
    score - and the figure printed beside a correlation has to be the one the
    correlation was computed over. */
 const nUsed=(l,k)=>l.reduce((s,r)=>s+((r[k]&&r[k].n)||0),0);
+
+/* WEIGHTED by the number of guides, beside the unweighted mean the page
+   publishes. An independent review pointed out that a mean of per-dataset
+   correlations printed next to a guide COUNT invites the reader to take it
+   for a correlation over those guides, and that the two differ most exactly
+   where it matters: farboud2015 (n=50, rho 0.54) carries the same weight as
+   morenoMateos2015 (n=1020, rho 0.12). Both are now measured, and the page
+   says which is which. */
+const wavg=(l,k)=>{
+  const u=l.filter(r=>r[k]&&r[k].n);
+  const tot=u.reduce((s,r)=>s+r[k].n,0);
+  return tot?u.reduce((s,r)=>s+r[k].n*r[k].rho,0)/tot:NaN;
+};
+/* DISTINCT sequences, across every dataset: two of the eleven are the same
+   guides read in a second cell line, so the observation count is not a guide
+   count. VALIDATION.md said so; the Method page said "guides". Measured here
+   rather than taken from the prose. */
+const distinct=new Set();
+ok.forEach(r=>(r.spacers||[]).forEach(x=>distinct.add(x)));
+const nDistinct=distinct.size;
+/* The smallest out-of-band group behind the G3 figure. Two of the eight are
+   single digits and carry the same weight as a group of 355. */
+const gcOut=ok.filter(r=>r.gcAuc!=null).map(r=>r.gcOut).sort((a,b)=>a-b);
 console.log(`mean Spearman over ANCHORED sets only`
   +(loose.length?`  (left out of the means: ${loose.join(", ")})`:""));
+console.log(`  distinct guide sequences across all ${ok.length} sets: ${nDistinct}`
+  +`   (observations: ${nOf(ok)})`);
+console.log(`  smallest out-of-band group behind the GC figure: ${gcOut[0]}`
+  +`   (groups: ${gcOut.join(", ")})`);
 console.log(`  U6, ${u6.length} sets, ${nOf(u6)} guides : rs2 ${avg(u6,"rs2").toFixed(3)}`
   +`   S ${avg(u6,"S").toFixed(3)}   oof alone ${avg(u6,"oofOurs").toFixed(3)}`);
 console.log(`  T7, ${t7.length} sets, ${nOf(t7)} guides : rs2 ${avg(t7,"rs2").toFixed(3)}`
   +`   S ${avg(t7,"S").toFixed(3)}   oof alone ${avg(t7,"oofOurs").toFixed(3)}`);
+console.log(`  the SAME means weighted by guide count:`
+  +`  U6 rs2 ${wavg(u6,"rs2").toFixed(3)}  S ${wavg(u6,"S").toFixed(3)}`
+  +`   |  T7 rs2 ${wavg(t7,"rs2").toFixed(3)}  S ${wavg(t7,"S").toFixed(3)}`);
 /* The term that pays for itself, or does not. S carries OOF at weight 24 of
    100; if adding it never improves the ranking against a measurement, that is
    worth knowing even though OOF was never meant to predict cutting. */
@@ -320,6 +352,14 @@ const CHECK=[
   ["oofCost",  avg(u6.concat(t7),"rs2")-avg(u6.concat(t7),"S"),
                                                VALIDATION.oofCost,  0.005],
   ["sets",     ok.length,                      VALIDATION.sets,     0.5],
+  ["distinct", nDistinct,                      VALIDATION.distinct, 0.5],
+  ["excluded", ok.length-(u6.length+t7.length),VALIDATION.excluded, 0.5],
+  ["u6Rs2W",   wavg(u6,"rs2"),                 VALIDATION.u6Rs2W,   0.005],
+  ["u6SW",     wavg(u6,"S"),                   VALIDATION.u6SW,     0.005],
+  ["t7Rs2W",   wavg(t7,"rs2"),                 VALIDATION.t7Rs2W,   0.005],
+  ["t7SW",     wavg(t7,"S"),                   VALIDATION.t7SW,     0.005],
+  ["gcOutMin", gcOut[0],                       VALIDATION.gcOutMin, 0.5],
+  ["gcOutMax", gcOut[gcOut.length-1],          VALIDATION.gcOutMax, 0.5],
   ["gcSets",   aucs.length,                    VALIDATION.gcSets,   0.5],
   ["gcWin",    aucs.reduce((s,a)=>s+a,0)/aucs.length, VALIDATION.gcWin, 0.005],
   ["portLo",   Math.min(...ports),             VALIDATION.portLo,   0.005],

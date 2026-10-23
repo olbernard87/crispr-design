@@ -192,12 +192,17 @@ export function tRun(s){
  * range and double-counted what was left. Out-of-range guides are still
  * flagged and still rank low — they are simply no longer deleted from view.
  */
+/* The two T-run thresholds, named because the gate table states them to the
+   reader and the table used to say "no TTTT in the spacer" - which is neither
+   the length that eliminates nor the only condition under which it does. */
+export const T_RUN_FAIL=6, T_RUN_WARN=4;
+
 export function gates(g,cfg){
   const f=[], w=[];
   const u6=cfg.deliv==="u6";
   const t=tRun(g.spacer);
-  if(u6&&t>=6) f.push("T"+t);
-  else if(u6&&t>=4) w.push("T"+t);
+  if(u6&&t>=T_RUN_FAIL) f.push("T"+t);
+  else if(u6&&t>=T_RUN_WARN) w.push("T"+t);
   const gc=GC(g.spacer);
   /* Two bands, because "warning" should not read the same at 34 % and at 20 %.
      35-75 is the conventional comfort range; outside 25-85 the spacer really

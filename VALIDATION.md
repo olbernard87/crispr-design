@@ -94,7 +94,7 @@ renormalised.
 | U6 lentiviral, mammalian cells | 5 | 11,405 | **0.412** | **0.381** | +0.003 |
 | T7 in vitro, fish and worm embryos | 4 | 1,283 | 0.246 | 0.236 | −0.011 |
 
-18,568 guide×dataset observations across 11 datasets — 16,303 distinct
+18,568 guide×dataset observations across 11 datasets — 16,124 distinct
 sequences, because `xu2015TrainHl60` and `xu2015TrainKbm7` are the same 2,076
 guides read in two cell lines.
 
@@ -116,7 +116,7 @@ here measures that. So the honest statement is: **unvalidated, and on what can
 be measured, slightly harmful.** Whether to keep it, reweight it or drop it is
 a scientific decision, and this file does not take it.
 
-### Gate G3 (GC 35–75 %) is supported
+### The GC band (35–75 %) is supported — as the warning it is
 
 Across the 8 datasets that contain guides on both sides of the band, a guide
 *inside* it out-performs one outside **62 %** of the time (mean of the
@@ -139,7 +139,7 @@ nothing). **8 of 8** datasets fall on the same side.
 `js/io/crispor.js` says in prose that our out-of-frame score and CRISPOR's are
 the same model answering at different positions — CRISPOR splits at the first
 base of the PAM, this tool splits at the double-strand break three nucleotides
-upstream. That claim is now measured on 18,568 guide×dataset observations — 16,303
+upstream. That claim is now measured on 18,568 guide×dataset observations — 16,124
 distinct sequences: Spearman **0.756 to 0.825** across the 11 datasets, with
 only **7.4 %** of values agreeing to within half a point. Dropping the
 duplicated pair (`xu2015TrainKbm7` is `xu2015TrainHl60`'s guides in another
@@ -158,7 +158,7 @@ Strongly correlated, and not the same number. Both halves of the claim hold.
   full S score on these datasets does not establish the best weighting; it
   establishes that the out-of-frame term is not paying for itself *against
   these measurements*.
-- **The T7 sets are a weak negative control.** 0.246 against 0.345 is lower,
+- **The T7 sets are a weak negative control.** 0.246 against 0.412 for U6 is lower,
   but with four small datasets and `farboud2015` (n = 50) at 0.541 the
   variance is large. The clearest single comparison is the largest T7 set,
   `morenoMateos2015` (n = 1020) at 0.120.

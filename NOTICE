@@ -37,8 +37,10 @@ These dependencies are redistributed with this site and keep their own terms:
     Only the weights the stylesheet asks for are shipped (Sans 400/500/600/700,
     Mono 400/500/600). Licence text at vendor/LICENSE-ibm-plex.txt.
 
-The site makes no third-party request at run time.
+The site loads no third-party CODE at run time: every library and font above
+is served from this repository.
 
-Genomic data is fetched at run time from the UCSC Genome Browser, UniProt and
-NCBI E-utilities. Those are services, not bundled code, and are governed by
-their own terms of use.
+It does make two data requests at run time, to the UCSC Genome Browser API
+and to UniProt. Those are services, not bundled code, and are governed by
+their own terms of use. (NCBI E-utilities was named here and is not contacted:
+the only NCBI reference in the tree is a link the reader may choose to open.)

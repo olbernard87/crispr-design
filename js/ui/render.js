@@ -11,7 +11,7 @@
 const emit=(name,detail)=>document.dispatchEvent(new CustomEvent(name,{detail}));
 
 import {EXON_PAD, bestExon, refHowLabel} from "../bio/model.js";
-import {NUC, GC_SEVERE, GC_COMFORT} from "../bio/nucleases.js";
+import {GC_COMFORT, GC_SEVERE, NUC, T_RUN_FAIL, T_RUN_WARN} from "../bio/nucleases.js";
 import {appliesTo, forecastScanned} from "../bio/forecast.js";
 import {$, copy, esc, say} from "../core/dom.js";
 import {F, L, coord, exonWords} from "../core/i18n.js";
@@ -31,8 +31,15 @@ export function renderGateTable(){
        because the row is drawn whether or not the control below is on screen:
        the policy must be readable before the Off-targets file is loaded. */
     ["G1b", fr?`Off-targets exoniques, toutes distances : signalés (${exonMinWords(true)}), départagés par leur CFD, pas éliminatoires`:`Exonic off-targets, any mismatch distance: flagged (${exonMinWords(false)}), ordered by their CFD, not disqualifying`, fr?"CRISPOR, fichier Off-targets":"CRISPOR, Off-targets file"],
-    ["G2", fr?"Pas de TTTT dans le spacer (terminateur Pol-III)":"No TTTT in the spacer (Pol-III terminator)", fr?"ce site":"this site"],
-    ["G3", fr?"GC entre 35 % et 75 %":"GC between 35% and 75%", fr?"ce site":"this site"],
+    /* What the code DOES, not what the row used to promise. Only a run of
+       T_RUN_FAIL under U6 eliminates; a shorter run warns, and neither does
+       anything at all under RNP - which is the default delivery here. GC
+       never eliminates: js/bio/nucleases.js says so in its own comment, the
+       r.gc tooltip says so, and this row said the opposite by sitting in a
+       column headed "Gate" with no qualifier. */
+    ["G2", fr?`Sous U6 : ${T_RUN_FAIL} T de suite dans le spacer éliminent (terminateur Pol-III) ; ${T_RUN_WARN} ou ${T_RUN_FAIL-1} sont signalés. Sans effet en RNP.`
+             :`Under U6: a run of ${T_RUN_FAIL} T in the spacer disqualifies (Pol-III terminator); ${T_RUN_WARN} or ${T_RUN_FAIL-1} are flagged. No effect for RNP.`, fr?"ce site":"this site"],
+    ["G3", fr?"GC entre 35 % et 75 % : signalé hors bande, pas éliminatoire":"GC between 35% and 75%: flagged outside the band, not disqualifying", fr?"ce site":"this site"],
     ["G4", fr?`Pas de SNP commun dans le PAM ni les ${SEED_NT} nt de la graine`:`No common SNP in the PAM or the ${SEED_NT} nt seed`, "CRISPOR"],
     ["G5", fr?"Coupure dans un exon codant constitutif, hors dernier exon et zone NMD":"Cut in a constitutive coding exon, outside the last exon and NMD zone", fr?"ce site":"this site"],
     ["G6", fr?"Si U6 : première base = G, sinon ajouter un G en 5′":"If U6: first base = G, otherwise prepend a G", fr?"ce site":"this site"]

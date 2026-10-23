@@ -105,11 +105,38 @@ export function tierTie(final,nOrder,flat){
 export const VALIDATION={
   guides:18568, sets:11,        // placed in their context, across 11 datasets
   anchor:9,                     // published correlations reproduced
+  /* DISTINCT sequences, beside the observation count. Two of the eleven sets
+     are the same guides read in a second cell line, so 18 568 is a count of
+     guide x dataset observations and not of guides - which is what
+     VALIDATION.md always said and what the Method page, until now, did not.
+     Measured by tools/validate-eff.mjs, not taken from the prose: the prose
+     said 16 303. */
+  distinct:16124,
   u6Sets:5,  u6Guides:11405, u6Rs2:0.41, u6S:0.38,
+  /* The SAME means, weighted by the number of guides in each set. The
+     unweighted figure is a mean of per-dataset correlations; printed beside
+     a guide count it reads as a correlation over those guides, and the two
+     differ most where it matters - farboud2015 (n=50, rho 0.54) carries the
+     same weight as morenoMateos2015 (n=1020, rho 0.12). Both are published
+     now, and the page says which is which. */
+  u6Rs2W:0.36, u6SW:0.34,
   t7Sets:4,  t7Guides:1283,  t7Rs2:0.25, t7S:0.24,
+  t7Rs2W:0.14, t7SW:0.13,
   oofHelps:2, oofOf:9, oofCost:0.02,
-  gcSets:8,  gcWin:0.62,        // P(a guide inside the GC band beats one outside)
+  gcSets:8,  gcWin:0.62,
+  /* The smallest and largest out-of-band groups behind that figure. Two of
+     the eight sets put 5 and 6 guides outside the band and carry the same
+     weight in the mean as a group of 355 - which the page now states instead
+     of offering "8 of 8 datasets agree" as if the eight were comparable. */
+  gcOutMin:5, gcOutMax:355,        // P(a guide inside the GC band beats one outside)
   portLo:0.76, portHi:0.83, portSame:7.4, // our Bae against CRISPOR's
+  /* Of the eleven sets, nine reproduce a published Spearman and only those
+     nine are averaged. The two left out are doench2016_hg19 - the largest U6
+     screen here, 3 804 guides, and among the weakest - and xu2015TrainKbm7,
+     the same guides as xu2015TrainHl60 in a second cell line. The page did
+     not say so; four different denominators appeared across four paragraphs
+     with nothing to explain the gaps. */
+  excluded:2,
   source:"crisporPaper 33a8225", on:"2026-10-23"
 };
 

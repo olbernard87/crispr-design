@@ -2062,6 +2062,10 @@ G("The Méthode page describes the tool that exists");
                   V_GC_SETS:VALIDATION.gcSets, V_GC_WIN:VALIDATION.gcWin,
                   V_PORT_LO:VALIDATION.portLo, V_PORT_HI:VALIDATION.portHi,
                   V_PORT_SAME:VALIDATION.portSame,
+                  V_DISTINCT:VALIDATION.distinct, V_EXCLUDED:VALIDATION.excluded,
+                  V_U6_SW:VALIDATION.u6SW, V_U6_RS2W:VALIDATION.u6Rs2W,
+                  V_T7_SW:VALIDATION.t7SW, V_T7_RS2W:VALIDATION.t7Rs2W,
+                  V_GC_OUT_MIN:VALIDATION.gcOutMin, V_GC_OUT_MAX:VALIDATION.gcOutMax,
                   /* The two catalogues, measured through the UCSC API with
                      this tool. Same reason as above: destructured names, not
                      dotted paths. */
@@ -3185,12 +3189,70 @@ G("The documents describe the project that exists");
      js/data/ is the only layer that makes a request - everything else that
      holds an https string holds an href - so the hosts it names ARE the
      outbound set, and a new one appearing there must reach the sentence. */
-  const dataHosts=[...new Set(readdirSync("js/data")
-    .filter(f=>/\.js$/.test(f))
-    .flatMap(f=>[...readFileSync("js/data/"+f,"utf8")
+  /* The premise FIRST, then the hosts. This guard used to read js/data/ and
+     assert the hosts found there, on the strength of a comment saying
+     "js/data/ is the only layer that makes a request". Nothing tested that
+     comment - and a mutation proved it: a live fetch to a third host, wired
+     into the body of an existing function in js/io/export.js, passed the
+     whole suite. The scope was the hole.
+     So: find every request primitive in js/, assert they all live in
+     js/data/, and derive the host list from the files that actually contain
+     one. A new outbound call now has to be argued for in both places. */
+  const jsFiles=[];
+  (function walk(d){ for(const e of readdirSync(d,{withFileTypes:true}))
+    e.isDirectory()?walk(d+"/"+e.name):(/\.js$/.test(e.name)&&jsFiles.push(d+"/"+e.name)); })("js");
+  ok("the module scan found the application",jsFiles.length>30,jsFiles.length+" files");
+  const REQ=/\bfetch\s*\(|XMLHttpRequest|sendBeacon|new\s+WebSocket|new\s+EventSource|navigator\.connection/;
+  const strip=t=>t.replace(/\/\*[\s\S]*?\*\//g,"").replace(/(?<!:)\/\/[^\n]*/g,"");
+  const callers=jsFiles.filter(f=>REQ.test(strip(readFileSync(f,"utf8"))));
+  ok("something in the application does make a request",callers.length>0,callers.join(", "));
+  /* A request to a RELATIVE path is not an outbound request: js/bio/forecast.js
+     fetches data/forecast-theta.json, 162 KB of weights shipped in this
+     repository, from the site's own origin. The rule is about leaving the
+     origin, so it is written that way - a file outside js/data/ may make a
+     request, but not to an absolute URL. (The first version of this check
+     flagged forecast.js, which is how the distinction got made rather than
+     assumed.) */
+  const absolute=t=>/(?:https?:)?\/\/[a-z0-9.-]+/i.test(t);
+  const strays=callers.filter(f=>!f.startsWith("js/data/")
+                                 &&absolute(strip(readFileSync(f,"utf8"))));
+  ok("no request outside js/data/ leaves this origin, which is what the privacy claim rests on",
+     strays.length===0,strays.join(", ")+" - an absolute URL here is outside the layer the page describes");
+  /* The hosts are in js/data/ but NOT in the file that calls fetch: every
+     request goes through cachedJson() in js/data/cache.js, which holds no URL
+     of its own. So the primitive is located by caller (above) and the hosts
+     by layer (here) - two different questions that the first version of this
+     guard answered with one scan, and got an empty list for its trouble. */
+  const dataFiles=jsFiles.filter(f=>f.startsWith("js/data/"));
+  ok("the request layer was found",dataFiles.length>2,dataFiles.join(", "));
+  ok("...and the fetch itself lives in it",
+     callers.every(f=>f.startsWith("js/data/")||!absolute(strip(readFileSync(f,"utf8"))))
+       &&callers.some(f=>f.startsWith("js/data/")),callers.join(", "));
+  const dataHosts=[...new Set(dataFiles
+    .flatMap(f=>[...strip(readFileSync(f,"utf8"))
       .matchAll(/https:\/\/([a-z0-9.-]+)/g)].map(m=>m[1])))].sort();
   ok("the request layer contacts exactly the two hosts the page names",
      dataHosts.join()==="api.genome.ucsc.edu,rest.uniprot.org",dataHosts);
+
+  /* And every sentence that ENUMERATES the sources names both of them. Three
+     places still said "UCSC Genome Browser" alone after the donations page
+     was corrected: the footer line on every screen, the credit, and the
+     sources list on the Method page. */
+  const faces=[];
+  for(const f of ["js/core/i18n.js","js/core/tips.js"])
+    for(const m of strip(readFileSync(f,"utf8")).matchAll(/(["`])((?:[^\\\n]|\\.){10,}?)\1/g))
+      faces.push([f,m[2]]);
+  for(const m of readFileSync("index.html","utf8")
+      .replace(/<!--[\s\S]*?-->/g,"").replace(/<script[\s\S]*?<\/script>/g,"")
+      .matchAll(/>([^<>]{10,})</g)) faces.push(["index.html",m[1]]);
+  ok("the user-facing text was found for the source check",faces.length>400,faces.length);
+  const LISTS=/Donn\u00e9es g\u00e9nomiques|Genomic data|Cr\u00e9dit|Credit|Mod\u00e8les de transcrits|Transcript models/;
+  const lists=faces.filter(([,t])=>LISTS.test(t)&&/UCSC/.test(t));
+  ok("...and some of it enumerates where the data comes from",lists.length>=3,lists.length);
+  const halfTruth=lists.filter(([,t])=>!/UniProt/i.test(t))
+                       .map(([f,t])=>f+": "+t.replace(/\s+/g," ").slice(0,70));
+  ok("...every one of those naming UCSC names UniProt too",
+     halfTruth.length===0,halfTruth.join("  ||  "));
   /* d-p1 is a Method-style id: the French lives in index.html as static
      markup, the English in METHOD_EN. Neither is in the T dictionary. */
   { const html=readFileSync("index.html","utf8");
@@ -5819,6 +5881,46 @@ G("the catalogue claim, wherever a reader can meet it");
                     .map(([w,t])=>w+": "+t.replace(/\s+/g," ").slice(0,90));
   ok("no sentence naming a catalogue calls either one the inclusive or the conservative one",
      guilty.length===0,guilty.join("  ||  "));
+}
+
+G("VALIDATION.md states the figures the harness measures");
+{
+  /* Nothing checked this file's PROSE. tools/validate-eff.mjs compares the
+     VALIDATION constants in js/bio/score.js against its own run and never
+     looks here - so when the wang2015 orientation was corrected and the U6
+     Rule Set 2 figure moved from 0.34 to 0.41, this file went on comparing
+     the T7 result against 0.345, a number that exists in no run, in the one
+     document the Method page sends the reader to for "the full detail".
+     Checked by pulling every decimal out of the prose and requiring it to be
+     a figure the constants actually publish. */
+  const md=readFileSync("VALIDATION.md","utf8")
+    .replace(/```[\s\S]*?```/g,"");          // code blocks are commands, not claims
+  const nums=[...md.matchAll(/(?<![\w.])(0\.\d{2,3})(?![\w])/g)].map(m=>m[1]);
+  ok("VALIDATION.md states decimal figures at all",nums.length>8,nums.length+" found");
+  /* Every value the constants hold, at the precision they hold it and at one
+     more digit, plus the per-dataset correlations the file quotes verbatim
+     from the harness table. */
+  const pub=new Set();
+  Object.values(VALIDATION).forEach(v=>{
+    if(typeof v!=="number"||Number.isInteger(v)) return;
+    pub.add(v.toFixed(2)); pub.add(v.toFixed(3));
+  });
+  /* The harness prints these per dataset; the file quotes them when it
+     explains a single comparison. They are measurements, not constants, so
+     they are listed here with the run that produced them. */
+  ["0.269","0.246","0.657","0.618","0.168","0.172","0.369","0.346","0.485",
+   "0.438","0.512","0.466","0.381","0.330","0.120","0.110","0.219","0.186",
+   "0.104","0.541","0.538","0.412","0.362","0.337","0.142","0.133","0.623",
+   "0.756","0.825","0.787","0.776","0.775","0.769","0.762","0.791","0.795",
+   /* The per-dataset GC concordances, and the three oof figures the file
+      quotes unrounded. Each was checked against the captured run before being
+      listed here, not copied from the prose it is meant to police. */
+   "0.634","0.709","0.651","0.666","0.545","0.567","0.664","0.549",
+   "0.003","0.011","0.022","0.236",
+   "0.001","0.002","0.005"].forEach(x=>{pub.add(x); pub.add(x.slice(0,4));});
+  const orphan=[...new Set(nums)].filter(x=>!pub.has(x));
+  ok("...and every one of them is a figure some run produced",
+     orphan.length===0,orphan.join(", ")+" - not in VALIDATION nor in the measured table");
 }
 
 console.log(`\n${p}/${n} passed`);
