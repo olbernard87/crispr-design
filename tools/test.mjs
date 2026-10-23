@@ -1411,11 +1411,29 @@ ok("the paralogue NAMES reach the file, not just the count",
     ok("...and it clears every field the search goes on to set",
        missed.length===0,"not cleared: "+missed.join(", "));
     ok("...the read date among them",/S\.fetched\s*=\s*null/.test(clear),clear);
-    /* And the screen is redrawn from the cleared state: an exon list left on
-       screen belongs to the gene that is no longer being searched for. */
-    ok("...and the exon list and the ranking are redrawn from it",
-       /clearGeneModel\(\);\s*renderFinal\(\);\s*renderExons\(\)/.test(flow),
-       (flow.match(/clearGeneModel\(\);[^\n]*/)||[])[0]); }
+    /* And EVERY panel is redrawn from the cleared state, from inside the
+       function that does the clearing. The first version redrew two of five
+       and left the map, the guide table and the CRISPOR box showing the
+       previous gene - with its FASTA still copyable. Checked as a set, not
+       as a line, so a sixth panel added later has to be added here too. */
+    const PANELS=["renderFinal","renderExons","renderMap","renderGuides","renderCrispor"];
+    const absent=PANELS.filter(f=>!new RegExp(f+"\\(\\)").test(clear));
+    ok("...and every panel is redrawn from inside that same function",
+       absent.length===0,"not redrawn: "+absent.join(", "));
+    /* Each renderer blanks its OWN element, because only it knows which one
+       it owns - flow.js reaching into #guideWell by id would be a second
+       place to keep in step. */
+    const ren=readFileSync("js/ui/render.js","utf8");
+    const guards=[["renderExons","txInfo"],["renderGuides","guideWell"],
+                  ["renderCrispor","crisporBox"]];
+    const unguarded=guards.filter(([fn,el])=>{
+      const i=ren.indexOf("export function "+fn+"()");
+      return i<0||!new RegExp('\\$\\("'+el+'"\\)').test(ren.slice(i,i+1400));
+    }).map(([fn])=>fn);
+    ok("...and each renderer empties the element it owns when there is nothing to draw",
+       unguarded.length===0,"no empty guard: "+unguarded.join(", "));
+    const mp=readFileSync("js/ui/map.js","utf8");
+    ok("...the map included",/if\(!S\.exons\|\|!S\.exons\.length\)/.test(mp),""); }
 }
 
 /* The Design sheet once set column widths by hard-coded index, so inserting

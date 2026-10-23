@@ -155,6 +155,15 @@ export function renderExons(){
 
 export function renderGuides(){
   const fr=S.lang==="fr";
+  /* Nothing scanned means nothing to draw. Without this, a cleared state drew
+     an empty table shell above whatever nuclease panel the PREVIOUS gene's
+     scan had left in S.nucScan. Same rule as renderExons and renderCrispor:
+     a panel belonging to a gene the reader has moved on from comes off the
+     screen. */
+  if(!S.cfg||!S.guides||!S.guides.length){
+    const w=$("guideWell"); if(w) w.innerHTML="";
+    return;
+  }
   /* The spacer length belongs to the nuclease: 20 nt for SpCas9, 21 for
      SaCas9, 23 for Cas12a. Hardcoding 20 printed a wrong number on four of
      the seven nucleases, and tools/prose.mjs does not cover js/ui/. */

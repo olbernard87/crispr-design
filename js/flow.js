@@ -9,6 +9,7 @@ import {S} from "./core/state.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "./data/ucsc.js";
 import {applyDomains, fetchDomains} from "./data/uniprot.js";
 import {annotate, fetchContext} from "./data/variants.js";
+import {renderMap} from "./ui/map.js";
 import {renderCrispor, renderExons, renderFinal, renderGuides} from "./ui/render.js";
 import {SORT} from "./ui/sort.js";
 
@@ -39,7 +40,22 @@ function clearGeneModel(){
   S.seq=null; S.seqStart=0;
   S.tx=[]; S.src=null; S.ref=null; S.exons=[]; S.refHow=null;
   S.dom=null; S.domRaw=null; S.alt=null; S.reco=null;
+  S.nucScan=null; S.guideShowAll=false;
   S.fetched=null;
+  /* AND REDRAW, from here, so the clear and the screen cannot drift apart.
+     The first version of this function cleared the state and left the caller
+     to redraw two panels of five. An independent review reproduced what that
+     costs: after a failed lookup the gene field read BRCA1 while the map
+     still showed the previous gene's exons - marked "recommandé" though
+     S.reco was null, and still clickable into a silent dead click - above
+     the previous gene's twelve guide rows, and pressing "Copier la séquence"
+     put 500 bp of the previous gene in the clipboard under a confirmation
+     that said it had worked. It is also what the reader stares at during
+     every ordinary search, for as long as UCSC takes to answer.
+     Five panels, five owners: #crisprFinal, #txInfo + #exonWell, #geneMap,
+     #guideWell, #crisporBox. Each renderer blanks its own, because only it
+     knows which element it owns. */
+  renderFinal(); renderExons(); renderMap(); renderGuides(); renderCrispor();
 }
 
 export async function runGene(){
@@ -48,7 +64,7 @@ export async function runGene(){
   // shipping a default value. Every other tab says this; so does this one now.
   if(!gene){ needGene("st1"); return; }
   S.cfg={gene,species:$("species").value,deliv:$("deliv").value,nuc:$("nuc").value,cells:$("cells").value,annot:$("annot").value,n:+$("nGuides").value};
-  clearGeneModel(); renderFinal(); renderExons();
+  clearGeneModel();
   dropForeignDesigns(gene);
   syncHandoffFields();
   $("goGene").disabled=true;

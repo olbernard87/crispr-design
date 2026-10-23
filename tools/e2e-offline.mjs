@@ -60,6 +60,10 @@ function stubPartial(pg,{fail,afterFirst}){
     window.fetch=async(url)=>{
       const u=new URL(String(url),location.origin), q=u.searchParams, body={};
       const dead={ok:false,status:503,json:async()=>({}),text:async()=>""};
+      /* A switch the page can throw at any moment, for the case where UCSC
+         answers the FIRST gene and refuses the second. Everything before the
+         switch behaves exactly as the passing harnesses expect. */
+      if(window.__dead) return dead;
       if(u.pathname==="/search"){
         if(fail==="search") return dead;
         body.positionMatches=[{matches:[{posName:q.get("search"),position:`chr1:${lo+1}-${hi}`}]}];
@@ -202,6 +206,89 @@ for(const fail of ["search","track","sequence"]){
   add("...and still no uncaught exception",errs.length===0,errs.slice(0,2));
   { const rej=await pg.evaluate(()=>window.__rej||[]);
     add("...and nothing rejected unhandled on the second exon either",
+        rej.length===0,rej.slice(0,2)); }
+  await browser.close();
+}
+
+/* ---------- a SECOND GENE whose lookup fails ----------------------------
+ * Not the same case as a failed exon: here a whole gene is already on screen
+ * - its transcript line, its exon table, its map, its guide table, its
+ * CRISPOR box - and the reader types another symbol and presses Search.
+ *
+ * An independent review reproduced what that cost: the clear emptied the
+ * state and redrew two panels of five. The gene field read the NEW symbol
+ * while the map still showed the PREVIOUS gene's exons, one of them marked
+ * "recommandé" though S.reco was null and still clickable into a silent dead
+ * click, above the previous gene's guide rows - and pressing "Copier la
+ * séquence" put the previous gene's bases in the clipboard under a
+ * confirmation that said it had worked.
+ *
+ * Checked on the SCREEN, not on the state: the state was already correct. */
+{
+  const browser=await pw[ENGINE].launch();
+  const ctx=await browser.newContext();
+  /* The clipboard, really granted: the point of this case is what a reader
+     gets when they press Copy, and a permission prompt silently swallowing
+     the read would make the assertion pass for the wrong reason. */
+  try{ await ctx.grantPermissions(["clipboard-read","clipboard-write"],
+         {origin:`http://localhost:${PORT}`}); }catch(e){ /* not every engine */ }
+  const pg=await ctx.newPage();
+  const errs=[]; pg.on("pageerror",e=>errs.push(String(e.stack||e.message).slice(0,300)));
+  await pg.addInitScript(()=>{ window.__rej=[];
+    addEventListener("unhandledrejection",e=>window.__rej.push(
+      String((e.reason&&(e.reason.stack||e.reason.message))||e.reason).slice(0,400))); });
+  await stubPartial(pg,{fail:null,afterFirst:false});
+  await stubXlsx(pg);
+  await pg.goto(`http://localhost:${PORT}/index.html`,{waitUntil:"load"});
+  const st=await pg.evaluate(async()=>{
+    const D=window.__crisprDesign, S=D.S;
+    document.getElementById("gene").value="SYNTH";
+    await D.runGene();
+    for(let i=0;i<80&&!(S.exons||[]).length;i++) await new Promise(r=>setTimeout(r,50));
+    const target=(S.exons||[]).find(e=>e.n===2)||(S.exons||[])[0];
+    if(target) await D.chooseExon(target);
+    await new Promise(r=>setTimeout(r,300));
+    const txt=id=>{const e=document.getElementById(id);
+      return e?e.textContent.replace(/\s+/g," ").trim():"";};
+    const first={exons:(S.exons||[]).length, guides:(S.guides||[]).length,
+                 map:document.querySelectorAll("#geneMap *").length,
+                 seq:(S.seq||"").length,
+                 fasta:txt("crisporBox").slice(0,40)};
+    /* Now UCSC stops answering, and the reader searches another gene. */
+    window.__dead=true;
+    document.getElementById("gene").value="OTHERGENE";
+    await D.runGene();
+    await new Promise(r=>setTimeout(r,400));
+    const cp=document.getElementById("cpFasta");
+    let clip=null;
+    if(cp){ cp.click(); await new Promise(r=>setTimeout(r,250));
+      try{ clip=await navigator.clipboard.readText(); }catch(e){ clip=null; } }
+    return {first,
+      field:document.getElementById("gene").value,
+      stateExons:(S.exons||[]).length, reco:S.reco, stateGuides:(S.guides||[]).length,
+      txInfo:txt("txInfo"), exonWell:txt("exonWell"),
+      mapNodes:document.querySelectorAll("#geneMap *").length,
+      guideWell:txt("guideWell"),
+      crispor:txt("crisporBox").slice(0,120),
+      copyButton:!!cp, clip:clip?String(clip).slice(0,60):null};
+  });
+  /* The fixture has to have really drawn the first gene, or this proves
+     nothing at all. */
+  add("the first gene is fully on screen before the second is searched",
+      st.first.exons>0&&st.first.guides>0&&st.first.map>0&&st.first.seq>0,st.first);
+  add("...and a failed second lookup leaves no exon table behind",
+      st.txInfo===""&&st.exonWell==="",{tx:st.txInfo.slice(0,60),well:st.exonWell.slice(0,60)});
+  add("...nor the previous gene's map, which was still clickable",
+      st.mapNodes===0,{mapNodes:st.mapNodes,reco:st.reco});
+  add("...nor its guide table",st.guideWell==="",st.guideWell.slice(0,80));
+  add("...and the CRISPOR box says what happened instead of holding a FASTA",
+      /UCSC/.test(st.crispor),st.crispor);
+  /* The one that matters: nothing offers the previous gene's sequence. */
+  add("...so no button offers the previous gene's bases for copying",
+      st.copyButton===false&&st.clip===null,{button:st.copyButton,clip:st.clip});
+  add("...with no uncaught exception",errs.length===0,errs.slice(0,2));
+  { const rej=await pg.evaluate(()=>window.__rej||[]);
+    add("...and nothing rejected unhandled on the gene change",
         rej.length===0,rej.slice(0,2)); }
   await browser.close();
 }
