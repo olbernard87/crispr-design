@@ -71,8 +71,10 @@ Anything other than `failed: 0` is a regression.
 
 `tools/validate-eff.mjs` is a different question: not "is the code correct"
 but "is the ranking worth anything". It re-runs the published evaluation of
-on-target predictors against the shipped modules, over 18,568 guides. It
-first reproduces nine already-published correlations to within 0.001, then
+on-target predictors against the shipped modules, over 18,568 guide×dataset
+observations — 16,124 distinct sequences — across 11 datasets, nine of which
+reproduce a published correlation and are the only ones averaged. It
+first reproduces those nine to within 0.001, then
 reports what the score is worth — including the finding that the
 out-of-frame term does not pay for itself. **`VALIDATION.md`** holds the
 numbers, the procedure, the datasets and what none of it shows.

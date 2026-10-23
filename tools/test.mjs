@@ -6068,5 +6068,36 @@ G("tools/prose.mjs can actually see what it claims to check");
     ok(`...and not on ${what}`,hits(text)===0,JSON.stringify(text)+" -> "+hits(text));
 }
 
+G("the observation count is never called a guide count");
+{
+  /* 18 568 is a count of guide x dataset OBSERVATIONS: two of the eleven sets
+     are the same guides read in a second cell line. VALIDATION.md always said
+     so; the Method page, its English twin and README.md all said "guides",
+     overstating the count by the difference. Checked wherever the figure
+     appears, because it appeared in four places and was corrected in three. */
+  const G=String(VALIDATION.guides);                 // 18568
+  const withSep=[G,G.replace(/(\d)(\d{3})$/,"$1 $2"),
+                   G.replace(/(\d)(\d{3})$/,"$1,$2"),
+                   G.replace(/(\d)(\d{3})$/,"$1 $2")];
+  const files=["index.html","README.md","VALIDATION.md","js/core/tips.js"];
+  const guilty=[];
+  for(const f of files){
+    const t=readFileSync(f,"utf8");
+    for(const form of withSep){
+      let i=-1;
+      while((i=t.indexOf(form,i+1))>=0){
+        const after=t.slice(i+form.length,i+form.length+40).replace(/\s+/g," ");
+        if(/^\s*(?:<\/b>)?\s*(guides?|guide\b)(?!\s*[x×])/i.test(after))
+          guilty.push(f+": …"+form+after.slice(0,32));
+      }
+    }
+  }
+  ok("the figure is found in the documents at all",
+     files.some(f=>withSep.some(x=>readFileSync(f,"utf8").includes(x))),
+     withSep.join(" / "));
+  ok("...and nowhere is it called a count of guides",
+     guilty.length===0,guilty.join("  ||  "));
+}
+
 console.log(`\n${p}/${n} passed`);
 process.exit(p===n?0:1);
