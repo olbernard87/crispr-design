@@ -47,7 +47,29 @@ import {GC_COMFORT} from "../js/bio/nucleases.js";
 import {auc, ranks, spearman} from "./stats.mjs";
 
 const arg=k=>{const a=process.argv.find(x=>x.startsWith("--"+k+"="));return a?a.slice(k.length+3):null;};
-const DIR=arg("data")||"../maximilianh/crisporpaper/effData";
+/* The default is tried in both spellings the clone can land in: the
+   documented command above clones "crisporPaper" with a capital P, while the
+   default here was lowercase - on a case-sensitive filesystem the documented
+   path missed the default, on the one harness whose numbers are published to
+   readers. */
+/* --optional: say so and exit 0 when the dataset is not here. The data is
+   deliberately not vendored (crisporPaper carries no licence), so a developer
+   who has not cloned it must still be able to run `npm run check` - but the
+   harness has to be IN that script, because it is the only one whose figures
+   are published to readers and it sat outside every run. */
+const OPTIONAL=process.argv.includes("--optional");
+const DIR=arg("data")||["../maximilianh/crisporPaper/effData",
+                        "../maximilianh/crisporpaper/effData",
+                        "crisporPaper/effData","crisporpaper/effData"]
+                       .find(d=>existsSync(d))
+          ||"../maximilianh/crisporPaper/effData";
+if(!existsSync(DIR)){
+  const msg=`validate-eff: dataset not found at ${DIR}`;
+  if(OPTIONAL){ console.log(msg+" - skipped (clone crisporPaper to run it)"); process.exit(0); }
+  console.error(msg+"\n  git clone https://github.com/maximilianh/crisporPaper\n"
+    +"  node tools/validate-eff.mjs --data=crisporPaper/effData");
+  process.exit(1);
+}
 
 /* U6-expressed screens in mammalian cells - the context Rule Set 2 was
    trained in, and the context this tool is for. */

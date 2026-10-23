@@ -456,6 +456,8 @@ const srcR=readFileSync(new URL("../js/ui/render.js",import.meta.url),"utf8");
    file - changing what this assertion reads without failing. */
 const floorAt=srcR.indexOf("const floor=[]");
 const blk=srcR.slice(floorAt,srcR.indexOf("const head=",floorAt));
+ok("the exonic-floor block was extracted from js/ui/render.js",
+   floorAt>0&&blk.length>200,blk.length+" chars");
 ok("the floor slice really is bounded, not the rest of the file",
    floorAt>0&&blk.length>0&&blk.length<4000,"slice "+blk.length+" chars");
 ok("renderFinal's floor references no RS2 threshold",!/rs2\s*[<>]/.test(blk));
@@ -1415,6 +1417,14 @@ ok("the paralogue NAMES reach the file, not just the count",
     /* The body of runGene, from its try to the end of the function. */
     const run=flow.slice(flow.indexOf("export async function runGene()"));
     const body=run.slice(0,run.indexOf("\nexport ",10)>0?run.indexOf("\nexport ",10):run.length);
+    /* THE SCOPE, asserted before it is used. A review added one space -
+       "runGene ()" - and indexOf returned -1, slice(-1) gave the file's last
+       character, the field scan found nothing, and the assertion below passed
+       while the defect it exists for was present. "Nothing found" and
+       "nothing looked at" must not be the same answer. */
+    ok("runGene's body was found before it was searched",
+       flow.includes("export async function runGene()")&&body.length>400,
+       body.length+" chars");
     const set=[...new Set([...body.matchAll(/\bS\.([a-zA-Z]+)\s*=(?!=)/g)].map(m=>m[1]))]
       .filter(k=>k!=="cfg");          // cfg is rebuilt from the form on the line above
     const missed=set.filter(k=>!new RegExp("S\\."+k+"\\s*=").test(clear));
@@ -2022,6 +2032,11 @@ G("The Méthode page describes the tool that exists");
      the Méthode silently stays French for half its paragraphs. */
   const ids=JSON.parse(tips.match(/export const METHOD_IDS=(\[[^\]]*\])/)[1]);
   const blk=tips.slice(tips.indexOf("const METHOD_EN={"),tips.indexOf("\n};",tips.indexOf("const METHOD_EN={")));
+  /* Same convention: this block feeds an ABSENCE check below, and an
+     extraction that misses would scan an empty string and report nothing
+     wrong. The count is the number that was true when this was written. */
+  ok("the English Method dictionary was extracted",
+     tips.includes("const METHOD_EN={")&&blk.length>4000,blk.length+" chars");
   const enKeys=[...blk.matchAll(/"([^"]+)"\s*:/g)].map(m=>m[1]);
   ok("every documented id is on the page",ids.every(i=>html.includes('id="'+i+'"')),
      ids.filter(i=>!html.includes('id="'+i+'"')).join(","));
@@ -3086,8 +3101,15 @@ G("The order inside a tier is noise, and the page now says so where it matters")
   /* The sentence itself, and the two conditions under which it must NOT
      appear: with one guide to order there is no order to describe, and when
      the whole list is flat the note above already says it about everything. */
-  ok("the order line tells the reader when the first few are one tier",
-     /partag|share one tier|m\u00eame niveau/.test(r),null);
+  /* This used to search the whole of render.js for the sentence, which stays
+     in the source even when the branch that prints it is dead: making
+     sayLevel permanently false left this passing while the sentence never
+     rendered. It now checks that the sentence is the value of the branch,
+     and tools/e2e-counts.mjs checks that the branch fires. */
+  const levelLine=(r.match(/const level=sayLevel[\s\S]{0,900}?;\n/)||[""])[0];
+  ok("the order line is what the rule's own branch produces",
+     levelLine.length>200&&/partag|share one tier|m\u00eame niveau/.test(levelLine),
+     levelLine.slice(0,120));
   /* Both of these used to pin the SOURCE LINE that made the decision. The
      decision now lives in js/bio/score.js as tierTie(), tested directly a
      few sections below on hand-built rankings, so what is left to check here
@@ -3891,6 +3913,8 @@ G("Final table: the columns stay in step with each other");
 {
   const r=readFileSync("js/ui/render.js","utf8"), so=readFileSync("js/ui/sort.js","utf8");
   const seg=r.slice(r.indexOf("function renderFinal"));
+  ok("renderFinal was found in js/ui/render.js",
+     r.includes("function renderFinal")&&seg.length>800,seg.length+" chars");
   /* Counts ENTRIES, not quote characters. Splitting on '","' meant a header
      cell written as a template - which it must be, now that the spacer length
      comes from the nuclease - silently vanished from the count. Still a source
@@ -4372,12 +4396,19 @@ G("An exonic off-target is a name AND a number");
 {
   const {offtargetRows,lookupRow,exonView,EXON_CFD_MIN,EXON_FLOORS}=await import("../js/bio/crispor-rows.js");
   const H="guideId\tguideSeq\tmismatchCount\tcfdOfftargetScore\tlocusDesc";
+  /* The first four rows are the measured TUBB run named above. The fifth is
+     SYNTHETIC - a four-mismatch exonic site, which that run did not have and
+     which is exactly the case the change was about, since the old code
+     counted only three. It was called NOTCOUNTED, and it IS counted: it is
+     the worst site here and it drives the headline assertion below. The name
+     said the opposite of what the fixture does, and a future reader "fixing"
+     the apparent contradiction would have been fighting the test. */
   const R=[
     ["g1","AAAACCCCGGGGTTTTACGT\tTGG",3,"0.000","exon:TUBB4A"],
     ["g1","AAAACCCCGGGGTTTTACGT\tTGG",3,"0.550","exon:TUBB6"],
     ["g1","AAAACCCCGGGGTTTTACGT\tTGG",3,"0.228","exon:MAPK1"],
     ["g1","AAAACCCCGGGGTTTTACGT\tTGG",3,"0.900","intron:SOMETHING"],
-    ["g1","AAAACCCCGGGGTTTTACGT\tTGG",4,"0.700","exon:NOTCOUNTED"]
+    ["g1","AAAACCCCGGGGTTTTACGT\tTGG",4,"0.700","exon:FOURMM"]
   ].map(r=>[r[0],r[1].split("\t")[0],r[2],r[3],r[4]].join("\t"));
   const map=offtargetRows([H].concat(R).join("\n"));
   const raw=lookupRow(map,"AAAACCCCGGGGTTTTACGT");
@@ -4396,7 +4427,7 @@ G("An exonic off-target is a name AND a number");
         &&row.exonHits.every(h=>typeof h.cfd==="number")),
      row&&row.exonHits);
   ok("...ordered worst first, so the chip shows what matters",
-     row.exonHits.map(h=>h.g).join(",")==="NOTCOUNTED,TUBB6,MAPK1",
+     row.exonHits.map(h=>h.g).join(",")==="FOURMM,TUBB6,MAPK1",
      row.exonHits.map(h=>h.g+":"+h.cfd).join(" "));
   /* The floor is the whole point: a site the model scores at 0.000 is
      predicted not to cut, and counting it demoted a guide exactly as hard as
@@ -4422,14 +4453,14 @@ G("An exonic off-target is a name AND a number");
      EXON_FLOORS);
   const at=v=>exonView(raw,v);
   ok("floor 0 reports every exonic site, including the one predicted inactive",
-     at(0).exonN===4&&at(0).exonGenes.join(",")==="NOTCOUNTED,TUBB6,MAPK1,TUBB4A",
+     at(0).exonN===4&&at(0).exonGenes.join(",")==="FOURMM,TUBB6,MAPK1,TUBB4A",
      at(0));
   /* 0.1 is the strict end, and it has to bite on something a fixture carries
      or the assertion proves nothing. Nothing here falls between 0.023 and
      0.1, so the default and 0.1 agree on these rows; the value that separates
      them gets a fixture of its own below rather than a claim about this one. */
   ok("...floor 0.1 keeps MAPK1 at 0.228 and still drops TUBB4A at 0.000",
-     at(0.1).exonN===3&&at(0.1).exonGenes.join(",")==="NOTCOUNTED,TUBB6,MAPK1",
+     at(0.1).exonN===3&&at(0.1).exonGenes.join(",")==="FOURMM,TUBB6,MAPK1",
      at(0.1));
   const between=offtargetRows(["guideSeq\tmismatchCount\tcfdOfftargetScore\tlocusDesc",
     "AAAACCCCGGGGTTTTACGT\t3\t0.050\texon:MIDDLING"].join("\n"));
@@ -5637,6 +5668,8 @@ G("the problem report, and the status it writes into");
      /addEventListener\("error",[\s\S]{0,420}?\},true\)/.test(rep),
      (rep.match(/host\.addEventListener\("error"[\s\S]{0,60}/)||[])[0]);
   const headSrc=html.slice(0,html.indexOf("</head>"));
+  ok("the document head was extracted",
+     html.includes("</head>")&&headSrc.length>1500,headSrc.length+" chars");
   ok("...and so is the one in <head>, which is the only one that sees a dead boot",
      /addEventListener\("error",function\(e\)\{[\s\S]*?\},true\)/.test(headSrc),"");
   R.resetErrorCapture();
@@ -5741,9 +5774,17 @@ G("dates: the local day, not the UTC one");
      /getFullYear\(\)/.test(dom)&&/getMonth\(\)/.test(dom)&&/getDate\(\)/.test(dom),"");
   /* nowStamp must not call new Date() twice: a run at 23:59:59.999 would take
      the day from one call and the minute from the next. */
-  ok("...and the minute stamp reads one instant, not two",
-     /const d=new Date\(\);\s*\n?\s*return today\(d\)/.test(dom),
-     (dom.match(/export const nowStamp[\s\S]{0,140}/)||[])[0]);
+  /* The PROPERTY, not the spelling. This pinned "const d=new Date();" and
+     failed on a rename that changed nothing - a check that cries wolf on a
+     rename is one that gets silenced rather than fixed. What matters is that
+     the function reads the clock ONCE: twice, and a run at 23:59:59.999 takes
+     the day from one call and the minute from the next. */
+  const stampBody=(dom.match(/export const nowStamp=\(\)=>\{[\s\S]*?\n?\};/)||[""])[0];
+  ok("nowStamp was extracted",stampBody.length>30,stampBody.slice(0,60));
+  ok("...and reads the clock exactly once",
+     (stampBody.match(/new Date\(/g)||[]).length===1,stampBody);
+  ok("...and hands that same instant to today()",
+     /today\(\s*\w+\s*\)/.test(stampBody),stampBody);
 }
 
 G("the tier-tie sentence: the rule, on hand-built rankings");

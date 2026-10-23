@@ -15,7 +15,7 @@
     "audit": "node tools/audit.js js",
     "test": "node tools/test.mjs",
     "smoke": "node tools/smoke.mjs",
-    "check": "node tools/audit.js js && node tools/prose.mjs && node tools/test.mjs && node tools/e2e-all.mjs && node tools/smoke-all.mjs",
+    "check": "node tools/audit.js js && node tools/prose.mjs && node tools/test.mjs && node tools/e2e-all.mjs && node tools/smoke-all.mjs && node tools/validate-eff.mjs --optional",
     "smoke:all": "node tools/smoke-all.mjs",
     "e2e": "node tools/e2e-all.mjs",
     "stamp": "node tools/stamp.mjs",

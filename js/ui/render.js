@@ -145,10 +145,15 @@ export function renderExons(){
     const mine=bestExon(S.exons);
     const same=mine&&S.alt.best.start===mine.start&&S.alt.best.end===mine.end;
     const pos=e=>`${S.ref.chrom}:${coord(e.start+1)}–${coord(e.end)}`;
+    /* "numbers it differently" was asserted whenever the two catalogues agreed
+       on the genomic exon - and `same` is computed from start/end alone, so
+       the sentence claimed a difference in numbering even when the numbers
+       were identical. Checked now, and said only when true. */
+    const renum=same&&mine&&S.alt.best.n!==mine.n;
     alt=same
       ? `<div class="note">${fr
-          ?`Les deux catalogues désignent le même exon génomique. <b>${S.alt.source}</b> (${S.alt.n} transcrits, référence ${S.alt.ref}) le numérote autrement, mais c'est la même séquence : votre choix d'annotation ne change rien ici.`
-          :`Both catalogues point at the same genomic exon. <b>${S.alt.source}</b> (${S.alt.n} transcripts, reference ${S.alt.ref}) numbers it differently, but it is the same sequence: your annotation choice changes nothing here.`}</div>`
+          ?`Les deux catalogues désignent le même exon génomique.${renum?` <b>${S.alt.source}</b> (${S.alt.n} transcrits, référence ${S.alt.ref}) le numérote exon ${S.alt.best.n} et non ${mine.n}, mais c'est la même séquence`:` <b>${S.alt.source}</b> (${S.alt.n} transcrits, référence ${S.alt.ref}) lui donne le même numéro`} : votre choix d'annotation ne change rien ici.`
+          :`Both catalogues point at the same genomic exon.${renum?` <b>${S.alt.source}</b> (${S.alt.n} transcripts, reference ${S.alt.ref}) numbers it exon ${S.alt.best.n} rather than ${mine.n}, but it is the same sequence`:` <b>${S.alt.source}</b> (${S.alt.n} transcripts, reference ${S.alt.ref}) gives it the same number`}: your annotation choice changes nothing here.`}</div>`
       : `<div class="note warn">${fr
           ?`<b>Les deux catalogues ne désignent pas le même exon.</b> Avec ${S.src} : exon ${mine?mine.n:"—"}, ${mine?pos(mine):"—"}. Avec ${S.alt.source} (${S.alt.n} transcrits) : exon ${S.alt.best.n}, ${pos(S.alt.best)}. Vous ne couperez pas au même endroit selon l'annotation retenue. Les guides eux-mêmes et leurs off-targets ne dépendent pas de ce choix.`
           :`<b>The two catalogues point at different exons.</b> With ${S.src}: exon ${mine?mine.n:"—"}, ${mine?pos(mine):"—"}. With ${S.alt.source} (${S.alt.n} transcripts): exon ${S.alt.best.n}, ${pos(S.alt.best)}. You would not cut in the same place depending on the annotation. The guides themselves and their off-targets do not depend on this choice.`}</div>`;
