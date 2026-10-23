@@ -19,7 +19,7 @@ import {S} from "../core/state.js";
 import {SEED_NT, chips as ctxChips} from "../data/variants.js";
 import {renderMap} from "./map.js";
 import {SORT, sortHint, sortRows, th} from "./sort.js";
-import {CFD_MIN, TIER_NOISE, setAside} from "../bio/score.js";
+import {CFD_MIN, setAside, TIER_NOISE, tierTie} from "../bio/score.js";
 import {dropZone, showClear, wireClear, wireDrop} from "./dropzone.js";
 import {exonFloorField, exonMinWords, wireExonFloor} from "./exon-floor.js";
 
@@ -627,11 +627,11 @@ export function renderFinal(){
         whole list, and two notes saying it is worse than one. */
      /* From S.final, not from the SORTED rows: the table can be sorted by any
         column, and "the first few" must mean the first few by rank, not
-        whatever the reader clicked. */
-     const top=S.final.filter(g=>g.finalRank===1)[0];
-     const tied=top?S.final.filter(g=>g.finalRank&&g.finalRank<=nOrder
-                                      &&g.tier===top.tier).length:0;
-     const level=(!S.flat&&tied>1)
+        whatever the reader clicked. The count and the decision come from
+        js/bio/score.js, so that the harness checking this sentence can ask
+        what it should say instead of working it out a second time. */
+     const {tied,say:sayLevel}=tierTie(S.final,nOrder,S.flat);
+     const level=sayLevel
        ? (fr?` Les ${tied} premiers sont au même niveau : à moins de ${TIER_NOISE} points sur 100, leur ordre relatif n'est pas une information. Départagez-les sur la position dans l'exon, un variant ou une répétition sous le protospacer, ou la facilité de la PCR de validation.`
             :` The first ${tied} share one tier: within ${TIER_NOISE} points out of 100, their relative order is not information. Choose between them on position in the exon, a variant or repeat under the protospacer, or ease of the validation PCR.`)
        : "";

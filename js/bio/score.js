@@ -55,6 +55,32 @@ export const WEIGHTS={rs2:47,cfd:29,oof:24};   // 40/25/20 renormalised to 100
    chances for it to drift from the one that does the work. */
 export const TIER_NOISE=4;
 
+/** How many of the guides about to be ordered sit in the SAME tier as the
+ *  first, and whether that is worth a sentence.
+ *
+ *  Extracted because tools/e2e-counts.mjs re-implemented the condition it was
+ *  checking - `!S.flat && tied>1` existed twice, once in js/ui/render.js and
+ *  once in the harness - and a test that rewrites the rule it tests passes
+ *  the day the rule and the copy are changed to the same wrong thing. The
+ *  harness now asks this function what the sentence should be and checks that
+ *  the sentence agrees; the rule itself is tested directly, on hand-built
+ *  rankings, in tools/test.mjs.
+ *
+ *  Pure, over arguments rather than over S: the ranking is the input, and
+ *  that is what a test can hand it.
+ *
+ *  `flat` is the whole-list version of the same statement. When it has
+ *  already fired, this one stays quiet: two notes saying the order is noise
+ *  are worse than one. */
+export function tierTie(final,nOrder,flat){
+  const ranked=(final||[]).filter(g=>g&&g.finalRank);
+  const top=ranked.filter(g=>g.finalRank===1)[0];
+  const tied=top
+    ? ranked.filter(g=>g.finalRank<=nOrder&&g.tier===top.tier).length
+    : 0;
+  return {tied, say:!flat&&tied>1};
+}
+
 /* What this ranking is worth against MEASURED cutting, and where it is not
    worth anything. The Method used to list this as the project's missing
    piece, waiting on feedback from users. It did not have to wait: the

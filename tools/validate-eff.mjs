@@ -246,6 +246,12 @@ console.log(`  ${checked} datasets checked, largest deviation ${worst.toFixed(4)
 console.log("");
 console.log(`guides placed: ${ok.reduce((s,r)=>s+r.n,0)} of ${ok.reduce((s,r)=>s+r.total,0)}`);
 const nOf=l=>l.reduce((s,r)=>s+r.n,0);
+/* MEASURED, not assumed: spearman() drops any pair where either side is not a
+   finite number and reports the count it actually used. nOf() sums the guides
+   that were PLACED, which is a different number the moment one of them has no
+   score - and the figure printed beside a correlation has to be the one the
+   correlation was computed over. */
+const nUsed=(l,k)=>l.reduce((s,r)=>s+((r[k]&&r[k].n)||0),0);
 console.log(`mean Spearman over ANCHORED sets only`
   +(loose.length?`  (left out of the means: ${loose.join(", ")})`:""));
 console.log(`  U6, ${u6.length} sets, ${nOf(u6)} guides : rs2 ${avg(u6,"rs2").toFixed(3)}`
@@ -295,10 +301,18 @@ const CHECK=[
   ["anchor",   checked,                        VALIDATION.anchor,   0.5],
   ["u6Sets",   u6.length,                      VALIDATION.u6Sets,   0.5],
   ["u6Guides", nOf(u6),                        VALIDATION.u6Guides, 0.5],
+  /* The same count, arrived at the other way: what spearman() actually
+     ranked. Measured as equal on crisporPaper 33a8225 (11405 and 1283), so
+     the published figure counts nothing the correlation did not see - and if
+     a data refresh ever brings in a guide with no score, these two rows
+     disagree and the run says so instead of printing a number that quietly
+     covers more guides than the rho beside it. */
+  ["u6GuidesRanked", nUsed(u6,"S"),            VALIDATION.u6Guides, 0.5],
   ["u6Rs2",    avg(u6,"rs2"),                  VALIDATION.u6Rs2,    0.005],
   ["u6S",      avg(u6,"S"),                    VALIDATION.u6S,      0.005],
   ["t7Sets",   t7.length,                      VALIDATION.t7Sets,   0.5],
   ["t7Guides", nOf(t7),                        VALIDATION.t7Guides, 0.5],
+  ["t7GuidesRanked", nUsed(t7,"S"),            VALIDATION.t7Guides, 0.5],
   ["t7Rs2",    avg(t7,"rs2"),                  VALIDATION.t7Rs2,    0.005],
   ["t7S",      avg(t7,"S"),                    VALIDATION.t7S,      0.005],
   ["oofHelps", helps.length,                   VALIDATION.oofHelps, 0.5],

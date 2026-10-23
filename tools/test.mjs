@@ -50,7 +50,7 @@ import {dimer3,primerStats} from "../js/bio/primers.js";
 import {TERMS as GTERMS, XL_LEVEL, chip as gchip, legend as glegend, tipEntries as gtips} from "../js/core/glossary.js";
 import {tMax, polyRank, typeIIS, nickFromPam, pamDestroyed, RTT_MAX as RTT_MAX_LIVE, PBS_LENGTHS, PE3_MIN, PE3_MAX, PE3_GOOD_MIN} from "../js/tabs/prime.js";
 import {BE_EDITOR,BE_WINDOW} from "../js/tabs/base.js";
-import {CFD_MIN, TIER_NOISE, VALIDATION, scoreSet, WEIGHTS, setAside} from "../js/bio/score.js";
+import {CFD_MIN, TIER_NOISE, VALIDATION, scoreSet, WEIGHTS, setAside, tierTie} from "../js/bio/score.js";
 import {chips} from "../js/data/variants.js";
 import {existsSync, readFileSync, readdirSync} from "fs";
 import {execFileSync} from "child_process";
@@ -3016,11 +3016,17 @@ G("The order inside a tier is noise, and the page now says so where it matters")
      the whole list is flat the note above already says it about everything. */
   ok("the order line tells the reader when the first few are one tier",
      /partag|share one tier|m\u00eame niveau/.test(r),null);
+  /* Both of these used to pin the SOURCE LINE that made the decision. The
+     decision now lives in js/bio/score.js as tierTie(), tested directly a
+     few sections below on hand-built rankings, so what is left to check here
+     is that this file asks for it and hands it the ranking rather than the
+     sorted rows. */
   ok("...and it is skipped when the whole ranking is already called flat",
-     /!S\.flat&&tied>1/.test(r),(r.match(/const level=[^\n]*/)||[])[0]);
+     tierTie([{finalRank:1,tier:1},{finalRank:2,tier:1}],2,true).say===false
+       &&tierTie([{finalRank:1,tier:1},{finalRank:2,tier:1}],2,false).say===true,"");
   ok("...and counts by RANK, not by whatever column the table is sorted on",
-     /S\.final\.filter\(g=>g\.finalRank&&g\.finalRank<=nOrder/.test(r),
-     (r.match(/const tied=[^\n]*\n[^\n]*/)||[])[0]);
+     /tierTie\(S\.final,nOrder,S\.flat\)/.test(r),
+     (r.match(/const \{tied[^\n]*/)||[])[0]);
 }
 
 G("The statistics behind the published validation figures");
@@ -5552,6 +5558,56 @@ G("dates: the local day, not the UTC one");
   ok("...and the minute stamp reads one instant, not two",
      /const d=new Date\(\);\s*\n?\s*return today\(d\)/.test(dom),
      (dom.match(/export const nowStamp[\s\S]{0,140}/)||[])[0]);
+}
+
+G("the tier-tie sentence: the rule, on hand-built rankings");
+{
+  const g=(rank,tier)=>({finalRank:rank,tier});
+  /* Two guides inside one tier, both about to be ordered: say it. */
+  let r=tierTie([g(1,1),g(2,1),g(3,2)],2,false);
+  ok("two guides to order inside one tier is worth saying",
+     r.tied===2&&r.say===true,JSON.stringify(r));
+  /* The same ranking, but only the first is being ordered: there is nothing
+     to choose between, so there is nothing to say. */
+  r=tierTie([g(1,1),g(2,1),g(3,2)],1,false);
+  ok("...but not when only one of them is being ordered",
+     r.tied===1&&r.say===false,JSON.stringify(r));
+  /* Ordering across a tier boundary: the count is of the TOP tier only. */
+  r=tierTie([g(1,1),g(2,2),g(3,2)],3,false);
+  ok("...and a tier boundary inside the order stops the count",
+     r.tied===1&&r.say===false,JSON.stringify(r));
+  r=tierTie([g(1,1),g(2,1),g(3,1)],3,false);
+  ok("...while three in one tier counts three",r.tied===3&&r.say===true,JSON.stringify(r));
+  /* S.flat says the same thing about the whole list. Two notes saying the
+     order is noise are worse than one. */
+  r=tierTie([g(1,1),g(2,1)],2,true);
+  ok("...and it stays quiet when the whole-list note has already said it",
+     r.tied===2&&r.say===false,JSON.stringify(r));
+  /* Set-aside guides carry no finalRank and must not be counted, nor may
+     their absence make the function throw. */
+  r=tierTie([{tier:1},{finalRank:null,tier:1},g(1,1),g(2,1)],2,false);
+  ok("...counting only guides that have a rank",r.tied===2&&r.say===true,JSON.stringify(r));
+  r=tierTie([],2,false);
+  ok("...and an empty ranking says nothing rather than throwing",
+     r.tied===0&&r.say===false,JSON.stringify(r));
+  r=tierTie(null,2,false);
+  ok("...as does no ranking at all",r.tied===0&&r.say===false,JSON.stringify(r));
+  /* A ranking where nothing is rank 1 - which is what a list whose first
+     guide was set aside after the fact looks like. */
+  r=tierTie([g(2,1),g(3,1)],3,false);
+  ok("...and a ranking with no first choice has no top tier to share",
+     r.tied===0&&r.say===false,JSON.stringify(r));
+  /* The sentence and the rule must not be two rules: nobody may re-derive
+     this condition. */
+  const ren=readFileSync("js/ui/render.js","utf8");
+  ok("js/ui/render.js asks for the decision rather than repeating it",
+     /tierTie\(S\.final,nOrder,S\.flat\)/.test(ren)
+       &&!/!S\.flat&&tied>1/.test(ren),
+     (ren.match(/const level=[^\n]*/)||[])[0]);
+  const har=readFileSync("tools/e2e-counts.mjs","utf8");
+  ok("...and so does the harness that checks the sentence",
+     /tierTie\(S\.final,n,S\.flat\)/.test(har)&&!/!t\.flat&&t\.tied>1/.test(har),
+     (har.match(/const should=[^\n]*/)||[])[0]);
 }
 
 console.log(`\n${p}/${n} passed`);

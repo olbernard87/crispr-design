@@ -492,23 +492,28 @@ await pg.waitForFunction(()=>{
    not to a preference. Asserted BOTH ways: it must also stay quiet when there
    is nothing to say, or it becomes a sentence nobody reads. */
 {
-  const t=await pg.evaluate(()=>{
+  const t=await pg.evaluate(async()=>{
+    /* ASKED, not re-derived. This block used to compute `!S.flat && tied>1`
+       for itself, which is the same expression js/ui/render.js uses to decide
+       whether to print the sentence: the two agreed by being written twice,
+       and would have gone on agreeing if both were changed to the same wrong
+       rule. The rule now lives in js/bio/score.js and is tested directly, on
+       hand-built rankings, in tools/test.mjs. What is checked HERE is the
+       only thing a browser can check: that the sentence on screen says what
+       the rule decided. */
+    const {tierTie}=await import("/js/bio/score.js");
     const S=window.__crisprDesign.S;
-    const ranked=(S.final||[]).filter(g=>g.finalRank)
-                 .sort((a,b)=>a.finalRank-b.finalRank);
-    const n=Math.min(S.cfg.n,ranked.length);
-    const top=ranked[0];
-    return {tied:top?ranked.filter(g=>g.finalRank<=n&&g.tier===top.tier).length:0,
-            flat:!!S.flat, n,
+    const n=Math.min(S.cfg.n,(S.final||[]).filter(g=>g.finalRank).length);
+    const d=tierTie(S.final,n,S.flat);
+    return {tied:d.tied, should:d.say, flat:!!S.flat, n,
             text:[...document.querySelectorAll("#s5 .note")]
                  .map(e=>e.textContent.replace(/\s+/g," ").trim())
                  .find(x=>/Commandez|Order choice/.test(x))||""};
   });
   const says=/m\u00eame niveau|share one tier/.test(t.text);
-  const should=!t.flat&&t.tied>1;
-  add("the order line says when the guides to order share one tier",
-      says===should,t);
-  if(should) add("...naming how many of them, not a number from elsewhere",
+  add("the order line says exactly when the rule says it should",
+      says===t.should,t);
+  if(t.should) add("...naming how many of them, not a number from elsewhere",
       new RegExp("(Les "+t.tied+" premiers|first "+t.tied+" share)").test(t.text),t);
 }
 
