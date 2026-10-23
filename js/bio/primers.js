@@ -94,6 +94,10 @@ export function dimer3(a,b){
    outside the PREFERRED window are kept, flagged, and ranked below those
    inside it - the same treatment this codebase gives out-of-band GC and a
    cytosine-leading 3' extension. */
+/* The primer GC window, named because js/tabs/qpcr.js states it to the
+   reader in both languages and typed it out twice. */
+export const PRIMER_GC=[35,65];
+
 export const TM_PREF=[57,66], TM_OK=[52,68];
 
 /* How far above the lower primer Tm the annealing temperature is set, by
@@ -123,6 +127,6 @@ export function primerStats(s){
   const tm=primerTm(s), gc=GC(s), run=maxRun(s);
   const tmPref = tm>=TM_PREF[0] && tm<=TM_PREF[1];
   const ok = s.length>=18 && s.length<=27 && tm>=TM_OK[0] && tm<=TM_OK[1]
-             && gc>=35 && gc<=65 && run<=5 && !/N/.test(s);
+             && gc>=PRIMER_GC[0] && gc<=PRIMER_GC[1] && run<=5 && !/N/.test(s);
   return {seq:s,tm,gc,run,clamp:gcClamp(s),last5:gcLast5(s),ok,tmPref};
 }

@@ -73,6 +73,38 @@ FILES.push("js/core/i18n.js"); FILES.push("js/flow.js"); FILES.push("js/app.js")
    constant. Every entry is a place this guard has been told to look away, so
    each carries its reason and the list is meant to stay short. */
 const ALLOW=[
+  /* ---- percentages ----------------------------------------------------
+     This rule has only just begun to fire: the % sat inside a group closed
+     by \b, and % is not a word character, so no boundary could ever match.
+     Everything below was typed into the text for as long as the site has
+     existed and nothing could see it. Each entry is a figure this tool does
+     NOT compute - a published measurement, a protocol concentration, or the
+     end of a scale. The three that WERE this tool's own numbers are now
+     interpolated: GC_COMFORT, POS_FLAT and PRIMER_GC. POS_FLAT caught a real
+     drift on its way in: the prose said the flat optimum ran from 15 %, the
+     code has used 0.17 since it stopped being a staircase. */
+  {re:/(?:≤|&le;) ?1 ?%[^.]{0,30}(?:CBE|indels)|(?:≤|&le;) ?0[.,]1 ?%[^.]{0,30}ABE|1 ?% d'indels|0,1 ?% pour un ABE/,
+   why:"indel rates measured by Komor 2016 and Gaudelli 2017 for the two base "+
+       "editor families; published properties of the enzymes, not settings"},
+  {re:/gel 1–1,5 %|1–1\.5% gel|1-1,5 %|1-1\.5%/,
+   why:"an agarose concentration in a bench protocol, chosen by the reader at "+
+       "the bench; this tool computes nothing about it"},
+  {re:/57 ?% (?:of|des) false positives|57 ?% des faux positifs|pour 2 ?% (?:of|des)|for 2% of true/,
+   why:"Haeussler 2016's measurement of the CFD 0.023 filter across 625 "+
+       "validated off-targets: how many false positives it removes and at "+
+       "what cost. A published evaluation of the threshold, quoted as such"},
+  {re:/fréquence de modification supérieure à 1 ?%|modification frequency above 1%/,
+   why:"the sensitivity limit of that same published evaluation"},
+  {re:/fr[ée]quen(?:ce|cy) ?(?:>=|≥) ?1 ?%|MAF ?(?:>=|≥) ?1 ?%|= 1 ?%\)/,
+   why:"the frequency threshold that DEFINES the dbSnp155Common track at UCSC; "+
+       "a property of the data source, not a cut this site applies"},
+  {re:/55 ?% sans enchaînement|55 ?% with no run|43 ?% à trois T|43 ?% at three T|10 ?% à quatre|10 ?% at four|1 ?% à cinq|1 ?% at five/,
+   why:"the median efficiencies measured across 92,423 pegRNAs in the paper "+
+       "being summarised, by T-run length; a published table"},
+  {re:/0 à 100 ?%|0 to 100%|Trop près de 0 ?%|Too close to 0 ?%|Trop près de 100 ?%|Too close to 100 ?%|entre 0,00 et 1,00|between 0\.00 and 1\.00/,
+   why:"the ends of a scale, not a measurement: 0 and 100 are what the score "+
+       "runs between, and a scale that named its bounds from a constant would "+
+       "be naming them twice"},
   {re:/fewer than 13 nt/,      why:"verbatim quotation from Doman 2022, inside quotation marks; the code's MMR_MAX_NT is pinned to it by the test suite"},
   {re:/moins de 13 nt/,        why:"the same quotation, in the French sentence that introduces it"},
   {re:/10 to 74 nt/,           why:"quoted RTT range from Doman 2022"},
@@ -209,7 +241,14 @@ function literalText(src){
    instead, which is a weaker place for it - that check compares the two
    languages to each other, so a figure typed identically into BOTH would
    have satisfied it. */
-const UNIT=/\b(\d[\d  ,.]*)\s*(nt|pb|bp|%|°C|nucléotides|nucleotides|e?pegRNAs?|paires?|pairs?|guides?|constructions?|constructs?|amorces?|primers?|transcrits?|transcripts?|isoformes?|isoforms?|exons?)\b/gi;
+/* The percent sign sat INSIDE a group closed by \b, and % is not a word
+   character: a boundary there can only match when a word character follows
+   immediately, which it never does. So this rule has never once fired, on a
+   site whose score weights, GC band and agreement figures are all
+   percentages. Verified against the old expression: "35 %", "35%", "29% of
+   the score" and "7.4% of values" all came back with no match. It is its own
+   alternative now, with no trailing boundary. */
+const UNIT=/\b(\d[\d\u202f\u00a0 ,.]*)\s*(?:%|(?:nt|pb|bp|\u00b0C|nucl\u00e9otides|nucleotides|e?pegRNAs?|paires?|pairs?|guides?|constructions?|constructs?|amorces?|primers?|transcrits?|transcripts?|isoformes?|isoforms?|exons?)\b)/gi;
 
 let bad=0;
 for(const f of FILES){
@@ -234,7 +273,7 @@ for(const f of FILES){
       };
       if(ALLOW.some(a=>covers(a.re))) continue;
       const ctx=around.replace(/\s+/g," ").trim();
-      console.log(`${f}: "${m[1]}${m[2]}" is written out instead of interpolated\n    …${ctx}…`);
+      console.log(`${f}: "${m[0].trim()}" is written out instead of interpolated\n    …${ctx}…`);
       bad++;
     }
   }

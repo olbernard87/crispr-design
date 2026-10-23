@@ -1,8 +1,8 @@
 import {$, relabelSay} from "./dom.js";
 import {L, qty, qtyEn} from "./i18n.js";
 import {G_POSSIBLE, G_TOO_LONG, TA_QPCR, TM_MARGIN} from "../bio/gdna.js";
-import {CATALOGUE, EXON_PAD, NMD_PENULT_NT} from "../bio/model.js";
-import {END_LAST5_MAX, END_RUN_MIN, TA_BOOST} from "../bio/primers.js";
+import {CATALOGUE, EXON_PAD, NMD_PENULT_NT, POS_FLAT} from "../bio/model.js";
+import {END_LAST5_MAX, END_RUN_MIN, PRIMER_GC, TA_BOOST} from "../bio/primers.js";
 import {tipEntries} from "./glossary.js";
 import {GC_COMFORT, GC_SEVERE, NUC} from "../bio/nucleases.js";
 import {CFD_MIN, VALIDATION, WEIGHTS} from "../bio/score.js";
@@ -34,6 +34,8 @@ const NICK_PAM=NUC("wt").spacer-NUC("wt").cut;
 /* Destructured for the same reason as VALIDATION below: the FR/EN number
    check in tools/test.mjs resolves ${NAME}, and a dotted path reaches it as
    the digits inside an identifier rather than as a value. */
+const POS_LO=POS_FLAT[0], POS_HI=POS_FLAT[1];
+const GC_LO2=GC_COMFORT[0], GC_HI2=GC_COMFORT[1];
 const C_WIDE=CATALOGUE.wideGene, C_WIDE_G=CATALOGUE.wideGencode,
       C_WIDE_R=CATALOGUE.wideRefseq,
       C_DEEP=CATALOGUE.deepGene, C_DEEP_R=CATALOGUE.deepRefseq,
@@ -63,7 +65,7 @@ const TIP={
  "r.exon":{fr:"Exon contenant le site de coupure, sa constitutivité, sa position dans la CDS et le test de longueur non multiple de 3. Un indel hors exon codant ne produit aucun décalage du cadre de lecture, donc aucun knock-out par frameshift.",
            en:"Exon containing the cut site, its constitutivity, its CDS position and the not-a-multiple-of-3 test. An indel outside a coding exon produces no frameshift, hence no frameshift knockout."},
  "r.gc":{fr:`<b>Ce n'est pas un score : ni haut ni bas n'est meilleur, c'est une fourchette.</b> Proportion de G et de C dans le spacer. En dessous de 35 % l'hybridation est faible, au-dessus de 75 % le guide s'hybride trop facilement, y compris hors cible. Aucun seuil publié n'élimine un guide sur ce seul critère : au-delà des bornes, c'est une réserve, pas un verdict — et c'est exactement ainsi que l'onglet Design le traite. Au-delà de ${GC_SEVERE[0]}–${GC_SEVERE[1]} %, en revanche, l'hybridation est réellement compromise.`,
-         en:`<b>Not a score: neither high nor low is better, it is a range.</b> Proportion of G and C across the spacer. Below 35% hybridisation is weak, above 75% the guide hybridises too readily, off target included. No published threshold eliminates a guide on this criterion alone: outside the range it is a reservation, not a verdict — which is exactly how the Design tab treats it. Beyond ${GC_SEVERE[0]}–${GC_SEVERE[1]}%, however, hybridisation really is compromised.`},
+         en:`<b>Not a score: neither high nor low is better, it is a range.</b> Proportion of G and C across the spacer. Below ${GC_LO2}% hybridisation is weak, above ${GC_HI2}% the guide hybridises too readily, off target included. No published threshold eliminates a guide on this criterion alone: outside the range it is a reservation, not a verdict — which is exactly how the Design tab treats it. Beyond ${GC_SEVERE[0]}–${GC_SEVERE[1]}%, however, hybridisation really is compromised.`},
  "r.tttt":{fr:"Une suite de T termine la transcription par l'ARN polymérase III, donc tronque le guide — mais seulement s'il est transcrit. En RNP avec un sgRNA synthétique, aucune Pol III n'intervient et le motif est sans effet. Sous promoteur U6, Gao 2017 mesure T4 comme terminateur minimal et l'efficacité complète seulement à partir de T6 : T4–T5 est donc une réserve, T6 et au-delà un blocage.",
            en:"A run of T terminates transcription by RNA polymerase III and so truncates the guide — but only if it is transcribed. With a synthetic sgRNA in RNP no Pol III is involved and the motif has no effect. Under a U6 promoter, Gao 2017 measures T4 as a minimal terminator with full efficiency only from T6: T4–T5 is therefore a reservation, T6 and beyond a blocker."},
  "r.first":{fr:"L'ARN polymérase III démarre mal si la première base n'est pas une guanine. Ajouter un G en 5′ donne un guide de 21 nt, toléré et couramment utilisé. En RNP synthétique la contrainte n'existe pas, et elle ne s'applique pas non plus à Cas12a : un crRNA commence par sa répétition directe, pas par le spacer. Cette ligne n'apparaît donc que quand elle a un sens.",
@@ -169,8 +171,8 @@ const TIP={
            en:"Risk of escaping nonsense-mediated decay. The last exon, and the end of the penultimate one, yield stable transcripts despite a premature stop codon: the RNA is not degraded."},
  "ex.dom":{fr:"Éléments fonctionnels de la protéine codés par cet exon, d'après UniProt : domaines, répétitions, sites actifs, segments transmembranaires, sites de liaison. « après tout » signale un exon situé entièrement en aval du dernier élément annoté — y tronquer la protéine laisse sa machinerie intacte, donc son score est multiplié par 0,6. La colonne reste vide si UniProt ne correspond pas au transcrit de référence : mieux vaut ne rien dire que dire faux.",
           en:"Functional elements of the protein encoded by this exon, from UniProt: domains, repeats, active sites, transmembrane segments, binding sites. “past all” marks an exon lying entirely downstream of the last annotated element — truncating the protein there leaves its machinery intact, so its score is multiplied by 0.6. The column stays empty when UniProt does not match the reference transcript: better silent than wrong."},
- "ex.score":{fr:"Score de l'exon, borné entre 0,00 et 1,00 : 0,5 × constitutivité + 0,3 × (longueur codante non multiple de 3) + 0,2 × position dans la CDS. Atteindre 1,00 exige les trois à la fois — exon présent dans tous les transcrits, longueur non multiple de 3, et milieu situé entre 15 % et 55 % de la CDS. Un score de 0,00 signifie exon non codant, dernier exon, ou zone d'échappement au NMD : ces exons sont exclus d'office.",
-             en:"Exon score, bounded between 0.00 and 1.00: 0.5 × constitutivity + 0.3 × (coding length not a multiple of 3) + 0.2 × CDS position. Reaching 1.00 requires all three at once — present in every transcript, length not a multiple of 3, and midpoint between 15% and 55% of the CDS. A score of 0.00 means a non-coding exon, the last exon, or the NMD-escape zone: those are excluded outright."},
+ "ex.score":{fr:`Score de l'exon, borné entre 0,00 et 1,00 : 0,5 × constitutivité + 0,3 × (longueur codante non multiple de 3) + 0,2 × position dans la CDS. Atteindre 1,00 exige les trois à la fois — exon présent dans tous les transcrits, longueur non multiple de 3, et milieu situé entre ${POS_LO} % et ${POS_HI} % de la CDS. Un score de 0,00 signifie exon non codant, dernier exon, ou zone d'échappement au NMD : ces exons sont exclus d'office.`,
+             en:`Exon score, bounded between 0.00 and 1.00: 0.5 × constitutivity + 0.3 × (coding length not a multiple of 3) + 0.2 × CDS position. Reaching 1.00 requires all three at once — present in every transcript, length not a multiple of 3, and midpoint between ${POS_LO}% and ${POS_HI}% of the CDS. A score of 0.00 means a non-coding exon, the last exon, or the NMD-escape zone: those are excluded outright.`},
 
  "g.n":{fr:"Rang de présélection, avant toute analyse off-target. Fondé uniquement sur le score out-of-frame et le GC — il changera après CRISPOR.",
         en:"Pre-selection rank, before any off-target analysis. Based only on the out-of-frame score and GC — it will change after CRISPOR."},
@@ -310,7 +312,7 @@ const METHOD_EN={
  "m-p3":"The rules applied here:",
  "m-r1":"<b>Constitutivity</b> — fraction of coding transcripts containing the exon. An exon absent from half the transcripts leaves half the gene intact.",
  "m-r2":"<b>Length not a multiple of 3</b> — if the exon is skipped, a documented escape mechanism, an exon that is a multiple of 3 gives an in-frame deletion and a still-functional protein. Not a multiple of 3, skipping remains a frameshift. Trivial to compute, almost never applied.",
- "m-r3":"<b>CDS position</b> — a graded term, maximal between 15% and 55%. Far enough downstream that an alternative ATG cannot restart translation, far enough upstream to truncate functional domains. The very first coding exon is not forbidden but heavily penalised: that is where reinitiation is most likely.",
+ "m-r3":`<b>CDS position</b> — a graded term, maximal between ${POS_LO}% and ${POS_HI}%. Far enough downstream that an alternative ATG cannot restart translation, far enough upstream to truncate functional domains. The very first coding exon is not forbidden but heavily penalised: that is where reinitiation is most likely.`,
  "m-r4":`<b>Outside the NMD-escape zone</b> — the last exon, and the last ${NMD_PENULT_NT} nucleotides of the penultimate one, yield stable transcripts that escape nonsense-mediated decay.`,
  "m-h2b":"Which transcript catalogue?",
  "m-p2b":`A transcript catalogue is a model, not a measurement. RefSeq Curated keeps only what an NCBI annotator validated; GENCODE adds isoforms reconstructed automatically from RNA-seq. Which of the two is the fuller one depends on the gene, and not in the direction one expects: for ${C_WIDE} this site reads ${C_WIDE_G} protein-coding transcripts in GENCODE against ${C_WIDE_R} in RefSeq Curated, while for ${C_DEEP} it reads ${C_DEEP_R} in RefSeq Curated against ${C_DEEP_G} in GENCODE (measured ${C_ON}). Neither tells you which are actually expressed in your cells — only your own data can, and short reads do that poorly. The site computes both and tells you when they point at different exons. The catalogue changes the reference transcript, the numbering and constitutivity; it changes neither the guides nor their off-targets.`,

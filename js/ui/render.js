@@ -39,7 +39,7 @@ export function renderGateTable(){
        column headed "Gate" with no qualifier. */
     ["G2", fr?`Sous U6 : ${T_RUN_FAIL} T de suite dans le spacer éliminent (terminateur Pol-III) ; ${T_RUN_WARN} ou ${T_RUN_FAIL-1} sont signalés. Sans effet en RNP.`
              :`Under U6: a run of ${T_RUN_FAIL} T in the spacer disqualifies (Pol-III terminator); ${T_RUN_WARN} or ${T_RUN_FAIL-1} are flagged. No effect for RNP.`, fr?"ce site":"this site"],
-    ["G3", fr?"GC entre 35 % et 75 % : signalé hors bande, pas éliminatoire":"GC between 35% and 75%: flagged outside the band, not disqualifying", fr?"ce site":"this site"],
+    ["G3", fr?`GC entre ${GC_COMFORT[0]} % et ${GC_COMFORT[1]} % : signalé hors bande, pas éliminatoire`:`GC between ${GC_COMFORT[0]}% and ${GC_COMFORT[1]}%: flagged outside the band, not disqualifying`, fr?"ce site":"this site"],
     ["G4", fr?`Pas de SNP commun dans le PAM ni les ${SEED_NT} nt de la graine`:`No common SNP in the PAM or the ${SEED_NT} nt seed`, "CRISPOR"],
     ["G5", fr?"Coupure dans un exon codant constitutif, hors dernier exon et zone NMD":"Cut in a constitutive coding exon, outside the last exon and NMD zone", fr?"ce site":"this site"],
     ["G6", fr?"Si U6 : première base = G, sinon ajouter un G en 5′":"If U6: first base = G, otherwise prepend a G", fr?"ce site":"this site"]

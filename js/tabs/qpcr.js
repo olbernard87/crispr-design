@@ -1,6 +1,6 @@
 import {buildExonModel, CATALOGUE, LOCUS_PAD} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
-import {dimer3, endPenalty, primerStats} from "../bio/primers.js";
+import {dimer3, endPenalty, PRIMER_GC, primerStats} from "../bio/primers.js";
 import {ARM_5P_MIN, ARM_BLOCK, ARM_PRIMES, TA_QPCR, TM_MARGIN,
         badGdna, gClass, gVerdict, gWords, gdnaCall} from "../bio/gdna.js";
 /* Re-exported so the suite and the other tabs keep one import path, while the
@@ -234,8 +234,8 @@ export function emptyWhy(gate,mlen,cutM,fr,nJunc,nDown){
     ?`<b>La région en aval de la coupure est trop courte.</b> Il reste ${n(room)} nt d'ARNm après la coupure, et il en faut plus de ${Q_ROOM} pour loger un amplicon de ${Q_AMP_MIN} ${bp()} et son amorce inverse. Visez une coupure plus en amont, ou un autre exon.`
     :`<b>The region downstream of the cut is too short.</b> ${n(room)} nt of mRNA remain after the cut, and more than ${Q_ROOM} are needed to fit a ${Q_AMP_MIN} ${bp()} amplicon and its reverse primer. Aim for a cut further upstream, or another exon.`;
   if(!gate.fwdOk) return fr
-    ?`<b>Aucune amorce sens n'est utilisable dans cette région.</b> ${n(gate.fwdTried)} fenêtres de ${Q_LEN_MIN} à ${Q_LEN_MAX} nt ont été testées en aval de la coupure : aucune ne tient à la fois dans la fenêtre de Tm ${Q_TM_MIN}–${Q_TM_MAX} °C et dans les critères de composition — GC 35–65 %, pas d'homopolymère de plus de 5. La séquence y est probablement trop riche ou trop pauvre en GC. Essayez un autre exon.`
-    :`<b>No usable forward primer exists in this region.</b> ${n(gate.fwdTried)} windows of ${Q_LEN_MIN} to ${Q_LEN_MAX} nt were tested downstream of the cut, and none fits both the ${Q_TM_MIN}-${Q_TM_MAX} °C Tm window and the composition criteria - GC 35-65 %, no homopolymer longer than 5. The sequence there is probably too GC-rich or too GC-poor. Try another exon.`;
+    ?`<b>Aucune amorce sens n'est utilisable dans cette région.</b> ${n(gate.fwdTried)} fenêtres de ${Q_LEN_MIN} à ${Q_LEN_MAX} nt ont été testées en aval de la coupure : aucune ne tient à la fois dans la fenêtre de Tm ${Q_TM_MIN}–${Q_TM_MAX} °C et dans les critères de composition — GC ${PRIMER_GC[0]}–${PRIMER_GC[1]} %, pas d'homopolymère de plus de 5. La séquence y est probablement trop riche ou trop pauvre en GC. Essayez un autre exon.`
+    :`<b>No usable forward primer exists in this region.</b> ${n(gate.fwdTried)} windows of ${Q_LEN_MIN} to ${Q_LEN_MAX} nt were tested downstream of the cut, and none fits both the ${Q_TM_MIN}-${Q_TM_MAX} °C Tm window and the composition criteria - GC ${PRIMER_GC[0]}-${PRIMER_GC[1]} %, no homopolymer longer than 5. The sequence there is probably too GC-rich or too GC-poor. Try another exon.`;
   /* Two facts about the transcript are absolute, so they are stated as facts
      rather than as a share of rejections. On a single-exon gene the junction
      gate would kill every pair that reached it - but pairs killed earlier by

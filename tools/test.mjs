@@ -64,7 +64,7 @@ import {nearNames,aliasOf,locateGene,geneSuggestions} from "../js/data/ucsc.js";
 import {ownExport} from "../js/io/crispor.js";
 import {fitCols, versionLabel} from "../js/io/export.js";
 import {pairFlips, weightSweep} from "./sensitivity.mjs";
-import {CATALOGUE, EXON_PAD, NMD_PENULT_NT} from "../js/bio/model.js";
+import {CATALOGUE, EXON_PAD, NMD_PENULT_NT, POS_FLAT} from "../js/bio/model.js";
 import {G_POSSIBLE, G_TOO_LONG} from "../js/bio/gdna.js";   // TA_QPCR/TM_MARGIN arrivent deja par le destructuring ligne 382
 
 let n=0,p=0,group="";
@@ -247,7 +247,17 @@ ok("a PAM variant still shows",/SNP PAM/.test(chips({snpPam:[{id:"rs1"}],snpSpac
 G("Exon position term is continuous, not a staircase");
 const src=readFileSync(new URL("../js/bio/model.js",import.meta.url),"utf8");
 const body=src.slice(src.indexOf("function posTerm"));
-const pt=new Function(body.slice(0,body.indexOf("\n}")+2)+"; return posTerm;")();
+/* The constant is passed IN rather than left to the eval's empty scope: the
+   flat optimum is now named (POS_FLAT) so the tooltip that states it in prose
+   can interpolate it, and this extraction broke the moment it did. The scope
+   is asserted first - an indexOf that misses would slice to the file's last
+   character and every assertion below would run on an empty function. */
+ok("posTerm was extracted from the module",
+   body.indexOf("function posTerm")===0&&body.indexOf("\n}")>40,body.slice(0,40));
+const pt=new Function("POS_FLAT",
+   body.slice(0,body.indexOf("\n}")+2)+"; return posTerm;")(POS_FLAT);
+ok("...and it reads the named flat optimum, not two typed numbers",
+   /POS_FLAT\[0\]/.test(body)&&/POS_FLAT\[1\]/.test(body),body.slice(0,160));
 const stair=x=>{ if(x>=0.15&&x<=0.55)return 1; if(x>=0.10&&x<0.15)return 0.6;
                  if(x>0.55&&x<=0.68)return 0.6; if(x>=0.05&&x<0.10)return 0.25; return 0; };
 near("plateau across the CDS middle",pt(0.30),1);
@@ -2074,7 +2084,9 @@ G("The Méthode page describes the tool that exists");
                   C_DEEP:CATALOGUE.deepGene, C_DEEP_R:CATALOGUE.deepRefseq,
                   C_DEEP_G:CATALOGUE.deepGencode, C_ON:CATALOGUE.on,
                   W_CFD:WEIGHTS.cfd,
-                  GC_LO:GC_COMFORT[0], GC_HI:GC_COMFORT[1]};
+                  GC_LO:GC_COMFORT[0], GC_HI:GC_COMFORT[1],
+                  GC_LO2:GC_COMFORT[0], GC_HI2:GC_COMFORT[1],
+                  POS_LO:POS_FLAT[0], POS_HI:POS_FLAT[1]};
     const enText=id=>{
       const m=blk.match(new RegExp('"'+id+'":\\s*([`"])([\\s\\S]*?)\\1\\s*,'));
       return m?m[2]:null;
@@ -5921,6 +5933,38 @@ G("VALIDATION.md states the figures the harness measures");
   const orphan=[...new Set(nums)].filter(x=>!pub.has(x));
   ok("...and every one of them is a figure some run produced",
      orphan.length===0,orphan.join(", ")+" - not in VALIDATION nor in the measured table");
+}
+
+G("tools/prose.mjs can actually see what it claims to check");
+{
+  /* A guard that matches nothing passes forever. This one did: the percent
+     sign sat inside a group closed by \b, and % is not a word character, so
+     no boundary could ever match after it. Every percentage on the site was
+     exempt from the rule the project leans on - and the first run after the
+     fix found a two-point drift between the prose and the code (the CDS flat
+     optimum, stated as 15 % and computed from 0.17).
+     So the expression is taken out of the file and FIRED at examples, rather
+     than being read and believed. */
+  const src=readFileSync("tools/prose.mjs","utf8");
+  const m=src.match(/const UNIT=(\/[\s\S]*?\/[gimsuy]*);/);
+  ok("the unit expression was found in tools/prose.mjs",!!m,src.slice(0,80));
+  const UNIT=m?eval(m[1]):/$^/;
+  const hits=t=>[...String(t).matchAll(new RegExp(UNIT.source,UNIT.flags))].length;
+  for(const [what,text] of [
+      ["a bare percentage","the CFD term, 29% of the score"],
+      ["a French percentage","GC entre 35 % et 75 %"],
+      ["a decimal percentage","7.4% of values"],
+      ["a length in nt","a 20 nt spacer"],
+      ["a count of guides","the 9 pegRNA below"],
+      ["a count of transcripts","21 transcrits dans GENCODE"]])
+    ok(`...it matches ${what}`,hits(text)>0,JSON.stringify(text));
+  /* And does not fire on text that carries no unit at all, or the file would
+     be unusable and would be switched off rather than fixed. */
+  for(const [what,text] of [
+      ["a bare year","Haeussler et al. 2016 assembled them"],
+      ["a citation","Nat Biotechnol 2016, 34:184"],
+      ["an interpolation","${GC_LO} % and ${GC_HI} %".replace(/\$\{[^}]*\}/g,"\u0000")]])
+    ok(`...and not on ${what}`,hits(text)===0,JSON.stringify(text)+" -> "+hits(text));
 }
 
 console.log(`\n${p}/${n} passed`);

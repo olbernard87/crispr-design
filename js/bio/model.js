@@ -30,8 +30,16 @@ function codingLen(ex,cdsStart,cdsEnd){
  * middle, smooth cosine shoulders into the penalised ends. No publication
  * gives these breakpoints, and the interface says so.
  */
+/* The flat optimum, as PERCENTAGES, because the Method page and a tooltip
+   state it in prose and nothing tied the sentence to this line. It said
+   "between 15 % and 55 % of the CDS" while the shoulder top here has been
+   0.17 - a two-point drift that survived because tools/prose.mjs's percent
+   rule never once fired (the % sat inside a group closed by \b, and % is not
+   a word character). */
+export const POS_FLAT=[17,55];
+
 function posTerm(p){
-  const LO0=0.04, LO1=0.17, HI1=0.55, HI0=0.72;       // shoulder feet and tops
+  const LO0=0.04, LO1=POS_FLAT[0]/100, HI1=POS_FLAT[1]/100, HI0=0.72;  // shoulder feet and tops
   if(p<=LO0||p>=HI0) return 0;
   if(p>=LO1&&p<=HI1) return 1;
   const ramp=x=>0.5*(1-Math.cos(Math.PI*x));          // smoothstep-ish, C1 at both ends

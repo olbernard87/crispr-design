@@ -530,7 +530,7 @@ setTimeout(function(){
   <ul>
     <li id="m-r1"><b>Constitutivité</b> — fraction des transcrits codants qui contiennent l'exon. Un exon absent de la moitié des transcrits laisse la moitié du gène intact.</li>
     <li id="m-r2"><b>Longueur non multiple de 3</b> — si l'exon est sauté, mécanisme d'échappement documenté, un exon multiple de 3 donne une délétion in-frame et une protéine encore fonctionnelle. Non-multiple de 3, le skipping reste un frameshift. Critère trivial à calculer, presque jamais appliqué.</li>
-    <li id="m-r3"><b>Position dans la CDS</b> — terme gradué, maximal entre 15 % et 55 %. Assez en aval pour qu'un ATG alternatif ne relance pas la traduction, assez en amont pour tronquer les domaines fonctionnels. Le tout premier exon codant n'est pas interdit mais fortement pénalisé : c'est là que la réinitiation est la plus probable.</li>
+    <li id="m-r3"><b>Position dans la CDS</b> — terme gradué, maximal entre 17 % et 55 %. Assez en aval pour qu'un ATG alternatif ne relance pas la traduction, assez en amont pour tronquer les domaines fonctionnels. Le tout premier exon codant n'est pas interdit mais fortement pénalisé : c'est là que la réinitiation est la plus probable.</li>
     <li id="m-r4"><b>Hors zone d'échappement au NMD</b> — le dernier exon, et les 50 derniers nucléotides de l'avant-dernier, produisent des transcrits stables qui échappent au nonsense-mediated decay.</li>
   </ul>
   <div class="formula" id="m-fexon">EXON = 0,5 × constitutivité + 0,3 × (longueur ≢ 0 mod 3) + 0,2 × position(CDS)</div>
