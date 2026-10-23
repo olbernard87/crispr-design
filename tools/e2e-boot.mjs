@@ -154,7 +154,7 @@ async function session(breakPath,slowPath,slowMs,replace){
       /http:\/\/localhost:\d+\//.test(dead.copied||""),(dead.copied||"").slice(0,160));
 }
 
-/* ---------- a module that is there but throws ---------- */
+/* ---------- a module deeper in the import graph that 404s ---------- */
 {
   const dead=await session("/js/ui/render.js");
   add("a module that 404s deeper in the graph also stops the boot",!dead.booted,dead);

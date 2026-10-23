@@ -1470,9 +1470,23 @@ ok("the paralogue NAMES reach the file, not just the count",
     const ren=readFileSync("js/ui/render.js","utf8");
     const guards=[["renderExons","txInfo"],["renderGuides","guideWell"],
                   ["renderCrispor","crisporBox"]];
+    /* It must EMPTY the element, not merely mention it: the first version
+       checked that $("guideWell") occurred within 1400 characters of the
+       function start, which a guard that drew something instead of blanking
+       would also satisfy. The guard is the early return, so what is checked
+       is that the element is set to "" before it. */
     const unguarded=guards.filter(([fn,el])=>{
       const i=ren.indexOf("export function "+fn+"()");
-      return i<0||!new RegExp('\\$\\("'+el+'"\\)').test(ren.slice(i,i+1400));
+      if(i<0) return true;
+      const head=ren.slice(i,i+1400);
+      const ret=head.indexOf("return;");
+      if(ret<0) return true;
+      const before=head.slice(0,ret);
+      /* REPLACED, not necessarily emptied: renderCrispor deliberately writes
+         a sentence saying the sequence never loaded, which is better than a
+         blank box. What must not happen is the element being mentioned and
+         left holding the previous gene's content. */
+      return !new RegExp('\\$\\("'+el+'"\\)[\\s\\S]{0,160}?innerHTML\\s*=').test(before);
     }).map(([fn])=>fn);
     ok("...and each renderer empties the element it owns when there is nothing to draw",
        unguarded.length===0,"no empty guard: "+unguarded.join(", "));

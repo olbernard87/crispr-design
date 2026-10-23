@@ -101,7 +101,7 @@ const ALLOW=[
   {re:/55 ?% sans enchaînement|55 ?% with no run|43 ?% à trois T|43 ?% at three T|10 ?% à quatre|10 ?% at four|1 ?% à cinq|1 ?% at five/,
    why:"the median efficiencies measured across 92,423 pegRNAs in the paper "+
        "being summarised, by T-run length; a published table"},
-  {re:/0 à 100 ?%|0 to 100%|Trop près de 0 ?%|Too close to 0 ?%|Trop près de 100 ?%|Too close to 100 ?%|entre 0,00 et 1,00|between 0\.00 and 1\.00/,
+  {re:/0 à 100 ?%|0 to 100%|Trop près de 0 ?%|Too close to 0 ?%|Trop près de 100 ?%|Too close to 100 ?%/,
    why:"the ends of a scale, not a measurement: 0 and 100 are what the score "+
        "runs between, and a scale that named its bounds from a constant would "+
        "be naming them twice"},
