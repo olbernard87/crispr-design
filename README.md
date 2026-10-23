@@ -67,6 +67,35 @@ await VERIFY.all()
 all four edit kinds, plus six malformed inputs that must stay refused.
 Anything other than `failed: 0` is a regression.
 
+### Across three browser engines
+
+Run on Windows, 2026-10-23, with `npx playwright install chromium firefox
+webkit`:
+
+| | smoke (73 cases) | the 14 e2e harnesses |
+|---|---|---|
+| Chromium | pass | 601 / 601 |
+| Firefox  | pass | pass |
+| WebKit   | pass | 601 / 601 |
+
+```
+npm run smoke:all                       # the boot suite, every installed engine
+$env:ENGINE="firefox"; npm run e2e      # the e2e harnesses, one engine at a time
+$env:ENGINE="webkit";  npm run e2e
+```
+
+Firefox runs fourteen fewer assertions than the other two: Playwright's
+Firefox cannot emulate a mobile device, so `e2e-mobile` skips its two touch
+viewports and says so rather than failing.
+
+This matters most for WebKit, which is Safari on iOS — the engine nobody can
+test from a Linux container, and the one `e2e-mobile`'s screen-size checks are
+actually about. Two harnesses failed there the first time, and the cause is
+worth remembering: `ctx.grantPermissions(["clipboard-read","clipboard-write"])`
+does not validate the names when called. It returns, and the context applies
+them when a page is created — so the throw comes out of `newPage()`, past any
+`try/catch` around the call that caused it.
+
 ### Against measured efficiency
 
 `tools/validate-eff.mjs` is a different question: not "is the code correct"

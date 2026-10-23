@@ -6,6 +6,12 @@
  * can download the browser builds. Skips, loudly, any engine that is not
  * installed, so a machine with Chromium alone still gets a useful run.
  *
+ * It has now been done: Windows, 2026-10-23, all three engines, 73/73 each.
+ * The 14 e2e harnesses were run separately per engine (ENGINE=firefox,
+ * ENGINE=webkit) and pass too - 601/601 on chromium and webkit, and the same
+ * minus e2e-mobile's two touch viewports on firefox, which Playwright cannot
+ * emulate there. README.md carries the table.
+ *
  * Install the engines once:   npx playwright install chromium firefox webkit
  * Then:                       node tools/smoke-all.mjs
  *
