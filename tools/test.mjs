@@ -5542,8 +5542,26 @@ G("the problem report, and the status it writes into");
      /__preErr=\[\]/.test(head)&&/addEventListener\("error"/.test(head),"");
   ok("...and gives the footer button a handler when the modules never run",
      /__crisprDesign\) return/.test(head)&&/f-report/.test(head),"");
+  const inline=head.slice(head.lastIndexOf("<script>")+8,head.lastIndexOf("</script>"));
   ok("...without an import, which is the thing it exists to survive",
-     !/\bimport\b/.test(head.slice(head.lastIndexOf("<script>"))),"");
+     !/\bimport\b/.test(inline),"");
+  /* And in plain ES5. This is the one piece of code on the page that has to
+     run when everything else has failed, including in a browser too old for
+     modules - and a parse error HERE is silent, taking the fallback with it.
+     Arrow functions, let/const and template literals are the three that would
+     be written without thinking. */
+  const es6=[["arrow function",/=>/],["let or const",/\b(?:let|const)\b/],
+             ["template literal",/`/],["optional chaining",/\?\./],
+             ["class",/\bclass\b/],["async or await",/\b(?:async|await)\b/]]
+    .filter(([,re_])=>re_.test(inline)).map(([n])=>n);
+  ok("...and in plain ES5, since a parse error here is silent",
+     es6.length===0,es6.join(", "));
+  /* navigator.clipboard does not exist on an insecure origin or in an old
+     browser, and this script must not throw while reporting that the page
+     is broken. */
+  ok("...and it checks for the clipboard before using it",
+     /if\s*\(\s*navigator\.clipboard\s*\)/.test(inline),
+     (inline.match(/navigator\.clipboard[^\n]*/)||[])[0]);
   ok("...and js/app.js no longer claims to be installed first",
      !/FIRST, before anything else can throw/.test(app),"");
 }
