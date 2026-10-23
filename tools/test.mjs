@@ -2194,10 +2194,15 @@ G("Every term exists in both languages, whichever way it is bound");
      missing.length===0,missing);
   /* A key added to both dictionaries with the French pasted into the English
      slot passes the test above and is exactly the mistake worth catching.
-     Nine entries really are the same word in both languages; they are listed
-     so the tenth has to be argued for rather than slipped in. */
+     These entries really are the same word in both languages; they are listed
+     so the next one has to be argued for rather than slipped in.
+     opt-gencode and opt-refseq joined the list when their qualifiers were
+     removed: they read "GENCODE - inclusif" and "RefSeq Curated -
+     conservateur", which asserted as a field label the very rule the Method
+     page and two tooltips were corrected for stating. A catalogue name is a
+     proper noun and the same in both languages. */
   const SAME=new Set(["tabDesign","tabPrimers","tabExc","tabBase","tabPrime","tabQpcr",
-                      "l-annot","l-rannot","f-contact"]);
+                      "l-annot","l-rannot","f-contact","opt-gencode","opt-refseq"]);
   const twins=keys.filter(k=>typeof T.fr[k]==="string"&&T.fr[k]===T.en[k]&&!SAME.has(k));
   ok(`no entry is identical in both languages beyond the ${SAME.size} that really are the same word`,
      twins.length===0,twins);
@@ -5577,9 +5582,22 @@ G("the problem report, and the status it writes into");
   /* navigator.clipboard does not exist on an insecure origin or in an old
      browser, and this script must not throw while reporting that the page
      is broken. */
-  ok("...and it checks for the clipboard before using it",
-     /if\s*\(\s*navigator\.clipboard\s*\)/.test(inline),
-     (inline.match(/navigator\.clipboard[^\n]*/)||[])[0]);
+  /* The property, not one spelling of it: navigator.clipboard does not exist
+     on an insecure origin or in an old browser, and this script must not
+     throw while reporting that the page is broken. Either shape of guard is
+     fine; writeText reached with neither is not. */
+  const clipLines=(inline.match(/[^\n]*navigator\.clipboard[^\n]*/g)||[]);
+  ok("the inline script mentions the clipboard at all",clipLines.length>0,"");
+  ok("...and never reaches writeText without testing for it first",
+     clipLines.some(l=>/if\s*\(\s*!?\s*navigator\.clipboard\s*\)/.test(l))
+       &&inline.indexOf("if(!navigator.clipboard")<inline.indexOf("clipboard.writeText"),
+     clipLines.join(" | "));
+  /* And it must say whether the copy worked. A button that silently does
+     nothing is worse than no button: the reader pastes whatever was in the
+     clipboard before and believes it is the report. */
+  ok("...and reports whether the copy succeeded",
+     /writeText\([\s\S]{0,80}\)\.then\(/.test(inline)&&/Copy failed|chou\\u00e9/.test(inline),
+     (inline.match(/writeText[\s\S]{0,120}/)||[])[0]);
   ok("...and js/app.js no longer claims to be installed first",
      !/FIRST, before anything else can throw/.test(app),"");
 }
@@ -5766,6 +5784,41 @@ G("the two transcript catalogues: a measurement, not a rule");
   const iC=tips.indexOf("const C_WIDE=CATALOGUE"), iT=tips.indexOf("const TIP={");
   ok("the catalogue names are declared before the object that interpolates them",
      iC>0&&iT>0&&iC<iT,`C_WIDE at ${iC}, TIP at ${iT}`);
+}
+
+G("the catalogue claim, wherever a reader can meet it");
+{
+  /* The Method page, two tooltips and - missed the first time - the <select>
+     options all stated the same one-directional rule about the two
+     catalogues. Fixing them one by one is how the fourth was left behind, so
+     this is written over the PROPERTY rather than over the places: no
+     sentence that names a catalogue may call either of them the inclusive or
+     the conservative one.
+     A mutation proved the need: restoring "GENCODE - inclusif" in the French
+     dictionary alone passed the whole suite, because the FR/EN twin check
+     only fires when both languages match. */
+  const texts=[];
+  const push=(where,t)=>{ if(typeof t==="string"&&t.length>3) texts.push([where,t]); };
+  for(const f of ["js/core/i18n.js","js/core/tips.js"]){
+    const src=readFileSync(f,"utf8")
+      .replace(/\/\*[\s\S]*?\*\//g,"").replace(/(?<!:)\/\/[^\n]*/g,"");
+    for(const m of src.matchAll(/(["`])((?:[^\\\n]|\\.){8,}?)\1/g)) push(f,m[2]);
+  }
+  const html=readFileSync("index.html","utf8")
+    .replace(/<!--[\s\S]*?-->/g,"").replace(/<script[\s\S]*?<\/script>/g,"");
+  for(const m of html.matchAll(/>([^<>]{8,})</g)) push("index.html",m[1]);
+  /* The scope must be non-trivial, or "nothing bad found" and "nothing looked
+     at" are the same answer. This is the shape of check that passes silently
+     when an extraction misses, so the count is asserted with the number that
+     was true when it was written. */
+  ok("the user-facing text was found at all",texts.length>400,texts.length+" strings");
+  const named=texts.filter(([,t])=>/GENCODE|RefSeq/.test(t));
+  ok("...and some of it names a catalogue",named.length>8,named.length+" sentences");
+  const RULE=/inclusif|inclusive|conservateur|conservatrice|conservative|sous-estime|surestime|understates|overstates/i;
+  const guilty=named.filter(([,t])=>RULE.test(t))
+                    .map(([w,t])=>w+": "+t.replace(/\s+/g," ").slice(0,90));
+  ok("no sentence naming a catalogue calls either one the inclusive or the conservative one",
+     guilty.length===0,guilty.join("  ||  "));
 }
 
 console.log(`\n${p}/${n} passed`);

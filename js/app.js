@@ -440,6 +440,15 @@ window.__crisprDesign = { S, chooseExon, runGene, designPrime, designPrimers, de
    is the failure nobody can describe. The two listeners in <head> cover that
    window; this call drains them and takes over. */
 installErrorCapture(window);
+/* And take back the slow-load notice if it fired while the modules were still
+   arriving. Measured at 400 kbps, this page boots cold in about 30 s, so the
+   notice in <head> WILL fire on an institutional or mobile link - and nothing
+   else ever writes this element, so without this it would stay there, red,
+   over a page that works. */
+if(window.__bootWarned){
+  const f=$("stFoot"); if(f){ f.textContent=""; f.className="status"; }
+  ["f-cite","f-build","f-cite-copy"].forEach(id=>{const e=$(id); if(e) e.hidden=false;});
+}
 /* The report is copied, never posted: this site has no server and this does
    not give it one. The reader holds the text and decides. */
 /* stFoot, not st1. These two buttons sit in the footer and have nothing to do

@@ -4,6 +4,95 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
+
+<!-- FIRST, before every stylesheet and every script on this page, and the
+     only non-module code here.
+     It was below them, and an independent review measured what that cost: a
+     404 on vendor/xlsx.bundle.js - a file this page's own comment calls "in
+     the critical path of every export" - produced a problem report saying
+     "aucune erreur". An error event on a <link> or <script> element is
+     dispatched once, while the document is parsed; a listener installed
+     afterwards never sees it, capture phase or not.
+     Everything else here is an ES module, and a module runs after parsing: a
+     module that never loads throws before js/app.js has installed anything,
+     and that is the failure nobody can describe. js/app.js drains __preErr
+     into the ring buffer and sets it to null, after which the listeners
+     below are no-ops. Kept small and in plain ES5 on purpose: it must not be
+     capable of failing itself, and it has to run in a browser too old for
+     the rest of the page. -->
+<script>
+window.__preErr=[];
+/* CAPTURE phase, and a branch for a resource. A file that fails to LOAD does
+   not fire a bubbling window error: the event is dispatched on the element
+   and reaches window only on the way down. Measured: with the default
+   bubble-phase listener the dead-page report said "none captured" while the
+   page was dead because a module had returned 404. e.target is window for a
+   thrown exception and the element for a resource. */
+addEventListener("error",function(e){ var q=window.__preErr; if(!q||q.length>8) return;
+  var t=e&&e.target;
+  if(t&&t!==window&&(t.src||t.href)){
+    q.push(["load failed","a file did not load",String(t.src||t.href)]); return; }
+  q.push(["error",(e&&e.message)||(e&&e.error&&e.error.message),
+    (e&&e.filename)?String(e.filename).split("/").pop()+":"+e.lineno:""]); },true);
+addEventListener("unhandledrejection",function(e){ var q=window.__preErr; if(!q||q.length>8) return;
+  q.push(["promise",(e&&e.reason&&(e.reason.message||e.reason))||"rejected",""]); });
+/* And if the page is still not up after a while, the footer button has no
+   handler: the reader faces a dead page with no way to say so. This gives it
+   one. Both languages, because the dictionary lives in a module that by
+   definition has not run.
+   The wording is true whether or not the page eventually arrives, and
+   js/app.js takes the notice back if it does - measured at 400 kbps, this
+   page takes about 30 s to boot cold, so a notice that could only mean
+   "broken" would be a false alarm on an institutional or mobile link, on the
+   one page with no server to correct it. */
+setTimeout(function(){
+  if(window.__crisprDesign) return;
+  window.__bootWarned=true;
+  var b=document.getElementById("f-report"), st=document.getElementById("stFoot");
+  if(st){ st.className="status err";
+    st.textContent="Le site met du temps \u00e0 charger. S'il ne s'affiche pas, le bouton "
+      +"\u00ab Copier un rapport de probl\u00e8me \u00bb ci-dessus copie ce que l'on en sait."
+      +" / The site is taking a long time to load. If it does not appear, the "
+      +"\u201cCopy a problem report\u201d button above copies what is known about it."; }
+  /* The citation promises a version that lives in a module which has not run,
+     so it would copy a line with a hole in it, under a heading ending in a
+     colon with nothing after it. */
+  var hide=["f-cite","f-build","f-cite-copy"];
+  for(var i=0;i<hide.length;i++){ var h=document.getElementById(hide[i]);
+    if(h) h.hidden=true; }
+  if(!b||b.onclick) return;
+  b.onclick=function(){
+    var q=window.__preErr||[];
+    /* origin+pathname, not href: the query string and the fragment are not
+       part of the address of a broken deploy, and js/ui/report.js strips them
+       from every other location for the same reason - this text is meant to
+       be pasted into an email. */
+    var t="crispr-design - the page did not finish loading\n"
+      +"url: "+location.origin+location.pathname+"\nbrowser: "+navigator.userAgent
+      +"\n\nErrors seen:\n"
+      +(q.length?q.map(function(x){return "  "+x[0]+": "+x[1]
+          +(x[2]?"  @ "+String(x[2]).split("?")[0].slice(0,120):"");}).join("\n")
+                :"  none captured");
+    /* A rejected write is the normal case on a browser where the document is
+       not focused or the origin is not secure. Saying "copied" over an empty
+       clipboard is what js/core/dom.js was fixed for; this must not repeat it. */
+    if(!navigator.clipboard){ show(false); return; }
+    navigator.clipboard.writeText(t).then(function(){ show(true); },
+                                         function(){ show(false); });
+    function show(ok){ if(!st) return;
+      st.className=ok?"status":"status err";
+      st.textContent=ok
+        ? "Copi\u00e9 dans le presse-papier. / Copied to clipboard."
+        : "La copie a \u00e9chou\u00e9. S\u00e9lectionnez le texte ci-dessous et faites Ctrl+C."
+          +" / Copy failed. Select the text below and press Ctrl+C.";
+      if(!ok){ var ta=document.createElement("textarea");
+        ta.readOnly=true; ta.rows=8; ta.value=t;
+        ta.style.cssText="width:100%;margin-top:8px;font:13px monospace";
+        st.parentNode.insertBefore(ta,st.nextSibling); ta.select(); } }
+  };
+},15000);
+</script>
+
 <meta name="description" content="Conception de guides ARN pour CRISPR-Cas9 : choix de l'exon sur sa biologie, scan des PAM, contrôle des off-targets via CRISPOR, amorces PCR pour Sanger et RT-qPCR. Tout tourne dans votre navigateur.">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="website">
@@ -36,54 +125,6 @@
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/app.css">
 
-<!-- The ONLY non-module script on this page, and deliberately first.
-     Everything else here is an ES module, and a module runs after the document
-     is parsed: a module that never loads - a 404 from a half-finished deploy,
-     a syntax error in a file nobody ran - throws before js/ui/report.js has
-     installed anything, and that is precisely the error no reader can
-     describe afterwards. js/app.js drains __preErr into the ring buffer and
-     sets it to null, after which the two listeners below are no-ops, so
-     nothing is counted twice and the array cannot grow without bound.
-     Kept tiny on purpose: it must not be capable of failing itself. -->
-<script>
-window.__preErr=[];
-/* CAPTURE phase, and a branch for a resource. A module that 404s - the exact
-   failure this script exists for - does not fire a bubbling window error: the
-   event is dispatched on the <script> element and only reaches window on the
-   way DOWN. Measured: with the default bubble-phase listener the dead-page
-   report said "none captured" while the page was dead because js/ui/render.js
-   had returned 404. e.target is window for a thrown exception and the element
-   for a resource, which is how the two are told apart. */
-addEventListener("error",function(e){ var q=window.__preErr; if(!q||q.length>8) return;
-  var t=e&&e.target;
-  if(t&&t!==window&&(t.src||t.href)){
-    q.push(["load failed","a file did not load",String(t.src||t.href)]); return; }
-  q.push(["error",(e&&e.message)||(e&&e.error&&e.error.message),
-    (e&&e.filename)?String(e.filename).split("/").pop()+":"+e.lineno:""]); },true);
-addEventListener("unhandledrejection",function(e){ var q=window.__preErr; if(!q||q.length>8) return;
-  q.push(["promise",(e&&e.reason&&(e.reason.message||e.reason))||"rejected",""]); });
-/* And if the application never boots at all, the footer button has no
-   handler: the reader faces a dead page with no way to say so. This gives it
-   one. Both languages, because the dictionary lives in a module that by
-   definition has not run. */
-setTimeout(function(){
-  if(window.__crisprDesign) return;
-  var b=document.getElementById("f-report"), st=document.getElementById("stFoot");
-  if(st){ st.className="status err";
-    st.textContent="Le site n'a pas fini de charger. Le bouton ci-dessus copie ce que l'on en sait."
-      +" / The site did not finish loading. The button above copies what is known about it."; }
-  if(!b||b.onclick) return;
-  b.onclick=function(){
-    var q=window.__preErr||[];
-    var t="crispr-design - the page did not finish loading\n"
-      +"url: "+location.href+"\nbrowser: "+navigator.userAgent+"\n\nErrors seen:\n"
-      +(q.length?q.map(function(x){return "  "+x[0]+": "+x[1]
-          +(x[2]?"  @ "+String(x[2]).split("?")[0].slice(0,120):"");}).join("\n")
-                :"  none captured");
-    if(navigator.clipboard) navigator.clipboard.writeText(t);
-  };
-},10000);
-</script>
 </head>
 <body>
 <header class="mast">
@@ -152,8 +193,8 @@ setTimeout(function(){
           </select></label>
         <label class="f"><span id="l-annot" data-tipkey="c.annot" tabindex="0">Annotation</span>
           <select id="annot">
-            <option value="gencode" data-i18n="opt-gencode">GENCODE — inclusif</option>
-            <option value="refseq" data-i18n="opt-refseq">RefSeq Curated — conservateur</option>
+            <option value="gencode" data-i18n="opt-gencode">GENCODE</option>
+            <option value="refseq" data-i18n="opt-refseq">RefSeq Curated</option>
           </select></label>
         <label class="f"><span id="l-n" data-tipkey="c.nkeep" tabindex="0">Guides à retenir</span>
           <select id="nGuides"><option>2</option><option selected>3</option><option>4</option></select></label>
@@ -250,8 +291,8 @@ setTimeout(function(){
         </select></label>
       <label class="f"><span id="l-rannot" data-tipkey="c.annot" tabindex="0">Annotation</span>
         <select id="revAnnot">
-          <option value="gencode" data-i18n="opt-gencode">GENCODE — inclusif</option>
-          <option value="refseq" data-i18n="opt-refseq">RefSeq Curated — conservateur</option>
+          <option value="gencode" data-i18n="opt-gencode">GENCODE</option>
+          <option value="refseq" data-i18n="opt-refseq">RefSeq Curated</option>
         </select></label>
       <label class="f"><span id="l-rev" data-tipkey="c.rev" tabindex="0">Séquence du guide</span>
         <input id="revSeq" placeholder="GAACTTGGTCTAATGCCATT" autocomplete="off" spellcheck="false" style="font-family:var(--font-mono);letter-spacing:.05em"></label>
@@ -507,7 +548,6 @@ setTimeout(function(){
   <p id="m-p5">Chaque terme est normalisé entre 0 et 1, <b>relativement aux guides survivants de cette liste</b> : 100 signifie « le meilleur d'ici », pas « bon dans l'absolu ». <code>RS2</code> est le score Doench 2016 / Rule Set 2 rendu par CRISPOR. <code>CFD</code> est le score de spécificité CFD, pour <i>Cutting Frequency Determination</i> (Doench 2016). <code>OOF</code> est le score out-of-frame de Bae, calculé ici à la cassure. Les poids viennent de 40/25/20 renormalisés à 100 après le retrait de deux termes : <code>EXON</code> était identique pour tous les guides d'un même exon et ne classait donc rien, et <code>CONC</code> départageait selon une présélection que le classement reproduit déjà.</p>
   <p id="m-p6"><b>Ce que ce score ne vaut pas.</b> Les modèles on-target corrèlent avec le clivage mesuré à un Spearman d’environ 0,4 en contexte réaliste, et ne se transfèrent pas d’un contexte de délivrance à un autre. Ce n’est plus seulement une citation : la section « Ce que vaut ce classement », plus bas, le mesure sur des données publiées avec le code livré ici, et retombe au même endroit. Les poids ci-dessus restent défendables plutôt que dérivés : rien n’établit que cette pondération soit la meilleure, et la mesure en dit même le contraire sur l’un de ses termes. Traitez le classement comme une présélection et commandez au moins trois guides par gène.</p>
 
-
   <h2 id="m-h13">Ce que vaut ce classement, mesuré</h2>
   <p id="m-p23">Cette page a longtemps listé un manque au-dessus des autres : aucune efficacité mesurée ne remontait vers le score, donc les poids restaient défendables sans être validés. Il n’y avait rien à attendre — les mesures sont publiées. Haeussler et al. 2016 les ont rassemblées pour évaluer les prédicteurs sur lesquels ce site s’appuie, et leurs tables sont publiques. Le script <code>tools/validate-eff.mjs</code> rejoue cette évaluation avec les modules livrés ici, sur <b>18 568 guides</b> répartis sur 11 jeux de données. Il commence par reproduire 9 des corrélations déjà publiées à moins de 0,001 près : un calcul incapable de retomber sur un chiffre connu n’a pas à en annoncer un nouveau.</p>
   <p id="m-p24"><b>Le résultat.</b> Sur les 5 cribles lentiviraux U6 en cellules de mammifère — le contexte pour lequel ce site est fait, 11 405 guides — le score S classe à un Spearman de <b>0,38</b>, contre 0,41 pour le Rule Set 2 seul. Sur les 4 jeux en transcription T7 in vitro, chez le poisson et le ver, 0,24 et 0,25. Lisez ces chiffres tels quels : une corrélation autour de 0,38 porte une information réelle mais faible. C’est une présélection, pas un verdict. Le terme CFD est absent de tous ces chiffres, car il demande un alignement sur le génome entier qu’aucun calcul hors ligne ne peut faire.</p>
@@ -615,7 +655,7 @@ setTimeout(function(){
   <span id="f-contact-lead" class="credit">Pour toute remarque, n'hésitez pas à me contacter :</span>
   <a id="f-contact" class="credit" href="#">Contact</a>
   <button id="f-report" class="btn ghost" type="button" style="margin-top:8px;align-self:flex-start">Copier un rapport de problème</button>
-  <span id="f-report-h" class="credit">Le rapport contient la version du site, votre navigateur, l'onglet ouvert, les réglages de la recherche en cours — dont le gène saisi —, le nom des fichiers CRISPOR chargés et les erreurs rencontrées. Rien n'est envoyé : il est copié dans votre presse-papiers, à vous de le relire, d'en retirer ce que vous souhaitez, et de le joindre à votre message.</span>
+  <span id="f-report-h" class="credit">Le rapport contient la version du site, votre navigateur, la langue, l'onglet ouvert, les réglages et le résultat de la recherche en cours (dont le gène saisi, l'exon retenu et sa position sur le génome), le gène de chaque autre onglet ayant un résultat, le nom des fichiers CRISPOR chargés et les erreurs rencontrées. Rien n'est envoyé : il est copié dans votre presse-papiers, à vous de le relire, d'en retirer ce que vous souhaitez, et de le joindre à votre message.</span>
   <!-- The footer's own status. The two buttons above used to write into the
        step-1 status, which destroyed the error the reader pressed them to
        report. -->

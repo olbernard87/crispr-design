@@ -47,10 +47,18 @@ add("the fallback's delay is read from the page, not typed here",
 
 /* One module can be made to 404, which is what a half-finished deploy looks
    like from the browser's side. */
-async function session(breakPath){
+async function session(breakPath,slowPath,slowMs){
   const srv=http.createServer((q,r)=>{
     let f=decodeURIComponent(q.url.split("?")[0]); if(f==="/")f="/index.html";
     if(breakPath&&f===breakPath){ r.writeHead(404); return r.end("gone"); }
+    /* A file served LATE rather than not at all. Reviewer-measured: cold at
+       400 kbps this page boots in about 30 s, so the notice fires on a link
+       that is merely slow, and nothing else ever writes that element. */
+    if(slowPath&&f===slowPath){
+      const p2=path.join(ROOT,f), body=fs.readFileSync(p2);
+      return setTimeout(()=>{ r.writeHead(200,{"content-type":"text/javascript"});
+        r.end(body); }, slowMs||DELAY+2500);
+    }
     const p=path.join(ROOT,f);
     if(!p.startsWith(ROOT)||!fs.existsSync(p)||!fs.statSync(p).isFile()){
       r.writeHead(404); return r.end(); }
@@ -65,8 +73,9 @@ async function session(breakPath){
          {origin:`http://localhost:${PORT}`}); }catch(e){ /* not every engine */ }
   const pg=await ctx.newPage();
   await pg.route("**",r=>r.request().url().includes(`:${PORT}`)?r.continue():r.abort());
-  await pg.goto(`http://localhost:${PORT}/index.html`,{waitUntil:"load"});
-  await pg.waitForTimeout(DELAY+1500);
+  await pg.goto(`http://localhost:${PORT}/index.html`,{waitUntil:"load"})
+    .catch(()=>{});                       // a slow module can outlast "load"
+  await pg.waitForTimeout(DELAY+(slowPath?5000:1500));
   const out=await pg.evaluate(async()=>{
     const sf=document.getElementById("stFoot");
     const btn=document.getElementById("f-report");
@@ -82,6 +91,8 @@ async function session(breakPath){
     if(btn&&btn.onclick){ btn.click(); await new Promise(r=>setTimeout(r,250));
       try{ copied=await navigator.clipboard.readText(); }catch(e){ copied=null; } }
     return {booted:!!window.__crisprDesign,
+            warned:!!window.__bootWarned,
+            citeHidden:!!(document.getElementById("f-cite")||{}).hidden,
             pre:window.__preErr===null?"drained":(window.__preErr||[]).length,
             foot, footErr,
             handler:!!(btn&&btn.onclick),
@@ -114,8 +125,18 @@ async function session(breakPath){
   const dead=await session("/js/app.js");
   add("a missing entry module leaves the application unbooted",!dead.booted,dead);
   add("...the page says so, in both languages, since the dictionary never ran",
-      dead.footErr&&/n'a pas fini/.test(dead.foot)&&/did not finish/.test(dead.foot),
+      dead.footErr&&/met du temps/.test(dead.foot)&&/taking a long time/.test(dead.foot),
       dead.foot.slice(0,160));
+  /* Which button. There are two in that footer and the notice used to say
+     "le bouton ci-dessus", singular. */
+  add("...naming which of the two buttons to press",
+      /Copier un rapport/.test(dead.foot)&&/Copy a problem report/.test(dead.foot),
+      dead.foot.slice(0,200));
+  /* The citation promises a version that lives in a module which never ran:
+     it would copy a line with a hole in it, under a heading ending in a
+     colon with nothing after it. */
+  add("...and the citation block is hidden rather than left half-empty",
+      dead.citeHidden,{citeHidden:dead.citeHidden});
   add("...the footer button is wired even though js/app.js never ran",
       dead.handler,dead);
   add("...and it copies a report naming the file that failed",
@@ -135,6 +156,39 @@ async function session(breakPath){
   add("...and is reported too",
       !!dead.copied&&/load failed/.test(dead.copied),
       (dead.copied||"(nothing copied)").slice(0,200));
+}
+
+/* ---------- the page boots, but a RESOURCE beside it did not -----------
+ * The Excel library and the two stylesheets load before any module. The
+ * inline script used to sit below them, so a 404 on vendor/xlsx.bundle.js -
+ * which index.html's own comment calls "in the critical path of every export
+ * and of reading every CRISPOR file" - produced a problem report that said
+ * there had been no errors. The failure is invisible at run time too:
+ * js/app.js catches the export throw and only says "download blocked".
+ * So the reader gets a blocked export, an unstyled page, and a report
+ * claiming nothing went wrong. */
+for(const [file,what] of [["/vendor/xlsx.bundle.js","the Excel library"],
+                          ["/css/app.css","the stylesheet"]]){
+  const r=await session(file,null,null);
+  add(`a 404 on ${what} does not stop the page booting`,r.booted,
+      {booted:r.booted,file});
+  add(`...and the problem report names it instead of saying there were none`,
+      !!r.copied&&/load failed/.test(r.copied)
+        &&r.copied.indexOf(file.split("/").pop())>0,
+      (r.copied||"(nothing copied)").slice(-220));
+}
+
+/* ---------- a page that is merely SLOW ---------- */
+{
+  const late=await session(null,"/js/app.js",null);
+  add("a page whose entry module arrives late still boots",late.booted,late);
+  add("...the notice did fire while it was still arriving",late.warned,late);
+  /* And is taken back. A banner that was true at 15 s and false at 20 is
+     worse than none, on the one page with no server to correct it. */
+  add("...and is taken back once the modules arrive",
+      !late.footErr&&!/met du temps|taking a long time/.test(late.foot),
+      {foot:late.foot.slice(0,120),footErr:late.footErr});
+  add("...with the citation block put back",!late.citeHidden,late);
 }
 
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);
