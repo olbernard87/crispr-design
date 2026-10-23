@@ -104,9 +104,18 @@ const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
    as four unrelated-looking failures (an empty fixture) and then killed the
    harness before its own error assertions could run. The cause was in the
    page the whole time; nothing was asking the page for it. */
-await pg.addInitScript(()=>{ window.__rej=[];
-  addEventListener("unhandledrejection",e=>window.__rej.push(
-    String((e.reason&&(e.reason.stack||e.reason.message))||e.reason).slice(0,400))); });
+const rejected=[];
+/* Collected in NODE, not in the page. addInitScript re-runs on every
+   document, so an array living on window was emptied by each navigation and
+   read once, at the end: a rejection on the first page of a run that
+   navigates - which several of these harnesses do, dozens of times - was
+   gone before anything looked. Proven by a mutation that rejected on the
+   first load only; the assertion passed while the rejection had happened. */
+await pg.exposeFunction("__rejSink",s=>{rejected.push(String(s));});
+await pg.addInitScript(()=>{
+  addEventListener("unhandledrejection",e=>{
+    try{ window.__rejSink(String((e.reason&&(e.reason.stack||e.reason.message))
+                                 ||e.reason).slice(0,400)); }catch(_){} }); });
 
 /* ---------------- run one case ---------------- */
 async function runCase({label,minus,kind,cdsIdx,altCds,insCds,delN,pam:pamKind='NGG'}){
@@ -434,8 +443,8 @@ for(const minus of [false,true]){
 
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
 /* And nothing rejected, asked of the page itself. */
-{ const rej=await pg.evaluate(()=>window.__rej||[]);
-  add("no promise rejected unhandled",rej.length===0,rej.slice(0,3)); }
+add("no promise rejected unhandled, on any document this run visited",
+    rejected.length===0,rejected.slice(0,3));
 
 await browser.close(); srv.close();
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);

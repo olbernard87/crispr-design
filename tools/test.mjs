@@ -2083,6 +2083,7 @@ G("The Méthode page describes the tool that exists");
                   C_WIDE_R:CATALOGUE.wideRefseq,
                   C_DEEP:CATALOGUE.deepGene, C_DEEP_R:CATALOGUE.deepRefseq,
                   C_DEEP_G:CATALOGUE.deepGencode, C_ON:CATALOGUE.on,
+                  C_GENOME:CATALOGUE.genome,
                   W_CFD:WEIGHTS.cfd,
                   GC_LO:GC_COMFORT[0], GC_HI:GC_COMFORT[1],
                   GC_LO2:GC_COMFORT[0], GC_HI2:GC_COMFORT[1],
@@ -2824,12 +2825,37 @@ G("The repository names its author once, and does not narrate him");
     ["js/app.js",      "the Apache copyright header on the entry point"],
     ["js/core/i18n.js","the same credit, as the dictionary entry f-credit"],
     ["tools/test.mjs", "this check, and the one that asserts the credit"],
+    /* Found the moment the scan was widened to the whole repository, and both
+       are bylines by definition: a citation file exists to name the author,
+       and an Apache NOTICE exists to carry the attribution. */
+    ["CITATION.cff",   "the citation file, whose purpose is to name the author"],
+    ["NOTICE",         "the Apache 2.0 attribution notice"],
   ];
   const walk=d=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
     e.isDirectory()&&!["node_modules",".git","vendor"].includes(e.name)
       ? walk(d+"/"+e.name)
       : (/\.(js|mjs|html|md)$/.test(e.name)?[d+"/"+e.name]:[]));
-  const files=["README.md","index.html"].concat(walk("js")).concat(walk("tools"));
+  /* THE WHOLE TRACKED REPOSITORY, not js/ and tools/ and two files.
+     A review put the author's name, with a sentence naming a patient sample,
+     at the top of verify.js and in a VALIDATION.md comment: 1094 assertions
+     passed. The sibling check two blocks down - the one that scrubs gene
+     symbols - already walks verify.js, so the two disagreed about what the
+     repository is, and the privacy-sensitive one had the smaller scope.
+     Built from the directory rather than from a list, so a file added later
+     is covered without anyone remembering to add it. */
+  const ROOT_FILES=readdirSync(".",{withFileTypes:true})
+    .filter(e=>e.isFile()&&/\.(js|mjs|html|md|cff|ps1|json|txt)$/.test(e.name))
+    .map(e=>e.name)
+    .concat(existsSync("NOTICE")?["NOTICE"]:[])
+    .filter(f=>f!=="package-lock.json");
+  const files=ROOT_FILES.concat(walk("js")).concat(walk("tools"))
+    .concat(existsSync("css")?walk("css"):[]);
+  /* The scope, asserted with the number that was true when it was written:
+     "nothing found" and "nothing looked at" are otherwise the same answer. */
+  ok("the byline scan covers the repository",files.length>45,files.length+" files");
+  for(const must of ["verify.js","VALIDATION.md","ARCHITECTURE.md","NOTICE","CITATION.cff"])
+    ok(`...including ${must}`,files.includes(must)||files.includes("./"+must),
+       files.slice(0,8).join(", "));
   const found=files.filter(f=>{
     try{ return readFileSync(f,"utf8").includes(AUTHOR); }catch(e){ return false; }
   });
@@ -5838,6 +5864,40 @@ G("the two transcript catalogues: a measurement, not a rule");
   ok("...on transcripts of different exon counts, which is why it shifts",
      CATALOGUE.jCanonExons!==CATALOGUE.jOtherExons,
      `${CATALOGUE.jCanonExons} vs ${CATALOGUE.jOtherExons}`);
+  /* ARITHMETIC, not just shape. A review mutated these constants to
+     jOtherLo:5, jOtherHi:6 on a transcript of jOtherExons:2 - exon 5-6 of a
+     two-exon transcript, which cannot exist - and the suite accepted it,
+     because every assertion here compared the numbers to each other and none
+     of them to the thing being described. A junction index has to fit inside
+     its own transcript. */
+  for(const [who,lo,hi,nx] of [["the canonical transcript",
+        CATALOGUE.jCanonLo,CATALOGUE.jCanonHi,CATALOGUE.jCanonExons],
+      ["the other transcript",
+        CATALOGUE.jOtherLo,CATALOGUE.jOtherHi,CATALOGUE.jOtherExons]]){
+    ok(`...the junction fits inside ${who}`,
+       lo>=1&&hi<=nx&&nx>=2,`exon ${lo}-${hi} of ${nx}`);
+  }
+  /* And a gene has at least one transcript in a catalogue that lists it: a
+     count of zero would mean the gene is absent, which is a different
+     statement from "fewer". */
+  for(const [who,n] of [["CFTR in GENCODE",CATALOGUE.wideGencode],
+                        ["CFTR in RefSeq",CATALOGUE.wideRefseq],
+                        ["BRCA1 in RefSeq",CATALOGUE.deepRefseq],
+                        ["BRCA1 in GENCODE",CATALOGUE.deepGencode]])
+    ok(`...and ${who} is counted, not absent`,Number.isInteger(n)&&n>=1,String(n));
+  /* The offset between the two numberings cannot exceed what the difference
+     in exon counts allows at one end plus the other: a shift of k means the
+     second transcript is missing k exons upstream of the junction, so k must
+     be less than its own exon count. */
+  ok("...and the shift is smaller than the transcript it shifts within",
+     Math.abs(CATALOGUE.jCanonLo-CATALOGUE.jOtherLo)<CATALOGUE.jOtherExons,
+     `shift ${CATALOGUE.jCanonLo-CATALOGUE.jOtherLo} in ${CATALOGUE.jOtherExons} exons`);
+  /* The assembly belongs in the sentence, not only in the constant: the site
+     serves mm39 and rn7, and a mouse reader meeting a human figure beside
+     their own transcript count has nothing to tell them apart. */
+  ok("...and the assembly reaches the sentence, not just the constant",
+     /\$\{C_GENOME\}/.test(tips)&&html.includes(CATALOGUE.genome),
+     CATALOGUE.genome);
   ok("...both of them RefSeq accessions a reader can look up",
      /^NM_\d+\.\d+$/.test(CATALOGUE.jCanon)&&/^NM_\d+\.\d+$/.test(CATALOGUE.jOther),
      CATALOGUE.jCanon+" / "+CATALOGUE.jOther);

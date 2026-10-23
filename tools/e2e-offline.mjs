@@ -89,12 +89,16 @@ async function session(fail,afterFirst,noClick){
   const browser=await pw[ENGINE].launch();
   const pg=await browser.newPage();
   const errs=[]; pg.on("pageerror",e=>errs.push(String(e.stack||e.message).slice(0,300)));
-  /* Unhandled rejections, collected IN the page. It matters most here: every
-     case in this file makes UCSC fail on purpose, so a failure the code does
-     NOT catch looks exactly like one it does. */
-  await pg.addInitScript(()=>{ window.__rej=[];
-    addEventListener("unhandledrejection",e=>window.__rej.push(
-      String((e.reason&&(e.reason.stack||e.reason.message))||e.reason).slice(0,400))); });
+  /* Unhandled rejections, collected in NODE: an array on window is emptied by
+     every navigation. It matters most here, because every case in this file
+     makes UCSC fail on purpose, so a failure the code does NOT catch looks
+     exactly like one it does. */
+  const rejected=[];
+  await pg.exposeFunction("__rejSink",x=>{rejected.push(String(x));});
+  await pg.addInitScript(()=>{
+    addEventListener("unhandledrejection",e=>{
+      try{ window.__rejSink(String((e.reason&&(e.reason.stack||e.reason.message))
+                                   ||e.reason).slice(0,400)); }catch(_){} }); });
   await stubPartial(pg,{fail,afterFirst});
   await stubXlsx(pg);
   await pg.goto(`http://localhost:${PORT}/index.html`,{waitUntil:"load"});
@@ -115,11 +119,11 @@ async function session(fail,afterFirst,noClick){
       await new Promise(r=>setTimeout(r,400));
     });
   }
-  return {browser,pg,errs};
+  return {browser,pg,errs,rejected};
 }
 
 for(const fail of ["search","track","sequence"]){
-  const {browser,pg,errs}=await session(fail);
+  const {browser,pg,errs,rejected}=await session(fail);
   const read=()=>pg.evaluate(()=>({
     status:[...document.querySelectorAll(".say,[id^=st]")]
       .map(e=>e.textContent.replace(/\s+/g," ").trim()).filter(Boolean).join(" | "),
@@ -157,9 +161,8 @@ for(const fail of ["search","track","sequence"]){
         /UCSC/.test(en.crispor)&&/retry|réessayer/i.test(en.crispor),
         en.crispor.slice(0,200));
   }
-  { const rej=await pg.evaluate(()=>window.__rej||[]);
-    add(`...and nothing rejected unhandled${fail?" ("+fail+")":""}`,
-        rej.length===0,rej.slice(0,2)); }
+  add(`...and nothing rejected unhandled${fail?" ("+fail+")":""}`,
+      rejected.length===0,rejected.slice(0,2));
   await browser.close();
 }
 
@@ -176,7 +179,7 @@ for(const fail of ["search","track","sequence"]){
      fetched - js/data/cache.js memoises by URL, so re-clicking the exon
      already loaded is served from the cache and proves nothing. The first
      version of this case did exactly that and passed on a success. */
-  const {browser,pg,errs}=await session("sequence",true,true);
+  const {browser,pg,errs,rejected}=await session("sequence",true,true);
   const st=await pg.evaluate(async()=>{
     const S=window.__crisprDesign.S;
     const first={exon:S.exon&&S.exon.n,seqLen:S.seq?S.seq.length:0,start:S.seqStart};
@@ -204,9 +207,8 @@ for(const fail of ["search","track","sequence"]){
   add("...with no guide left over from the exon before",
       st.now.guides===0,st.now.guides);
   add("...and still no uncaught exception",errs.length===0,errs.slice(0,2));
-  { const rej=await pg.evaluate(()=>window.__rej||[]);
-    add("...and nothing rejected unhandled on the second exon either",
-        rej.length===0,rej.slice(0,2)); }
+  add("...and nothing rejected unhandled on the second exon either",
+      rejected.length===0,rejected.slice(0,2));
   await browser.close();
 }
 
@@ -234,9 +236,12 @@ for(const fail of ["search","track","sequence"]){
          {origin:`http://localhost:${PORT}`}); }catch(e){ /* not every engine */ }
   const pg=await ctx.newPage();
   const errs=[]; pg.on("pageerror",e=>errs.push(String(e.stack||e.message).slice(0,300)));
-  await pg.addInitScript(()=>{ window.__rej=[];
-    addEventListener("unhandledrejection",e=>window.__rej.push(
-      String((e.reason&&(e.reason.stack||e.reason.message))||e.reason).slice(0,400))); });
+  const rejected2=[];
+  await pg.exposeFunction("__rejSink",x=>{rejected2.push(String(x));});
+  await pg.addInitScript(()=>{
+    addEventListener("unhandledrejection",e=>{
+      try{ window.__rejSink(String((e.reason&&(e.reason.stack||e.reason.message))
+                                   ||e.reason).slice(0,400)); }catch(_){} }); });
   await stubPartial(pg,{fail:null,afterFirst:false});
   await stubXlsx(pg);
   await pg.goto(`http://localhost:${PORT}/index.html`,{waitUntil:"load"});
@@ -287,9 +292,8 @@ for(const fail of ["search","track","sequence"]){
   add("...so no button offers the previous gene's bases for copying",
       st.copyButton===false&&st.clip===null,{button:st.copyButton,clip:st.clip});
   add("...with no uncaught exception",errs.length===0,errs.slice(0,2));
-  { const rej=await pg.evaluate(()=>window.__rej||[]);
-    add("...and nothing rejected unhandled on the gene change",
-        rej.length===0,rej.slice(0,2)); }
+  add("...and nothing rejected unhandled on the gene change",
+      rejected2.length===0,rejected2.slice(0,2));
   await browser.close();
 }
 

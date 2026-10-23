@@ -52,13 +52,17 @@ const browser=await pw[ENGINE].launch();
 async function measure(ctx,label){
   const pg=await browser.newPage(ctx);
   const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
-  /* Unhandled rejections, collected IN the page and returned per viewport
-     since each one gets its own page here. Chromium also reports one as a
-     "pageerror", so this overlaps there; the hook is engine behaviour and
+  /* Unhandled rejections, collected in NODE and returned per viewport since
+     each one gets its own page here. An array on window is emptied by every
+     navigation; this one is not. Chromium also reports a rejection as a
+     "pageerror", so the two overlap there - the hook is engine behaviour and
      this is the event itself, which every engine fires. */
-  await pg.addInitScript(()=>{ window.__rej=[];
-    addEventListener("unhandledrejection",e=>window.__rej.push(
-      String((e.reason&&(e.reason.stack||e.reason.message))||e.reason).slice(0,400))); });
+  const rej=[];
+  await pg.exposeFunction("__rejSink",x=>{rej.push(String(x));});
+  await pg.addInitScript(()=>{
+    addEventListener("unhandledrejection",e=>{
+      try{ window.__rejSink(String((e.reason&&(e.reason.stack||e.reason.message))
+                                   ||e.reason).slice(0,400)); }catch(_){} }); });
   await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
   // Every tab, so nothing is measured on a page that never rendered.
   await pg.evaluate(()=>document.querySelectorAll("[data-tab]").forEach(t=>t.click()));
@@ -84,9 +88,6 @@ async function measure(ctx,label){
     return {vw,scrollW:D.scrollWidth,past:[...new Set(past)].slice(0,6),small,lede,tab,field,
             fieldFs:parseFloat(getComputedStyle(document.getElementById("gene")).fontSize)};
   });
-  /* Read BEFORE the page is closed, which is the whole reason this is not a
-     one-liner at the end of the file: each viewport gets its own page here. */
-  const rej=await pg.evaluate(()=>window.__rej||[]);
   await pg.close();
   return {r,errs,rej};
 }

@@ -72,9 +72,18 @@ const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
    as four unrelated-looking failures (an empty fixture) and then killed the
    harness before its own error assertions could run. The cause was in the
    page the whole time; nothing was asking the page for it. */
-await pg.addInitScript(()=>{ window.__rej=[];
-  addEventListener("unhandledrejection",e=>window.__rej.push(
-    String((e.reason&&(e.reason.stack||e.reason.message))||e.reason).slice(0,400))); });
+const rejected=[];
+/* Collected in NODE, not in the page. addInitScript re-runs on every
+   document, so an array living on window was emptied by each navigation and
+   read once, at the end: a rejection on the first page of a run that
+   navigates - which several of these harnesses do, dozens of times - was
+   gone before anything looked. Proven by a mutation that rejected on the
+   first load only; the assertion passed while the rejection had happened. */
+await pg.exposeFunction("__rejSink",s=>{rejected.push(String(s));});
+await pg.addInitScript(()=>{
+  addEventListener("unhandledrejection",e=>{
+    try{ window.__rejSink(String((e.reason&&(e.reason.stack||e.reason.message))
+                                 ||e.reason).slice(0,400)); }catch(_){} }); });
 /* No network: the page must not reach UCSC to show a tooltip, and if it tried
    the harness would be measuring a timeout rather than a rendering. */
 await pg.addInitScript(()=>{ window.fetch=async()=>({ok:false,status:504,json:async()=>({})}); });
@@ -302,8 +311,18 @@ await pg.setViewportSize({width:1280,height:949});
         inP(C.wideGencode)&&inP(C.wideRefseq)&&inP(C.deepRefseq)&&inP(C.deepGencode),
         {want:[C.wideGencode,C.wideRefseq,C.deepRefseq,C.deepGencode],
          text:cat.p2b.slice(0,220)});
-    add(`${lang}: ...and the day they were read`,inP(C.on),
-        {on:C.on,text:cat.p2b.slice(-120)});
+    /* The same day, in each language's own form. English keeps the ISO
+       string the constant holds; French writes it the French way, because
+       "mesuré le 2026-10-23" is not how a date is written after "le". Both
+       are derived from the constant, so neither can drift from it. */
+    const iso=String(C.on), [yy,mm,dd]=iso.split("-");
+    const wanted=lang==="fr"?`${dd}/${mm}/${yy}`:iso;
+    add(`${lang}: ...and the day they were read, written the ${lang} way`,
+        cat.p2b.includes(wanted),{wanted,text:cat.p2b.slice(-140)});
+    /* And the assembly beside it: the site serves mm39 and rn7, and a human
+       count with no marker is a trap for a mouse reader. */
+    add(`${lang}: ...on a named assembly`,cat.p2b.includes(String(C.genome)),
+        {genome:C.genome,text:cat.p2b.slice(-140)});
     /* The claim itself: a reader must not be told one catalogue is the
        fuller one. Both directions are in the paragraph, so neither word
        belongs in it. */
@@ -321,8 +340,8 @@ await pg.setViewportSize({width:1280,height:949});
 add("no uncaught exception",errs.length===0,errs.slice(0,3));
 
 /* And nothing rejected, asked of the page itself. */
-{ const rej=await pg.evaluate(()=>window.__rej||[]);
-  add("no promise rejected unhandled",rej.length===0,rej.slice(0,3)); }
+add("no promise rejected unhandled, on any document this run visited",
+    rejected.length===0,rejected.slice(0,3));
 
 await browser.close(); srv.close();
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);

@@ -54,9 +54,18 @@ pg.on("pageerror",e=>crashes.push(String(e.stack||e.message).slice(0,500)));
    as four unrelated-looking failures (an empty fixture) and then killed the
    harness before its own error assertions could run. The cause was in the
    page the whole time; nothing was asking the page for it. */
-await pg.addInitScript(()=>{ window.__rej=[];
-  addEventListener("unhandledrejection",e=>window.__rej.push(
-    String((e.reason&&(e.reason.stack||e.reason.message))||e.reason).slice(0,400))); });
+const rejected=[];
+/* Collected in NODE, not in the page. addInitScript re-runs on every
+   document, so an array living on window was emptied by each navigation and
+   read once, at the end: a rejection on the first page of a run that
+   navigates - which several of these harnesses do, dozens of times - was
+   gone before anything looked. Proven by a mutation that rejected on the
+   first load only; the assertion passed while the rejection had happened. */
+await pg.exposeFunction("__rejSink",s=>{rejected.push(String(s));});
+await pg.addInitScript(()=>{
+  addEventListener("unhandledrejection",e=>{
+    try{ window.__rejSink(String((e.reason&&(e.reason.stack||e.reason.message))
+                                 ||e.reason).slice(0,400)); }catch(_){} }); });
 pg.on("console",m=>{ if(m.type()==="error"){
   (/ERR_FAILED|ERR_BLOCKED|net::/.test(m.text())?noise:crashes).push(m.text()); }});
 await pg.route("**", r => r.request().url().startsWith("http://localhost:8099") ? r.continue() : r.abort());
@@ -721,8 +730,8 @@ add("...and the CRISPOR box says what happened instead of keeping stale text",
 add("no uncaught exception",crashes.length===0,crashes);
 
 /* And nothing rejected, asked of the page itself. */
-{ const rej=await pg.evaluate(()=>window.__rej||[]);
-  add("no promise rejected unhandled",rej.length===0,rej.slice(0,3)); }
+add("no promise rejected unhandled, on any document this run visited",
+    rejected.length===0,rejected.slice(0,3));
 
 await b.close(); srv.close();
 const bad=checks.filter(c=>!c.ok);
