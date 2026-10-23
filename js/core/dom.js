@@ -57,6 +57,20 @@ export function relabelSay(){
    miss when the wording changes, and preference is that a term changed
    anywhere is changed everywhere. One function, one pair of strings. It is
    a thunk, so say() re-runs it on a language switch like any other. */
+/* The LOCAL day, and the local minute. toISOString() is UTC: a run at 00:30
+   in Paris was stamped with the PREVIOUS day, under headers that read "day
+   UCSC was read" and "exported on" - a date a reader is meant to be able to
+   go back to. Nine call sites each wrote the expression out again, so each
+   one carried the same defect and any fix would have had to be made nine
+   times. The hours are deliberately absent from today(): a day is what the
+   UCSC read can honestly claim, since the API serves the current track and
+   does not report its version. */
+const p2=n=>String(n).padStart(2,"0");
+export const today=(d=new Date())=>
+  d.getFullYear()+"-"+p2(d.getMonth()+1)+"-"+p2(d.getDate());
+export const nowStamp=()=>{const d=new Date();
+  return today(d)+" "+p2(d.getHours())+":"+p2(d.getMinutes());};
+
 export const needGene=id=>say(id,(fr)=>fr?"Renseignez un g\u00e8ne.":"Enter a gene.",true);
 
 /* One HTML escaper. There were two: js/ui/render.js escaped & " < > and

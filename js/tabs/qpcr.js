@@ -12,7 +12,7 @@ import {RC} from "../bio/seq.js";
 import {chip, legend as glLegend} from "../core/glossary.js";
 import {END_RUN_MIN} from "../bio/primers.js";
 import {identifySite} from "../bio/nucleases.js";
-import {$, copy, needGene, say} from "../core/dom.js";
+import {$, copy, needGene, say, today} from "../core/dom.js";
 import {F, L, T, bp, coord, qty, siteCompat, siteGeom, siteWhy} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
@@ -648,7 +648,7 @@ export function renderQpcr(){
       [fr?"Nucléases compatibles":"Compatible nucleases",Q.site?Q.site.labels.join(", "):""],
       [fr?"Chimie":"Chemistry",Q.chem==="probe"?"TaqMan":"SYBR Green"],
       [fr?"Source":"Source","crispr-design.fr"],
-      [fr?"Date":"Date",new Date().toISOString().slice(0,10)]];
+      [fr?"Date":"Date",today()]];
     const wb=XLSX.utils.book_new();
     const body=rows.concat(ctx);
     const gl=glossaryBlock(used,fr,body.length);

@@ -53,6 +53,7 @@ import {BE_EDITOR,BE_WINDOW} from "../js/tabs/base.js";
 import {CFD_MIN, TIER_NOISE, VALIDATION, scoreSet, WEIGHTS, setAside} from "../js/bio/score.js";
 import {chips} from "../js/data/variants.js";
 import {existsSync, readFileSync, readdirSync} from "fs";
+import {execFileSync} from "child_process";
 import {buildHash,storedVersion,pkgVersion} from "./stamp.mjs";
 import {RC as RC2, baeSplit} from "../js/bio/seq.js";
 import {T} from "../js/core/i18n.js";
@@ -1391,11 +1392,30 @@ ok("the paralogue NAMES reach the file, not just the count",
        blank[1][iD]==="",blank[1][iD]); }
   /* A new gene clears it, or a failure between the click and the fetch would
      leave an export stamped with the previous gene's read date - a date that
-     is not wrong in form, only about something else. */
-  ok("...and the flow clears the read date when a new gene is started",
-     /S\.exon=null;S\.guides=\[\];S\.final=\[\];S\.fetched=null;/
-       .test(readFileSync("js/flow.js","utf8")),
-     (readFileSync("js/flow.js","utf8").match(/[^\n]*S\.exon=null;[^\n]*/)||[])[0]);
+     is not wrong in form, only about something else.
+     Checked against the CODE rather than against a quoted line: every field
+     runGene() goes on to set must be cleared first, which is the rule that
+     was broken when S.fetched was cleared and its eight companions were not.
+     A guard that quotes one line passes the moment the line is reformatted
+     and says nothing about the field added next to it. */
+  { const flow=readFileSync("js/flow.js","utf8");
+    const clear=(flow.match(/function clearGeneModel\(\)\{([\s\S]*?)\n\}/)||["",""])[1];
+    ok("the flow has one place that clears what a gene change invalidates",
+       clear.length>40,clear.slice(0,80));
+    /* The body of runGene, from its try to the end of the function. */
+    const run=flow.slice(flow.indexOf("export async function runGene()"));
+    const body=run.slice(0,run.indexOf("\nexport ",10)>0?run.indexOf("\nexport ",10):run.length);
+    const set=[...new Set([...body.matchAll(/\bS\.([a-zA-Z]+)\s*=(?!=)/g)].map(m=>m[1]))]
+      .filter(k=>k!=="cfg");          // cfg is rebuilt from the form on the line above
+    const missed=set.filter(k=>!new RegExp("S\\."+k+"\\s*=").test(clear));
+    ok("...and it clears every field the search goes on to set",
+       missed.length===0,"not cleared: "+missed.join(", "));
+    ok("...the read date among them",/S\.fetched\s*=\s*null/.test(clear),clear);
+    /* And the screen is redrawn from the cleared state: an exon list left on
+       screen belongs to the gene that is no longer being searched for. */
+    ok("...and the exon list and the ranking are redrawn from it",
+       /clearGeneModel\(\);\s*renderFinal\(\);\s*renderExons\(\)/.test(flow),
+       (flow.match(/clearGeneModel\(\);[^\n]*/)||[])[0]); }
 }
 
 /* The Design sheet once set column widths by hard-coded index, so inserting
@@ -5488,6 +5508,50 @@ G("the problem report, and the status it writes into");
      !/\bimport\b/.test(head.slice(head.lastIndexOf("<script>"))),"");
   ok("...and js/app.js no longer claims to be installed first",
      !/FIRST, before anything else can throw/.test(app),"");
+}
+
+G("dates: the local day, not the UTC one");
+{
+  /* toISOString() is UTC. A run at 00:30 in Paris was stamped with the
+     PREVIOUS day, under headers that read "day UCSC was read" and "exported
+     on" - a date a reader is told they can go back to. Nine call sites each
+     wrote the expression out again, so each carried the same defect.
+     This container runs in UTC, where the two agree, so the difference is
+     shown in a child process with TZ set: that is the only way to make the
+     assertion mean anything rather than pass by coincidence. */
+  const probe=
+    'import {today} from "./js/core/dom.js";'
+   +'const d=new Date(Date.UTC(2026,0,4,13,30));'
+   +'process.stdout.write(JSON.stringify({local:today(d),utc:d.toISOString().slice(0,10),'
+   +'tz:Intl.DateTimeFormat().resolvedOptions().timeZone}));';
+  let got={};
+  try{
+    got=JSON.parse(execFileSync(process.execPath,["--input-type=module","-e",probe],
+      {cwd:process.cwd(),env:{...process.env,TZ:"Pacific/Auckland"},encoding:"utf8"}));
+  }catch(e){ got={err:String(e.message).slice(0,200)}; }
+  ok("the date helper can be read in a zone of its own",
+     got.tz==="Pacific/Auckland",JSON.stringify(got));
+  ok("...where UTC and the local day really do differ, or this proves nothing",
+     got.utc==="2026-01-04",JSON.stringify(got));
+  ok("...and today() gives the LOCAL day",got.local==="2026-01-05",JSON.stringify(got));
+
+  /* And no call site writes the UTC expression out again. The defect was nine
+     copies of one line, so the guard is over the whole layer, not over the
+     nine places it happened to be. */
+  const files=[];
+  (function walk(d){ for(const e of readdirSync(d,{withFileTypes:true}))
+    e.isDirectory()?walk(d+"/"+e.name):(/\.js$/.test(e.name)&&files.push(d+"/"+e.name)); })("js");
+  const utc=files.filter(f=>/toISOString/.test(
+    readFileSync(f,"utf8").replace(/\/\*[\s\S]*?\*\//g,"").replace(/(?<!:)\/\/[^\n]*/g,"")));
+  ok("no module stamps a date in UTC any more",utc.length===0,utc.join(", "));
+  const dom=readFileSync("js/core/dom.js","utf8");
+  ok("...and the one helper reads the local parts of the date",
+     /getFullYear\(\)/.test(dom)&&/getMonth\(\)/.test(dom)&&/getDate\(\)/.test(dom),"");
+  /* nowStamp must not call new Date() twice: a run at 23:59:59.999 would take
+     the day from one call and the minute from the next. */
+  ok("...and the minute stamp reads one instant, not two",
+     /const d=new Date\(\);\s*\n?\s*return today\(d\)/.test(dom),
+     (dom.match(/export const nowStamp[\s\S]{0,140}/)||[])[0]);
 }
 
 console.log(`\n${p}/${n} passed`);

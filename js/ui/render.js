@@ -44,6 +44,20 @@ export function renderGateTable(){
 export function renderExons(){
   const fr=S.lang==="fr";
   const t=S.ref;
+  /* No reference transcript means there is no exon table to draw, and the
+     next line reads t.name. Called from a cleared state - which is now what
+     a new gene search starts from, so that a failed lookup cannot leave the
+     previous gene's exons on screen - this threw a TypeError before the
+     search had begun. It went unseen because the throw happens inside an
+     async handler: an unhandled rejection is not a "pageerror", so every
+     harness watching for one saw a clean run.
+     Same shape as the renderCrispor guard: draw nothing, rather than draw
+     something belonging to a gene the reader has moved on from. */
+  if(!t||!S.exons||!S.exons.length){
+    const i=$("txInfo"); if(i) i.innerHTML="";
+    const w=$("exonWell"); if(w) w.innerHTML="";
+    return;
+  }
   $("txInfo").innerHTML=[
     // Say which rule chose this transcript: it is what every exon number and
     // every c. coordinate on the site is relative to, and "longest CDS" is a

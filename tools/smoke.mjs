@@ -43,6 +43,20 @@ const noise=[];                         // deliberately blocked externals
    reports it from a page that has been through forty states. The stack
    pointed straight at renderCrispor reading S.seq after a language switch. */
 pg.on("pageerror",e=>crashes.push(String(e.stack||e.message).slice(0,500)));
+
+/* Unhandled rejections, collected IN the page.
+   Chromium reports one as a "pageerror" too, so this overlaps there - but
+   the hook above is engine behaviour and this is the event itself, which is
+   what every engine fires. Firefox and WebKit cannot be installed in this
+   container, so the overlap is the only thing that can be checked here, and
+   that is a reason to record the event rather than to trust the hook.
+   What prompted it: a TypeError in renderExons on a cleared state surfaced
+   as four unrelated-looking failures (an empty fixture) and then killed the
+   harness before its own error assertions could run. The cause was in the
+   page the whole time; nothing was asking the page for it. */
+await pg.addInitScript(()=>{ window.__rej=[];
+  addEventListener("unhandledrejection",e=>window.__rej.push(
+    String((e.reason&&(e.reason.stack||e.reason.message))||e.reason).slice(0,400))); });
 pg.on("console",m=>{ if(m.type()==="error"){
   (/ERR_FAILED|ERR_BLOCKED|net::/.test(m.text())?noise:crashes).push(m.text()); }});
 await pg.route("**", r => r.request().url().startsWith("http://localhost:8099") ? r.continue() : r.abort());
@@ -705,6 +719,10 @@ add("...and the CRISPOR box says what happened instead of keeping stale text",
     ui.halfLoadedExonSaysSo,ui);
 
 add("no uncaught exception",crashes.length===0,crashes);
+
+/* And nothing rejected, asked of the page itself. */
+{ const rej=await pg.evaluate(()=>window.__rej||[]);
+  add("no promise rejected unhandled",rej.length===0,rej.slice(0,3)); }
 
 await b.close(); srv.close();
 const bad=checks.filter(c=>!c.ok);

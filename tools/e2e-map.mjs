@@ -62,6 +62,20 @@ const pg=await browser.newPage();
 await pg.setViewportSize({width:1280,height:800});
 const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
 
+/* Unhandled rejections, collected IN the page.
+   Chromium reports one as a "pageerror" too, so this overlaps there - but
+   the hook above is engine behaviour and this is the event itself, which is
+   what every engine fires. Firefox and WebKit cannot be installed in this
+   container, so the overlap is the only thing that can be checked here, and
+   that is a reason to record the event rather than to trust the hook.
+   What prompted it: a TypeError in renderExons on a cleared state surfaced
+   as four unrelated-looking failures (an empty fixture) and then killed the
+   harness before its own error assertions could run. The cause was in the
+   page the whole time; nothing was asking the page for it. */
+await pg.addInitScript(()=>{ window.__rej=[];
+  addEventListener("unhandledrejection",e=>window.__rej.push(
+    String((e.reason&&(e.reason.stack||e.reason.message))||e.reason).slice(0,400))); });
+
 await pg.addInitScript(({CHR,T,lo,hi})=>{
   window.fetch=async(url)=>{
     const u=new URL(String(url),location.origin), q=u.searchParams, body={};
@@ -180,6 +194,10 @@ add("...and leaves the panel title clear of the sticky header",
     scrolled.ok&&!scrolled.off&&scrolled.title>=scrolled.mast-2&&scrolled.title<scrolled.h,scrolled);
 
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
+/* And nothing rejected, asked of the page itself. */
+{ const rej=await pg.evaluate(()=>window.__rej||[]);
+  add("no promise rejected unhandled",rej.length===0,rej.slice(0,3)); }
+
 await browser.close(); srv.close();
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);
 process.exit(p===n?0:1);

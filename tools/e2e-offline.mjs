@@ -85,6 +85,12 @@ async function session(fail,afterFirst,noClick){
   const browser=await pw[ENGINE].launch();
   const pg=await browser.newPage();
   const errs=[]; pg.on("pageerror",e=>errs.push(String(e.stack||e.message).slice(0,300)));
+  /* Unhandled rejections, collected IN the page. It matters most here: every
+     case in this file makes UCSC fail on purpose, so a failure the code does
+     NOT catch looks exactly like one it does. */
+  await pg.addInitScript(()=>{ window.__rej=[];
+    addEventListener("unhandledrejection",e=>window.__rej.push(
+      String((e.reason&&(e.reason.stack||e.reason.message))||e.reason).slice(0,400))); });
   await stubPartial(pg,{fail,afterFirst});
   await stubXlsx(pg);
   await pg.goto(`http://localhost:${PORT}/index.html`,{waitUntil:"load"});
@@ -147,6 +153,9 @@ for(const fail of ["search","track","sequence"]){
         /UCSC/.test(en.crispor)&&/retry|réessayer/i.test(en.crispor),
         en.crispor.slice(0,200));
   }
+  { const rej=await pg.evaluate(()=>window.__rej||[]);
+    add(`...and nothing rejected unhandled${fail?" ("+fail+")":""}`,
+        rej.length===0,rej.slice(0,2)); }
   await browser.close();
 }
 
@@ -191,6 +200,9 @@ for(const fail of ["search","track","sequence"]){
   add("...with no guide left over from the exon before",
       st.now.guides===0,st.now.guides);
   add("...and still no uncaught exception",errs.length===0,errs.slice(0,2));
+  { const rej=await pg.evaluate(()=>window.__rej||[]);
+    add("...and nothing rejected unhandled on the second exon either",
+        rej.length===0,rej.slice(0,2)); }
   await browser.close();
 }
 

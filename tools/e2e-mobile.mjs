@@ -52,6 +52,13 @@ const browser=await pw[ENGINE].launch();
 async function measure(ctx,label){
   const pg=await browser.newPage(ctx);
   const errs=[]; pg.on("pageerror",e=>errs.push(String(e)));
+  /* Unhandled rejections, collected IN the page and returned per viewport
+     since each one gets its own page here. Chromium also reports one as a
+     "pageerror", so this overlaps there; the hook is engine behaviour and
+     this is the event itself, which every engine fires. */
+  await pg.addInitScript(()=>{ window.__rej=[];
+    addEventListener("unhandledrejection",e=>window.__rej.push(
+      String((e.reason&&(e.reason.stack||e.reason.message))||e.reason).slice(0,400))); });
   await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
   // Every tab, so nothing is measured on a page that never rendered.
   await pg.evaluate(()=>document.querySelectorAll("[data-tab]").forEach(t=>t.click()));
@@ -77,8 +84,11 @@ async function measure(ctx,label){
     return {vw,scrollW:D.scrollWidth,past:[...new Set(past)].slice(0,6),small,lede,tab,field,
             fieldFs:parseFloat(getComputedStyle(document.getElementById("gene")).fontSize)};
   });
+  /* Read BEFORE the page is closed, which is the whole reason this is not a
+     one-liner at the end of the file: each viewport gets its own page here. */
+  const rej=await pg.evaluate(()=>window.__rej||[]);
   await pg.close();
-  return {r,errs};
+  return {r,errs,rej};
 }
 
 /* Playwright's Firefox cannot emulate a mobile device: newPage throws
@@ -92,7 +102,7 @@ async function measure(ctx,label){
 const TOUCH_OK=ENGINE!=="firefox";
 if(!TOUCH_OK) console.log(`SKIP [${ENGINE}] the two touch viewports: this engine cannot emulate a mobile device (isMobile unsupported)`);
 for(const [w,h,label] of (TOUCH_OK?[[390,844,"iPhone-sized"],[360,740,"Android-sized"]]:[])){
-  const {r,errs}=await measure({viewport:{width:w,height:h},deviceScaleFactor:3,isMobile:true,hasTouch:true},label);
+  const {r,errs,rej}=await measure({viewport:{width:w,height:h},deviceScaleFactor:3,isMobile:true,hasTouch:true},label);
   add(`${label} ${w}px: the page does not scroll sideways`, r.scrollW<=r.vw, {scrollW:r.scrollW,vw:r.vw});
   add(`${label} ${w}px: nothing is pushed past the right edge`, r.past.length===0, r.past);
   const tiny=r.small.filter(c=>c.h<TAP);
@@ -106,13 +116,17 @@ for(const [w,h,label] of (TOUCH_OK?[[390,844,"iPhone-sized"],[360,740,"Android-s
   add(`${label} ${w}px: form fields are 16px, so iOS does not zoom on focus`,
       r.fieldFs>=16, r.fieldFs);
   add(`${label} ${w}px: no uncaught exception`, errs.length===0, errs.slice(0,2));
+  /* And nothing rejected, asked of the page itself. */
+  add(`${label} ${w}px: no promise rejected unhandled`, rej.length===0, rej.slice(0,2));
 }
 
 /* The other half of the contract. */
-const {r:desk}=await measure({viewport:{width:1200,height:900}},"desktop");
+const {r:desk,rej:deskRej}=await measure({viewport:{width:1200,height:900}},"desktop");
 add("desktop 1200px: the touch rules do not leak into a mouse pointer",
     desk.tab<36&&desk.field<40, {tab:Math.round(desk.tab),field:Math.round(desk.field)});
 add("desktop 1200px: still no sideways scroll", desk.scrollW<=desk.vw, {scrollW:desk.scrollW,vw:desk.vw});
+
+add("desktop 1200px: no promise rejected unhandled",deskRej.length===0,deskRej.slice(0,2));
 
 await browser.close(); srv.close();
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);

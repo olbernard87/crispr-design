@@ -5,10 +5,10 @@
    io/ may import bio/, which is why the shared decision lives there. */
 import {gShort} from "../bio/gdna.js";
 import {NUC} from "../bio/nucleases.js";
-import {$, say} from "../core/dom.js";
+import {$, nowStamp, say, today} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S} from "../core/state.js";
-import {fitCols, glossaryBlock, paintSheet, sheetFor, versionLabel} from "./export.js";
+import {annotLabel, fitCols, glossaryBlock, paintSheet, sheetFor, versionLabel} from "./export.js";
 import {legend as glLegend} from "../core/glossary.js";
 import {thanks} from "../ui/thanks.js";
 import {END_RUN_MIN, taBoost} from "../bio/primers.js";
@@ -63,14 +63,20 @@ export function projectSheets(){
      question, which is a data-loss bug wearing the costume of a styling one. */
   const add=(name,aoa,off,paint)=>{ if(aoa&&aoa.length>1) out.push({name:name.slice(0,31),aoa,off:!!off,paint}); };
   const gene=(S.cfg&&S.cfg.gene)||($("gene")&&$("gene").value)||"projet";
-  const now=new Date().toISOString().slice(0,16).replace("T"," ");
+  const now=nowStamp();
 
   add(fr?"Résumé":"Summary",[
     [fr?"Champ":"Field",fr?"Valeur":"Value"],
     [fr?"Gène":"Gene",gene],
     [fr?"Espèce":"Species",(S.cfg&&S.cfg.species)||$("species").value],
-    [fr?"Annotation":"Annotation",S.src||""],
+    [fr?"Annotation":"Annotation",annotLabel(S.src,S.cfg&&S.cfg.annot)],
     [fr?"Transcrit de référence":"Reference transcript",(S.ref&&S.ref.name)||""],
+    /* The day the catalogue was read. The per-tab Design sheet has carried it
+       since the exonic floor landed; this workbook - the one a colleague
+       receives - did not, and it is the same question: an exon number means
+       nothing without the release it was numbered in, and UCSC's API does not
+       report one. */
+    [fr?"Données UCSC lues le":"UCSC data read on",S.fetched||""],
     [fr?"Exon ciblé":"Target exon",S.exon?S.exon.n:""],
     [fr?"Exon recommandé":"Recommended exon",S.reco||""],
     ["UniProt",(S.dom&&S.dom.ok)?`${S.dom.acc} (${S.dom.len} aa, ${S.dom.n} ${fr?"éléments":"elements"})`:(fr?"non appliqué":"not applied")],
@@ -264,7 +270,7 @@ export function exportProject(pick,anchor){
     XLSX.utils.book_append_sheet(wb,ws,s.name);
   });
   try{
-    XLSX.writeFile(wb,`${gene}_crispr-design_${new Date().toISOString().slice(0,10)}.xlsx`);
+    XLSX.writeFile(wb,`${gene}_crispr-design_${today()}.xlsx`);
     if(anchor&&anchor.parentNode) thanks(anchor);
   }
   catch(e){ say("st1",(fr)=>F().dlBlocked,true); }

@@ -1,4 +1,5 @@
 import {NUC} from "../bio/nucleases.js";
+import {today} from "../core/dom.js";
 import {bp, siteGeom} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {VERSION} from "../version.js";
@@ -102,6 +103,13 @@ const d1=v=>v==null?"":+(+v).toFixed(1);
    builder, five copies of the same expression, and the project workbook had no
    copy at all - so the one file a colleague actually receives was the one that
    could not say which code produced it. One function, one wording. */
+/* The catalogue, spelled one way. S.src carries it once a fetch has landed;
+   before that the configured choice is all there is, and project.js spelled
+   that fallback differently from this module - two workbooks from one session
+   could name the same catalogue differently. */
+export const annotLabel=(src,annot)=>
+  src||(annot==="refseq"?"RefSeq Curated":"GENCODE");
+
 export function versionLabel(){
   return (VERSION.version!=="0.0.0"?"v"+VERSION.version+" ":"")
          +"build "+VERSION.build+" ("+VERSION.date+")";
@@ -154,7 +162,7 @@ function sanger(fr){
        this tool have already changed once; a workbook that does not say
        which build it came from cannot be reproduced. */
     [fr?"Version du site":"Site version",versionLabel()],
-    [fr?"Date d'export":"Exported on",new Date().toISOString().slice(0,10)],[]
+    [fr?"Date d'export":"Exported on",today()],[]
   ];
   /* Three columns the sheet did not carry: which pair this is (recommended,
      independent fallback or variant), and the two 3'-end verdicts the screen
@@ -218,7 +226,7 @@ function excision(fr){
        this tool have already changed once; a workbook that does not say
        which build it came from cannot be reproduced. */
     [fr?"Version du site":"Site version",versionLabel()],
-    [fr?"Date d'export":"Exported on",new Date().toISOString().slice(0,10)],[]
+    [fr?"Date d'export":"Exported on",today()],[]
   ];
   const hdr=fr
    ?["Paire","Guide","Spacer À COMMANDER","PAM — NE PAS COMMANDER","Brin","GC %","Coupure (1-based)",
@@ -250,7 +258,7 @@ function baseEdit(fr){
        this tool have already changed once; a workbook that does not say
        which build it came from cannot be reproduced. */
     [fr?"Version du site":"Site version",versionLabel()],
-    [fr?"Date d'export":"Exported on",new Date().toISOString().slice(0,10)],[]
+    [fr?"Date d'export":"Exported on",today()],[]
   ];
   const hdr=fr
    ?["#","Spacer À COMMANDER","PAM — NE PAS COMMANDER","Brin","Position éditée","Bystanders","Nb bystanders",
@@ -290,7 +298,7 @@ function primeEdit(fr){
        this tool have already changed once; a workbook that does not say
        which build it came from cannot be reproduced. */
     [fr?"Version du site":"Site version",versionLabel()],
-    [fr?"Date d'export":"Exported on",new Date().toISOString().slice(0,10)],[]
+    [fr?"Date d'export":"Exported on",today()],[]
   ];
   const hdr=fr
    ?["Protospacer","Élément","Séquence 5'->3'","Longueur (nt)","GC extension %","PBS / brin","Homologie / PAM","RTT / distance","Remarques"]
@@ -333,7 +341,7 @@ function guideCheck(fr){
     [fr?"Génome":"Genome",R.species],
     [fr?"Nucléase":"Nuclease",R.nucLabel||""],
     [fr?"Délivrance":"Delivery",R.deliv==="u6"?(fr?"plasmide / lentivirus (U6)":"plasmid / lentivirus (U6)"):"RNP"],
-    [fr?"Annotation":"Annotation",R.annot==="refseq"?"RefSeq Curated":"GENCODE"],
+    [fr?"Annotation":"Annotation",annotLabel(null,R.annot)],
     [fr?"Spacer vérifié":"Spacer checked",R.spacer],
     [fr?"Occurrences dans le locus":"Occurrences in the locus",R.hits==null?"":R.hits],
     [fr?"Brin":"Strand",R.strand],
@@ -355,7 +363,7 @@ function guideCheck(fr){
        this tool have already changed once; a workbook that does not say
        which build it came from cannot be reproduced. */
     [fr?"Version du site":"Site version",versionLabel()],
-    [fr?"Date d'export":"Exported on",new Date().toISOString().slice(0,10)],
+    [fr?"Date d'export":"Exported on",today()],
     []
   ];
   const push=(label,arr)=>{ if(arr&&arr.length){ aoa.push([label,""]); arr.forEach(x=>aoa.push(["",x])); } };

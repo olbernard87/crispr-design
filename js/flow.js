@@ -3,7 +3,7 @@ import {clearNear, noGeneFound} from "./ui/genes.js";
 import {syncHandoffFields} from "./ui/handoff.js";
 import {NUCLEASES, dedupeSites, gates, scanPAM} from "./bio/nucleases.js";
 import {baeOOF} from "./bio/seq.js";
-import {$, needGene, say, setStep} from "./core/dom.js";
+import {$, needGene, say, setStep, today} from "./core/dom.js";
 import {F} from "./core/i18n.js";
 import {S} from "./core/state.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "./data/ucsc.js";
@@ -22,17 +22,33 @@ function dropForeignDesigns(gene){
   if(S.qpcr&&S.qpcr.gene!==gene){ S.qpcr=null; const o=$("qOut"); if(o) o.innerHTML=""; }
 }
 
+/* Everything derived from the gene, cleared in one place.
+   S.fetched was cleared here and its eight companions were not. A lookup that
+   failed - a symbol with no coding transcript, a typo, UCSC unreachable -
+   therefore left the PREVIOUS gene's catalogue, reference transcript, exon
+   rows, protein domains and recommended exon standing in S, while the new
+   symbol sat in the field. js/io/project.js reads the gene from the field and
+   the transcript from S: the workbook a colleague receives then named one
+   gene over another gene's reference transcript. Measured on a failed second
+   lookup, not reasoned about.
+   The read date belongs to the catalogue fetched below, not to the gene that
+   was on screen a moment ago, and the same is true of every other line here:
+   none of them describes the gene now being searched for. */
+function clearGeneModel(){
+  S.exon=null; S.guides=[]; S.final=[];
+  S.seq=null; S.seqStart=0;
+  S.tx=[]; S.src=null; S.ref=null; S.exons=[]; S.refHow=null;
+  S.dom=null; S.domRaw=null; S.alt=null; S.reco=null;
+  S.fetched=null;
+}
+
 export async function runGene(){
   const gene=$("gene").value.trim();
   // Returning silently left the button looking broken once the field stopped
   // shipping a default value. Every other tab says this; so does this one now.
   if(!gene){ needGene("st1"); return; }
   S.cfg={gene,species:$("species").value,deliv:$("deliv").value,nuc:$("nuc").value,cells:$("cells").value,annot:$("annot").value,n:+$("nGuides").value};
-  /* The read date belongs to the catalogue fetched below, not to the gene
-     that was on screen a moment ago. Cleared with everything else it
-     describes, or a failure between here and the fetch would leave an export
-     stamped with the previous gene's date. */
-  S.exon=null;S.guides=[];S.final=[];S.fetched=null;renderFinal();
+  clearGeneModel(); renderFinal(); renderExons();
   dropForeignDesigns(gene);
   syncHandoffFields();
   $("goGene").disabled=true;
@@ -61,7 +77,7 @@ export async function runGene(){
        which release that was. UCSC's API serves the current track and does not
        report its version, so the date of the read is the closest honest
        answer: it pins the question to a day a reader can go back to. */
-    S.fetched=new Date().toISOString().slice(0,10);
+    S.fetched=today();
     // Official spelling from the annotation, not the user's typing.
     S.cfg.gene=canonSymbol(S.tx,gene);
     /* Remembered only once the annotation has confirmed it, in the spelling
