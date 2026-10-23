@@ -74,9 +74,28 @@ async function session(breakPath,slowPath,slowMs,replace){
   const PORT=srv.address().port;
   const b=await pw[ENGINE].launch();
   const ctx=await b.newContext();
-  try{ await ctx.grantPermissions(["clipboard-read","clipboard-write"],
-         {origin:`http://localhost:${PORT}`}); }catch(e){ /* not every engine */ }
   const pg=await ctx.newPage();
+  /* A CLIPBOARD WE CONTROL, installed before any script on the page.
+     The real one needs permissions Playwright can only grant in Chromium, and
+     readText() needs a user gesture in WebKit - so a harness built on it
+     proves nothing about the two engines this file exists to cover. Measured:
+     e2e-boot and e2e-offline were the only two harnesses using the real
+     clipboard, and the only two that failed under WebKit, while smoke.mjs,
+     which already stubs it this way, passed on all three.
+     The stub is not a weakening: what these cases assert is what the BUTTON
+     produces, and a writeText that records its argument is a better witness
+     than a real clipboard behind a permission. */
+  await pg.addInitScript(()=>{
+    window.__clip=[];
+    try{
+      Object.defineProperty(navigator,"clipboard",{configurable:true,value:{
+        writeText:t=>{ window.__clip.push(String(t)); return Promise.resolve(); },
+        readText:()=>Promise.resolve(window.__clip[window.__clip.length-1]||"")
+      }});
+    }catch(e){ /* a browser that refuses leaves __clip empty, and the
+                  assertion that reads it fails loudly rather than silently */ }
+  });
+
   await pg.route("**",r=>r.request().url().includes(`:${PORT}`)?r.continue():r.abort());
   await pg.goto(`http://localhost:${PORT}/index.html`,{waitUntil:"load"})
     .catch(()=>{});                       // a slow module can outlast "load"
@@ -94,7 +113,7 @@ async function session(breakPath,slowPath,slowMs,replace){
     const footErr=sf?/\berr\b/.test(sf.className):false;
     let copied=null;
     if(btn&&btn.onclick){ btn.click(); await new Promise(r=>setTimeout(r,250));
-      try{ copied=await navigator.clipboard.readText(); }catch(e){ copied=null; } }
+      copied=(window.__clip||[]).length?window.__clip[window.__clip.length-1]:null; }
     return {booted:!!window.__booted,
             warned:!!window.__bootWarned,
             citeHidden:!!(document.getElementById("f-cite")||{}).hidden,

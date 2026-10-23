@@ -234,12 +234,28 @@ for(const fail of ["search","track","sequence"]){
 {
   const browser=await pw[ENGINE].launch();
   const ctx=await browser.newContext();
-  /* The clipboard, really granted: the point of this case is what a reader
-     gets when they press Copy, and a permission prompt silently swallowing
-     the read would make the assertion pass for the wrong reason. */
-  try{ await ctx.grantPermissions(["clipboard-read","clipboard-write"],
-         {origin:`http://localhost:${PORT}`}); }catch(e){ /* not every engine */ }
   const pg=await ctx.newPage();
+  /* A CLIPBOARD WE CONTROL, installed before any script on the page.
+     The real one needs permissions Playwright can only grant in Chromium, and
+     readText() needs a user gesture in WebKit - so a harness built on it
+     proves nothing about the two engines this file exists to cover. Measured:
+     e2e-boot and e2e-offline were the only two harnesses using the real
+     clipboard, and the only two that failed under WebKit, while smoke.mjs,
+     which already stubs it this way, passed on all three.
+     The stub is not a weakening: what these cases assert is what the BUTTON
+     produces, and a writeText that records its argument is a better witness
+     than a real clipboard behind a permission. */
+  await pg.addInitScript(()=>{
+    window.__clip=[];
+    try{
+      Object.defineProperty(navigator,"clipboard",{configurable:true,value:{
+        writeText:t=>{ window.__clip.push(String(t)); return Promise.resolve(); },
+        readText:()=>Promise.resolve(window.__clip[window.__clip.length-1]||"")
+      }});
+    }catch(e){ /* a browser that refuses leaves __clip empty, and the
+                  assertion that reads it fails loudly rather than silently */ }
+  });
+
   const errs=[]; pg.on("pageerror",e=>errs.push(String(e.stack||e.message).slice(0,300)));
   const rejected2=[];
   await pg.exposeFunction("__rejSink",x=>{rejected2.push(String(x));});
@@ -277,7 +293,7 @@ for(const fail of ["search","track","sequence"]){
     const cp=document.getElementById("cpFasta");
     let clip=null;
     if(cp){ cp.click(); await new Promise(r=>setTimeout(r,250));
-      try{ clip=await navigator.clipboard.readText(); }catch(e){ clip=null; } }
+      clip=(window.__clip||[]).length?window.__clip[window.__clip.length-1]:null; }
     const on=[...document.querySelectorAll("[id^=s][class*=step]")]
       .filter(e=>/\bon\b/.test(e.className)).length;
     return {first,
