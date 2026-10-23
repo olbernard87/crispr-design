@@ -5491,6 +5491,31 @@ G("the problem report, and the status it writes into");
   bus2.fire("error",{message:"q",filename:"http://h/js/app.js?v=9&token=secret",lineno:9});
   const qs=R.capturedErrors().pop();
   ok("...nor a query string, which is not a file name",!/secret|\?/.test(qs),qs);
+
+  /* A file that fails to LOAD is a different event shape: no message, no
+     filename, and e.target is the element rather than the window. Measured in
+     a browser (tools/e2e-boot.mjs): with a bubble-phase listener a 404'd
+     module produced "none captured" on a page that was dead because of it. */
+  bus2.fire("error",{target:{src:"http://h/js/ui/render.js?v=3"}});
+  const res=R.capturedErrors().pop();
+  ok("a file that fails to load is recorded, not silently dropped",
+     /load failed/.test(res)&&/render\.js/.test(res),res);
+  ok("...with its query string stripped, like any other location",
+     !/\?/.test(res),res);
+  /* And a thrown exception must not be mistaken for one: e.target is the
+     window itself there, which is how the two are told apart. */
+  bus2.fire("error",{target:bus2,message:"real throw",filename:"a.js",lineno:2});
+  const thrown=R.capturedErrors().pop();
+  ok("...while a thrown exception is still recorded as an error",
+     /error: real throw/.test(thrown),thrown);
+  /* The listener must be registered in the CAPTURE phase, or none of the
+     above reaches it from a real page. */
+  ok("the capture is registered in the capture phase",
+     /addEventListener\("error",[\s\S]{0,420}?\},true\)/.test(rep),
+     (rep.match(/host\.addEventListener\("error"[\s\S]{0,60}/)||[])[0]);
+  const headSrc=html.slice(0,html.indexOf("</head>"));
+  ok("...and so is the one in <head>, which is the only one that sees a dead boot",
+     /addEventListener\("error",function\(e\)\{[\s\S]*?\},true\)/.test(headSrc),"");
   R.resetErrorCapture();
 
   /* The hint under the button is a consent notice: it has to name what the

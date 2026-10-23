@@ -50,9 +50,19 @@ export function installErrorCapture(w){
   if(pre&&pre.forEach) pre.forEach(x=>push(x&&x[0],x&&x[1],x&&x[2]));
   try{ host.__preErr=null; }catch(e){}
 
-  host.addEventListener("error",e=>push("error",
-    e.message||(e.error&&e.error.message),
-    e.filename?`${String(e.filename).split("/").pop()}:${e.lineno}`:""));
+  /* CAPTURE phase, same reason as the inline script in <head>: a file that
+     fails to LOAD - a module, a stylesheet, an image - dispatches its error
+     on the element, and the event reaches window only on the way down. With
+     the bubble-phase listener this buffer recorded nothing at all for the one
+     failure a reader cannot describe. e.target is window for a thrown
+     exception and the element for a resource. */
+  host.addEventListener("error",e=>{
+    const t=e&&e.target;
+    if(t&&t!==host&&(t.src||t.href))
+      return push("load failed","a file did not load",String(t.src||t.href));
+    push("error",e.message||(e.error&&e.error.message),
+         e.filename?`${String(e.filename).split("/").pop()}:${e.lineno}`:"");
+  },true);
   host.addEventListener("unhandledrejection",e=>push("promise",
     (e.reason&&(e.reason.message||e.reason))||"rejected",""));
 }

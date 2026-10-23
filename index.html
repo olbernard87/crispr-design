@@ -47,9 +47,19 @@
      Kept tiny on purpose: it must not be capable of failing itself. -->
 <script>
 window.__preErr=[];
+/* CAPTURE phase, and a branch for a resource. A module that 404s - the exact
+   failure this script exists for - does not fire a bubbling window error: the
+   event is dispatched on the <script> element and only reaches window on the
+   way DOWN. Measured: with the default bubble-phase listener the dead-page
+   report said "none captured" while the page was dead because js/ui/render.js
+   had returned 404. e.target is window for a thrown exception and the element
+   for a resource, which is how the two are told apart. */
 addEventListener("error",function(e){ var q=window.__preErr; if(!q||q.length>8) return;
+  var t=e&&e.target;
+  if(t&&t!==window&&(t.src||t.href)){
+    q.push(["load failed","a file did not load",String(t.src||t.href)]); return; }
   q.push(["error",(e&&e.message)||(e&&e.error&&e.error.message),
-    (e&&e.filename)?String(e.filename).split("/").pop()+":"+e.lineno:""]); });
+    (e&&e.filename)?String(e.filename).split("/").pop()+":"+e.lineno:""]); },true);
 addEventListener("unhandledrejection",function(e){ var q=window.__preErr; if(!q||q.length>8) return;
   q.push(["promise",(e&&e.reason&&(e.reason.message||e.reason))||"rejected",""]); });
 /* And if the application never boots at all, the footer button has no
@@ -67,7 +77,8 @@ setTimeout(function(){
     var q=window.__preErr||[];
     var t="crispr-design - the page did not finish loading\n"
       +"url: "+location.href+"\nbrowser: "+navigator.userAgent+"\n\nErrors seen:\n"
-      +(q.length?q.map(function(x){return "  "+x[0]+": "+x[1]+(x[2]?"  @ "+x[2]:"");}).join("\n")
+      +(q.length?q.map(function(x){return "  "+x[0]+": "+x[1]
+          +(x[2]?"  @ "+String(x[2]).split("?")[0].slice(0,120):"");}).join("\n")
                 :"  none captured");
     if(navigator.clipboard) navigator.clipboard.writeText(t);
   };
