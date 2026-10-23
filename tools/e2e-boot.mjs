@@ -76,9 +76,19 @@ async function session(breakPath,slowPath,slowMs,replace){
   const ctx=await b.newContext();
   const pg=await ctx.newPage();
   /* A CLIPBOARD WE CONTROL, installed before any script on the page.
-     The real one needs permissions Playwright can only grant in Chromium, and
-     readText() needs a user gesture in WebKit - so a harness built on it
-     proves nothing about the two engines this file exists to cover. Measured:
+     The real one was reached through ctx.grantPermissions(["clipboard-read",
+     "clipboard-write"]), and WebKit does not know those names:
+
+         browserContext.newPage: Unknown permission: clipboard-write
+
+     Note WHERE that is thrown. grantPermissions does not validate the names
+     when it is called - it returns, and the context applies them when a page
+     is created. The try/catch sat around grantPermissions, so it caught
+     nothing, and the throw came out of ctx.newPage() one line later, outside
+     it. A guard in the wrong place looks exactly like a dependency handled.
+     The harness died before its first assertion, which is why the summary
+     could only name the file, and why re-running it alone through a filter
+     for lines beginning "FAIL" showed nothing at all.
      e2e-boot and e2e-offline were the only two harnesses using the real
      clipboard, and the only two that failed under WebKit, while smoke.mjs,
      which already stubs it this way, passed on all three.
