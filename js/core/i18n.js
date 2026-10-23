@@ -8,7 +8,7 @@ import {S} from "./state.js";
    singular, while English pluralises everything but 1, "0 transcripts"
    included. One helper per language rather than one shared rule, because
    a shared rule would have to be wrong in one of them. */
-const sF=n=>n>1?"s":"", sE=n=>n===1?"":"s";
+export const sF=n=>n>1?"s":"", sE=n=>n===1?"":"s";
 
 export const T={
  fr:{brandSub:"conception de guides ARN",tabDesign:"Design",tabGuide:"Vérification de guide",tabPrimers:"Primers",tabExc:"Excision",tabBase:"Base editing",tabPrime:"Prime editing",tabQpcr:"RT-qPCR",tabMethod:"Méthode",tabDonate:"Dons",themeAria:"Thème clair ou sombre",

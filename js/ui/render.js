@@ -14,7 +14,7 @@ import {EXON_PAD, PRIOR_ASM, bestExon, refHowLabel} from "../bio/model.js";
 import {GC_COMFORT, GC_SEVERE, NUC, T_RUN_FAIL, T_RUN_WARN} from "../bio/nucleases.js";
 import {appliesTo, forecastScanned} from "../bio/forecast.js";
 import {$, copy, esc, say} from "../core/dom.js";
-import {F, L, coord, exonWords} from "../core/i18n.js";
+import {F, L, coord, exonWords, sE, sF} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {SEED_NT, chips as ctxChips} from "../data/variants.js";
 import {renderMap} from "./map.js";
@@ -281,11 +281,11 @@ function nucPanel(fr){
     verdict=fr?`<b>Aucun guide utilisable avec ${mine.label} sur cet exon.</b> Ce n'est pas un défaut de la cible, c'est l'absence de PAM ${mine.pam} à portée. ${best.passing?`${best.label} en trouve ${best.passing} ici.`:"Aucune nucléase du catalogue n'en trouve : changez d'exon."}`
             :`<b>No usable guide with ${mine.label} in this exon.</b> That is not a flaw in the target, it is the absence of a ${mine.pam} PAM within reach. ${best.passing?`${best.label} finds ${best.passing} here.`:"No nuclease in the catalogue finds one: change exon."}`;
   }else if(best.passing>=3*mine.passing&&best.key!==cur){
-    verdict=fr?`${mine.label} donne ${mine.passing} guide${mine.passing>1?"s":""} retenu${mine.passing>1?"s":""} ici, ${best.label} en donnerait ${best.passing}. Un choix plus large n'est utile que si vous devez placer la coupure à un endroit précis : au-delà de trois ou quatre bons guides, le nombre cesse d'être le critère et la spécificité reprend la main.`
-            :`${mine.label} yields ${mine.passing} kept guide${mine.passing>1?"s":""} here, ${best.label} would yield ${best.passing}. A wider choice only helps if you must place the cut at a precise spot: past three or four good guides, count stops being the criterion and specificity takes over.`;
+    verdict=fr?`${mine.label} donne ${mine.passing} guide${sF(mine.passing)} retenu${sF(mine.passing)} ici, ${best.label} en donnerait ${best.passing}. Un choix plus large n'est utile que si vous devez placer la coupure à un endroit précis : au-delà de trois ou quatre bons guides, le nombre cesse d'être le critère et la spécificité reprend la main.`
+            :`${mine.label} yields ${mine.passing} kept guide${sE(mine.passing)} here, ${best.label} would yield ${best.passing}. A wider choice only helps if you must place the cut at a precise spot: past three or four good guides, count stops being the criterion and specificity takes over.`;
   }else{
-    verdict=fr?`${mine.label} donne ${mine.passing} guide${mine.passing>1?"s":""} retenu${mine.passing>1?"s":""} sur cet exon, ce qui suffit. Élargir le PAM n'apporterait rien ici et coûterait de la spécificité.`
-            :`${mine.label} yields ${mine.passing} kept guide${mine.passing>1?"s":""} in this exon, which is enough. Relaxing the PAM would gain nothing here and would cost specificity.`;
+    verdict=fr?`${mine.label} donne ${mine.passing} guide${sF(mine.passing)} retenu${sF(mine.passing)} sur cet exon, ce qui suffit. Élargir le PAM n'apporterait rien ici et coûterait de la spécificité.`
+            :`${mine.label} yields ${mine.passing} kept guide${sE(mine.passing)} in this exon, which is enough. Relaxing the PAM would gain nothing here and would cost specificity.`;
   }
   const head=fr?["Nucléase","PAM","Sites","Retenus","Quand la choisir"]
                :["Nuclease","PAM","Sites","Kept","When to choose it"];
@@ -428,10 +428,10 @@ function verdictWhy(g,fr){
     : "This spacer is absent from the pasted CRISPOR table, so its specificity was never measured. That is not a rejection but missing data: paste the complete CRISPOR table to rank it.";
 
   const mmPart=w=>{
-    const d=w.d||[0,0,0], s=w.v>1?"s":"";
+    const d=w.d||[0,0,0];
     return fr
-      ? `${w.v} off-target${s} à au plus 2 mismatches (${d[0]} identique${d[0]>1?"s":""}, ${d[1]} à 1 MM, ${d[2]} à 2 MM)`
-      : `${w.v} off-target${s} at 2 mismatches or fewer (${d[0]} identical, ${d[1]} at 1 MM, ${d[2]} at 2 MM)`;
+      ? `${w.v} off-target${sF(w.v)} à au plus 2 mismatches (${d[0]} identique${sF(d[0])}, ${d[1]} à 1 MM, ${d[2]} à 2 MM)`
+      : `${w.v} off-target${sE(w.v)} at 2 mismatches or fewer (${d[0]} identical, ${d[1]} at 1 MM, ${d[2]} at 2 MM)`;
   };
   const cfdPart=w=>fr
     ? `la spécificité CFD vaut ${w.v.toFixed(0)}, sous le seuil de ${CFD_MIN}`
@@ -596,11 +596,11 @@ export function renderFinal(){
   const nGate=outRows.filter(g=>g.gateFail).length, nUn=outRows.filter(g=>g.notScored).length;
   const outLabel=fr
     ? (nGate&&nUn ? `${outRows.length} guides écartés ou non évalués`
-      : nGate ? `${nGate} guide${nGate>1?"s":""} écarté${nGate>1?"s":""}`
-      : `${nUn} guide${nUn>1?"s":""} non évalué${nUn>1?"s":""}`)
+      : nGate ? `${nGate} guide${sF(nGate)} écarté${sF(nGate)}`
+      : `${nUn} guide${sF(nUn)} non évalué${sF(nUn)}`)
     : (nGate&&nUn ? `${outRows.length} rejected or unassessed guides`
-      : nGate ? `${nGate} rejected guide${nGate>1?"s":""}`
-      : `${nUn} unassessed guide${nUn>1?"s":""}`);
+      : nGate ? `${nGate} rejected guide${sE(nGate)}`
+      : `${nUn} unassessed guide${sE(nUn)}`);
   const outBtn = outRows.length
     ? `<div class="row" style="margin-top:9px"><button class="btn ghost" id="finalMore" type="button">${
         S.finalShowOut ? (fr?`Masquer les ${outLabel}`:`Hide the ${outLabel}`)
@@ -709,9 +709,9 @@ export function renderFinal(){
      ?`<b>Le meilleur guide de cette liste est faible dans l'absolu.</b> Le score S classe les guides les uns par rapport aux autres : le premier affiche toujours 100, même quand tout l'exon est mauvais. Ici ${floor.join(", et ")}. Essayez un autre exon avant de commander celui-ci. À noter que ce constat ne s'appuie pas sur le score d'efficacité RS2 : les prédicteurs on-target ne corrèlent que faiblement avec l'activité mesurée (r = 0,04 à 0,20 sur 430 guides, Labuhn et al. 2017), donc aucun seuil n'est appliqué dessus.`
      :`<b>The best guide in this list is weak in absolute terms.</b> The S score ranks guides against each other: the top one always reads 100, even when the whole exon is poor. Here ${floor.join(", and ")}. Try another exon before ordering this one. Note this verdict does not rest on the RS2 efficiency score: on-target predictors correlate only weakly with measured activity (r = 0.04 to 0.20 across 430 guides, Labuhn et al. 2017), so no threshold is applied to it.`}</div>`:""}
    ${short?`<div class="note warn">${fr
-      ?`<b>Seulement ${nOk} guide${nOk>1?"s":""} exploitable${nOk>1?"s":""} sur les ${S.cfg.n} demandés</b> dans l'exon ${S.exon.n}. Les prédicteurs d'efficacité étant faibles, un guide unique est un pari. Exons alternatifs les mieux notés : ${altEx.map(e=>`<b>exon ${e.n}</b> (score ${e.score.toFixed(2)}, ${e.cl} pb codantes, ${e.nTx}/${e.nTot} transcrits)`).join(", ")}. Cliquez la ligne correspondante dans le tableau de l'étape 2 pour y basculer.`
-      :`<b>Only ${nOk} usable guide${nOk>1?"s":""} out of the ${S.cfg.n} requested</b> in exon ${S.exon.n}. Efficiency predictors being weak, a single guide is a gamble. Best-scoring alternative exons: ${altEx.map(e=>`<b>exon ${e.n}</b> (score ${e.score.toFixed(2)}, ${e.cl} coding bp, ${e.nTx}/${e.nTot} transcripts)`).join(", ")}. Click that row in the step 2 table to switch.`}</div>`:""}
-   ${nNot?`<div class="note warn">${fr?`<b>${nNot} guides non évalués.</b> Ils ne figurent pas dans le tableau collé, donc leur spécificité est inconnue — ce n'est pas un rejet. Collez le tableau CRISPOR complet pour les départager.`:`<b>${nNot} guides not assessed.</b> They are absent from the pasted table, so their specificity is unknown — this is not a rejection. Paste the full CRISPOR table to rank them.`}</div>`:""}`;
+      ?`<b>Seulement ${nOk} guide${sF(nOk)} exploitable${sF(nOk)} sur les ${S.cfg.n} demandés</b> dans l'exon ${S.exon.n}. Les prédicteurs d'efficacité étant faibles, un guide unique est un pari. Exons alternatifs les mieux notés : ${altEx.map(e=>`<b>exon ${e.n}</b> (score ${e.score.toFixed(2)}, ${e.cl} pb codantes, ${e.nTx}/${e.nTot} transcrits)`).join(", ")}. Cliquez la ligne correspondante dans le tableau de l'étape 2 pour y basculer.`
+      :`<b>Only ${nOk} usable guide${sE(nOk)} out of the ${S.cfg.n} requested</b> in exon ${S.exon.n}. Efficiency predictors being weak, a single guide is a gamble. Best-scoring alternative exons: ${altEx.map(e=>`<b>exon ${e.n}</b> (score ${e.score.toFixed(2)}, ${e.cl} coding bp, ${e.nTx}/${e.nTot} transcripts)`).join(", ")}. Click that row in the step 2 table to switch.`}</div>`:""}
+   ${nNot?`<div class="note warn">${fr?`<b>${nNot} guide${sF(nNot)} non évalué${sF(nNot)}.</b> ${nNot>1?"Ils ne figurent":"Il ne figure"} pas dans le tableau collé, donc ${nNot>1?"leur":"sa"} spécificité est inconnue — ce n'est pas un rejet. Collez le tableau CRISPOR complet pour ${nNot>1?"les départager":"le classer"}.`:`<b>${nNot} guide${sE(nNot)} not assessed.</b> ${nNot===1?"It is":"They are"} absent from the pasted table, so ${nNot===1?"its":"their"} specificity is unknown — this is not a rejection. Paste the full CRISPOR table to rank ${nNot===1?"it":"them"}.`}</div>`:""}`;
   const fb=$("finalMore");
   if(fb) fb.onclick=()=>{ S.finalShowOut=!S.finalShowOut; renderFinal(); };
   $("exportRow").hidden=false;

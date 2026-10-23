@@ -6326,6 +6326,69 @@ G("plural agreement: a count of one must not read as a count of many");
   }
 }
 
+G("the ranking panel agrees with its own counts, and re-reads how many are wanted");
+{
+  /* Two defects found by driving the real site against a real CRISPOR
+     export, neither of which any harness had reached.
+
+     1. The note that follows the ranking read "1 guides non evalues", and
+        "1 guides not assessed" in English. The plural fix that went in with
+        the status lines corrected eight of them and left this one, because
+        it is written inline in render.js rather than in i18n.js, where the
+        helpers and the tests both live. The button just above it, counting
+        the same guides, agreed correctly - so the panel contradicted itself
+        two lines apart.
+
+     2. "Only N usable guide out of the M requested" used the FRENCH rule in
+        English. N is zero whenever no guide survives G1 - the case the
+        sentence exists for - so the one count it was written to print was
+        the one it got wrong.
+
+     The rule, rather than the two strings: render.js may not roll its own
+     plural. sF and sE are exported from i18n.js precisely so that the two
+     languages keep their own rule, and a hand-written `n>1?"s":""` in a
+     message is how the English half goes wrong unnoticed. */
+  const r=readFileSync("js/ui/render.js","utf8");
+  ok("render.js imports the two plural helpers",
+     /import \{[^}]*\bsE\b[^}]*\bsF\b[^}]*\} from "\.\.\/core\/i18n\.js"/.test(r)
+     ||/import \{[^}]*\bsF\b[^}]*\bsE\b[^}]*\} from "\.\.\/core\/i18n\.js"/.test(r),
+     r.split("\n").find(l=>/core\/i18n\.js/.test(l)));
+  const rolled=r.split("\n")
+    .map((l,i)=>[i+1,l])
+    .filter(([,l])=>/>1\?"s":""|===1\?"":"s"/.test(l));
+  ok("...and rolls no plural rule of its own",rolled.length===0,
+     rolled.map(([i,l])=>i+": "+l.trim().slice(0,90)).join(" | "));
+  /* The two messages the defects were in, named so a rewrite cannot quietly
+     drop the agreement again. */
+  const note=(r.match(/\$\{nNot\?`<div class="note warn">[\s\S]*?<\/div>`:""\}/)||[""])[0];
+  ok("the \"not assessed\" note was found",note.length>0);
+  ok("...and agrees in French",/\$\{nNot\}\s+guide\$\{sF\(nNot\)\}/.test(note),note.slice(0,120));
+  ok("...and in English",/\$\{nNot\}\s+guide\$\{sE\(nNot\)\}/.test(note),note.slice(-200));
+  ok("the \"usable guides\" shortfall agrees in French",
+     /\$\{nOk\}\s+guide\$\{sF\(nOk\)\}\s+exploitable\$\{sF\(nOk\)\}/.test(r));
+  ok("...and in English, where zero is plural",
+     /\$\{nOk\}\s+usable\s+guide\$\{sE\(nOk\)\}/.test(r));
+  /* The helpers must stay exported, or the import above is a syntax error at
+     load time and every panel goes with it. */
+  const i=readFileSync("js/core/i18n.js","utf8");
+  ok("i18n.js exports sF and sE",/export const sF=[\s\S]{0,40}sE=/.test(i),
+     (i.match(/^.*sF=.*$/m)||[""])[0].slice(0,90));
+
+  /* Defect 2: how many guides to propose was snapshotted into S.cfg by
+     runGene() and never read again, so changing "Guides a retenir" and
+     pressing "Compute ranking" - the button whose whole job is to rebuild
+     that ranking - changed nothing. Every OTHER field of S.cfg decides which
+     guides exist and rightly waits for a new gene analysis; this one only
+     decides which rows read "choice n", so it has to be read where the
+     ranking is built. */
+  const c=readFileSync("js/io/crispor.js","utf8");
+  ok("the ranking re-reads how many guides are wanted",
+     /\$\("nGuides"\)\.value/.test(c),
+     "nGuides is read only in flow.js, so the menu cannot take effect");
+  ok("...and assigns it to the config the ranking reads",
+     /S\.cfg\.n\s*=/.test(c));
+}
+
 G("the CRISPOR assembly warning names an assembly the reader could pick");
 {
   /* The warning said "for example hg19 instead of hg38" whatever the species
