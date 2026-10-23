@@ -54,8 +54,9 @@ const {CHR,EX,T}=makeLocus();
 /* UCSC answering some calls and refusing others, chosen by the caller. The
    stub mirrors fixture-locus.mjs so that everything NOT being failed behaves
    exactly as the passing harnesses expect. */
-function stubPartial(pg,{fail}){
-  return pg.addInitScript(({CHR,T,lo,hi,fail})=>{
+function stubPartial(pg,{fail,afterFirst}){
+  return pg.addInitScript(({CHR,T,lo,hi,fail,afterFirst})=>{
+    let seqCalls=0;
     window.fetch=async(url)=>{
       const u=new URL(String(url),location.origin), q=u.searchParams, body={};
       const dead={ok:false,status:503,json:async()=>({}),text:async()=>""};
@@ -66,19 +67,25 @@ function stubPartial(pg,{fail}){
         if(fail==="track") return dead;
         body[q.get("track")]= q.get("track")==="knownGene"?[T]:[];
       }else if(u.pathname==="/getData/sequence"){
-        if(fail==="sequence") return dead;
+        /* afterFirst serves the FIRST sequence and refuses the rest. That is
+           the realistic failure: the first exon is chosen automatically, so
+           every exon the reader actually clicks is a later call. Failing the
+           first one only - which the other cases do - never reaches the
+           state where a sequence is already in hand. */
+        seqCalls++;
+        if(fail==="sequence"&&(!afterFirst||seqCalls>1)) return dead;
         body.dna=CHR.slice(+q.get("start"),+q.get("end"));
       }else return {ok:false,status:404,json:async()=>({})};
       return {ok:true,status:200,json:async()=>body};
     };
-  },{CHR,T,lo:EX[0][0],hi:EX[2][1],fail});
+  },{CHR,T,lo:EX[0][0],hi:EX[2][1],fail,afterFirst:!!afterFirst});
 }
 
-async function session(fail){
+async function session(fail,afterFirst,noClick){
   const browser=await pw[ENGINE].launch();
   const pg=await browser.newPage();
   const errs=[]; pg.on("pageerror",e=>errs.push(String(e.stack||e.message).slice(0,300)));
-  await stubPartial(pg,{fail});
+  await stubPartial(pg,{fail,afterFirst});
   await stubXlsx(pg);
   await pg.goto(`http://localhost:${PORT}/index.html`,{waitUntil:"load"});
   await pg.evaluate(async()=>{
@@ -89,11 +96,11 @@ async function session(fail){
     for(let i=0;i<300&&document.getElementById("goGene").disabled;i++)
       await new Promise(r=>setTimeout(r,20));
   });
-  if(fail==="sequence"){
+  if(fail==="sequence"&&!noClick){
     await pg.evaluate(async()=>{
-      for(let i=0;i<200&&!document.querySelector("#exonTable tbody tr");i++)
+      for(let i=0;i<200&&!document.querySelector("#exonWell tr[data-exon]");i++)
         await new Promise(r=>setTimeout(r,20));
-      const row=document.querySelector("#exonTable tbody tr");
+      const row=document.querySelector("#exonWell tr[data-exon]");
       if(row) row.click();
       await new Promise(r=>setTimeout(r,400));
     });
@@ -140,6 +147,50 @@ for(const fail of ["search","track","sequence"]){
         /UCSC/.test(en.crispor)&&/retry|réessayer/i.test(en.crispor),
         en.crispor.slice(0,200));
   }
+  await browser.close();
+}
+
+/* THE realistic failure, and the one the first version of this harness could
+   not reach: an exon is loaded successfully, the reader clicks another, and
+   THAT call fails. Until S.seq was cleared beside the guides, the page then
+   showed exon N's heading over exon M's bases - a FASTA the reader copies
+   into CRISPOR, a locus line agreeing with the wrong window, and the
+   "check the genome" warning agreeing with both. Three places wrong and
+   nothing on screen to contradict any of them. */
+{
+  /* No pre-click here. The auto-chosen exon is the one that loads, and the
+     reader's first click must land on an exon whose window was never
+     fetched - js/data/cache.js memoises by URL, so re-clicking the exon
+     already loaded is served from the cache and proves nothing. The first
+     version of this case did exactly that and passed on a success. */
+  const {browser,pg,errs}=await session("sequence",true,true);
+  const st=await pg.evaluate(async()=>{
+    const S=window.__crisprDesign.S;
+    const first={exon:S.exon&&S.exon.n,seqLen:S.seq?S.seq.length:0,start:S.seqStart};
+    /* A different exon, by row, the way a reader does it. */
+    const rows=[...document.querySelectorAll("#exonWell tr[data-exon]")];
+    const other=rows.find(r=>+r.dataset.exon!==first.exon);
+    if(other) other.click();
+    await new Promise(r=>setTimeout(r,500));
+    const box=document.getElementById("fastaOut");
+    return {first, rows:rows.length, clicked:other?+other.dataset.exon:null, now:{exon:S.exon&&S.exon.n,seq:S.seq,start:S.seqStart,
+            guides:(S.guides||[]).length},
+            fasta:box?box.value.split("\n")[0]:null,
+            crispor:(document.getElementById("crisporBox")||{textContent:""})
+                     .textContent.replace(/\s+/g," ").trim()};
+  });
+  add("a first exon really did load, or this case proves nothing",
+      st.first.seqLen>0,st.first);
+  add("...and a later exon whose sequence fails clears the previous one",
+      st.now.seq==null,{exon:st.now.exon,seqLen:st.now.seq?st.now.seq.length:0});
+  add("...so no FASTA is offered under the heading of an exon it is not",
+      st.fasta===null||st.fasta.includes("exon"+st.now.exon),
+      {heading:st.fasta,exon:st.now.exon});
+  add("...and the panel says the sequence never loaded, rather than showing one",
+      /UCSC/.test(st.crispor),st.crispor.slice(0,160));
+  add("...with no guide left over from the exon before",
+      st.now.guides===0,st.now.guides);
+  add("...and still no uncaught exception",errs.length===0,errs.slice(0,2));
   await browser.close();
 }
 

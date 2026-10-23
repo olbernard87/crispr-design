@@ -95,7 +95,17 @@ export async function chooseExon(n){
   const e=S.exons.find(x=>x.n===n);
   if(!e) return;
   S.exon=e;renderExons();
-  S.guides=[];S.final=[];renderFinal();
+  /* S.seq and S.seqStart go with the guides. They describe the exon that was
+     loaded, and from here on S.exon describes a different one - so leaving
+     them is not a stale cache, it is a mislabel: the sequence box would
+     print ">GENE_exon1" over exon 2's bases and the locus line would state
+     exon 2's window under exon 1's heading. One coherent-looking screen,
+     wrong in three places, and the reader copies it into CRISPOR.
+     Cleared BEFORE the await, because the await is where it fails. The
+     guard in renderCrispor only ever fired on the very first exon of a
+     session until this line existed - S.seq was assigned once and never
+     unset, so every later failure walked straight past it. */
+  S.guides=[];S.final=[];S.seq=null;S.seqStart=0;renderFinal();
   try{
     say("st2",(fr)=>F().seq);
     const pad=EXON_PAD;
@@ -158,5 +168,14 @@ export async function chooseExon(n){
     if(!kept){say("st3",(fr)=>F().noGuide,true);renderGuides();setStep(3);return;}
     renderGuides();say("st3",(fr)=>F().guides(kept,hits.length));
     renderCrispor();setStep(4);
-  }catch(err){ say("st2",(fr)=>F().net+" ("+err.message+")",true); }
+  }catch(err){
+    say("st2",(fr)=>F().net+" ("+err.message+")",true);
+    /* Redraw step 4. Nothing on the failure path touched it, so it kept the
+       markup of the exon that loaded LAST - a complete, plausible CRISPOR
+       block sitting under a selection it no longer describes. renderCrispor
+       now sees S.seq cleared and prints what happened instead. Without this
+       call the guard it grew was unreachable on every failure after the
+       first one, which is every failure a reader is likely to meet. */
+    renderCrispor();
+  }
 }
