@@ -27,12 +27,16 @@ export function renderMap(){
   boxes.forEach(b=>{ b.x=pad+(b.x-pad)*scale; b.w=b.w*scale; });
 
   const sel=S.exon?S.exon.n:null, reco=S.reco;
+
+  /* See exonLabels at the foot of this file. */
+  const labelled=exonLabels(boxes,sel,reco);
+
   const g1=boxes.map(b=>{
     const isSel=b.e.n===sel, isReco=b.e.n===reco;
     const coding=b.e.cl>0;
     const h=coding?H1:H1*0.55, yy=y1+(H1-h)/2;
     const fill=isSel?"var(--accent)":coding?"var(--line-strong)":"var(--line)";
-    const lab=(b.w>16||isSel||isReco)?`<text x="${(b.x+b.w/2).toFixed(1)}" y="${y1+H1+13}" text-anchor="middle"
+    const lab=labelled.has(b.e.n)?`<text x="${(b.x+b.w/2).toFixed(1)}" y="${y1+H1+13}" text-anchor="middle"
         font-size="10" fill="${isSel?"var(--accent)":"var(--fg-faint)"}" font-weight="${isSel?"700":"400"}">${b.e.n}</text>`:"";
     return `<g><title>${fr?"Exon":"Exon"} ${b.e.n} · ${b.e.end-b.e.start} ${fr?"pb":"bp"} · ${b.e.cl} ${fr?"codantes":"coding"}${isReco?" · "+(fr?"recommandé":"recommended"):""}</title>
       <rect class="exbox" data-exon="${b.e.n}" x="${b.x.toFixed(1)}" y="${yy}" width="${Math.max(2,b.w).toFixed(1)}" height="${h}"
@@ -137,4 +141,40 @@ export function renderMap(){
   host.querySelectorAll(".exbox").forEach(r=>{
     r.onclick=()=>{const n=+r.getAttribute("data-exon"); if(n&&(!S.exon||S.exon.n!==n)) emit("exon:choose",{n});};
   });
+}
+
+/* Which exon numbers get printed under the gene model, and why this is a
+   function of its own.
+   The old rule was "the box is wider than 16 px, or it is the selected or
+   recommended exon", which silently erased the number of every short exon:
+   TP53 exon 3 is 22 bp, drew a 7 px box, and sat on the diagram with no
+   number under it - on a diagram whose only job is to say which exon is
+   which. Box width was never the real constraint. What stops a number being
+   printed is ANOTHER number already occupying that space, so that is what is
+   tested here: labels are placed in priority order - selected first, then
+   recommended, then left to right - and one is dropped only when it would
+   actually collide with a label already placed. A lone short exon between
+   two long ones keeps its number; a run of short exons still drops some,
+   which is the only case where dropping was ever right.
+   CH is half the advance width of one digit at font-size 10 in IBM Plex
+   Sans. Measured in Chrome through getComputedTextLength: "1" and "8" both
+   advance 6.02 px, "11" and "27" both 12.01 px - Plex's digits are tabular,
+   so one half-width covers every number. LGAP is the clear space two
+   neighbouring labels must keep between them.
+   Exported because this is pure geometry: proving it through a rendered SVG
+   would need a browser fixture carrying a short exon between two long ones,
+   a long way from the thing being measured. */
+export function exonLabels(boxes,sel,reco,CH=3.0,LGAP=2){
+  const placed=[], labelled=new Set();
+  const free=(cx,hw)=>!placed.some(([l,r])=>cx-hw<r+LGAP&&cx+hw>l-LGAP);
+  boxes.map((b,i)=>({b,i}))
+    .sort((a,b)=>{
+      const rank=o=>o.b.e.n===sel?0:o.b.e.n===reco?1:2;
+      return rank(a)-rank(b)||a.i-b.i;
+    })
+    .forEach(({b})=>{
+      const cx=b.x+b.w/2, hw=String(b.e.n).length*CH+1;
+      if(free(cx,hw)){ placed.push([cx-hw,cx+hw]); labelled.add(b.e.n); }
+    });
+  return labelled;
 }

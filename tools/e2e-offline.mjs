@@ -328,8 +328,19 @@ for(const fail of ["search","track","sequence"]){
   add("...nor the previous gene's map, which was still clickable",
       st.mapNodes===0,{mapNodes:st.mapNodes,reco:st.reco});
   add("...nor its guide table",st.guideWell==="",st.guideWell.slice(0,80));
-  add("...and the CRISPOR box says what happened instead of holding a FASTA",
-      /UCSC/.test(st.crispor),st.crispor);
+  /* It must not hold a FASTA, and it must not blame UCSC either: the gene
+     lookup failed, the reader has chosen no exon, and nothing about the
+     SEQUENCE request has happened. Blaming UCSC here was the message's old
+     one-size-fits-all wording - found by running a real search against the
+     real API, where every ordinary gene change displayed "the UCSC request
+     failed" for as long as the fetch took. */
+  add("...and the CRISPOR box offers no FASTA",
+      !/^>/m.test(st.crispor)&&!/Copiez la séquence/.test(st.crispor),st.crispor);
+  add("...and does not blame UCSC for a sequence nobody asked for",
+      !/UCSC a échoué|UCSC request failed/.test(st.crispor),st.crispor);
+  add("...it asks for a gene or an exon instead",
+      /choisissez un exon|pick an exon|Lancez une recherche|Search for a gene/i.test(st.crispor),
+      st.crispor);
   /* The one that matters: nothing offers the previous gene's sequence. */
   add("...so no button offers the previous gene's bases for copying",
       st.copyButton===false&&st.clip===null,{button:st.copyButton,clip:st.clip});
@@ -344,6 +355,127 @@ for(const fail of ["search","track","sequence"]){
   add("...with no uncaught exception",errs.length===0,errs.slice(0,2));
   add("...and nothing rejected unhandled on the gene change",
       rejected2.length===0,rejected2.slice(0,2));
+  await browser.close();
+}
+
+/* ----------------------------------------------------------------------
+   Two things the page says while nothing has failed, which it used to say
+   wrongly. Both were found by driving the real site in Chrome against the
+   live UCSC API, not by any harness here.
+
+   1. During the lookup itself. UCSC takes about 4.5 s on a cold call, and
+      for that whole time step 4 told a reader who had just pressed "Analyse
+      the transcripts" to start a gene search - and before that, told them
+      the UCSC request had failed. The stub below holds /search open so the
+      in-flight state can actually be read instead of inferred.
+   2. When the catalogue the reader picked annotates nothing here. GENCODE
+      has no coding transcript for many rat genes, so the page quietly used
+      RefSeq Curated while the Annotation menu still read GENCODE, and
+      nothing on screen said why the numbers came from somewhere else.
+   ---------------------------------------------------------------------- */
+{
+  const browser=await pw[ENGINE].launch();
+  const pg=await browser.newPage();
+  const errs=[]; pg.on("pageerror",e=>errs.push(String(e.stack||e.message).slice(0,300)));
+  const rejected=[];
+  await pg.exposeFunction("__rejSink",x=>{rejected.push(String(x));});
+  await pg.addInitScript(()=>{
+    addEventListener("unhandledrejection",e=>{
+      const s=String((e.reason&&(e.reason.stack||e.reason.message))||e.reason).slice(0,400);
+      try{ window.__rejSink(s); }
+      catch(_){ (window.__rejFallback=window.__rejFallback||[]).push(s); } }); });
+
+  /* knownGene empty, ncbiRefSeqCurated carrying the gene: the rat case.
+     The RefSeq row is served in UCSC's own shape, which is NOT the knownGene
+     shape - exonStarts/exonEnds and name2 rather than chromStarts/geneName -
+     because that difference is what refseqTx exists to absorb. */
+  const RS=(()=>{
+    const es=EX.map(e=>e[0]).join(",")+",", ee=EX.map(e=>e[1]).join(",")+",";
+    return {chrom:"chr1",txStart:EX[0][0],txEnd:EX[2][1],
+      cdsStart:EX[0][0]+50,cdsEnd:EX[2][1]-50,strand:"+",
+      name:"NM_000001.1",name2:"SYNTH",exonCount:EX.length,
+      exonStarts:es,exonEnds:ee};
+  })();
+  await pg.addInitScript(({CHR,RS,lo,hi})=>{
+    window.__searchGate=new Promise(r=>{ window.__openGate=r; });
+    window.fetch=async(url)=>{
+      const u=new URL(String(url),location.origin), q=u.searchParams, body={};
+      if(u.pathname==="/search"){
+        /* Held open until the test has read the in-flight state. */
+        await window.__searchGate;
+        body.positionMatches=[{matches:[{posName:q.get("search"),position:`chr1:${lo+1}-${hi}`}]}];
+      }else if(u.pathname==="/getData/track"){
+        const t=q.get("track");
+        body[t] = t==="ncbiRefSeqCurated" ? [RS] : [];
+      }else if(u.pathname==="/getData/sequence"){
+        body.dna=CHR.slice(+q.get("start"),+q.get("end"));
+      }else return {ok:false,status:404,json:async()=>({})};
+      return {ok:true,status:200,json:async()=>body};
+    };
+  },{CHR,RS,lo:EX[0][0],hi:EX[2][1]});
+  await stubXlsx(pg);
+  await pg.goto(`http://localhost:${PORT}/index.html`,{waitUntil:"load"});
+
+  /* --- in flight --- */
+  const flight=await pg.evaluate(async()=>{
+    document.querySelector('[data-tab="design"]').click();
+    document.getElementById("gene").value="SYNTH";
+    document.getElementById("species").value="hg38";
+    document.getElementById("annot").value="gencode";
+    document.getElementById("goGene").click();
+    await new Promise(r=>setTimeout(r,500));
+    return {running:document.getElementById("goGene").disabled,
+      crispor:(document.getElementById("crisporBox")||{textContent:""})
+        .textContent.replace(/\s+/g," ").trim()};
+  });
+  add("the lookup really is still in flight when the box is read",
+      flight.running===true,flight);
+  add("...and step 4 does not blame UCSC while the lookup is running",
+      !/UCSC a échoué|UCSC request failed/.test(flight.crispor),flight.crispor);
+  add("...nor tells the reader to start the search they just started",
+      !/Lancez une recherche|Search for a gene/.test(flight.crispor),flight.crispor);
+  add("...it says a lookup is running",
+      /en cours|Looking the gene up/i.test(flight.crispor),flight.crispor);
+
+  /* --- the fallback, once the lookup lands --- */
+  const fell=await pg.evaluate(async()=>{
+    window.__openGate();
+    for(let i=0;i<400&&document.getElementById("goGene").disabled;i++)
+      await new Promise(r=>setTimeout(r,20));
+    await new Promise(r=>setTimeout(r,500));
+    const txt=id=>{const e=document.getElementById(id);
+      return e?e.textContent.replace(/\s+/g," ").trim():"";};
+    const S=window.__crisprDesign.S;
+    return {src:S.src,asked:S.srcAsked,menu:document.getElementById("annot").value,
+      nTx:(S.tx||[]).length,st1:txt("st1"),txInfo:txt("txInfo"),
+      chip:!!document.querySelector('#txInfo [data-tipkey="ex.fell"]'),
+      crispor:txt("crisporBox").slice(0,1600)};
+  });
+  add("the empty catalogue really did force a fallback",
+      fell.src==="RefSeq Curated"&&fell.asked==="GENCODE"&&fell.nTx>0,fell);
+  add("...and the Annotation menu still holds the reader's own choice",
+      fell.menu==="gencode",fell.menu);
+  add("...and the status line names the catalogue that was empty",
+      /GENCODE/.test(fell.st1)&&/RefSeq Curated/.test(fell.st1),fell.st1);
+  add("...and says the menu was not changed behind their back",
+      /garde votre choix|keeps your choice/.test(fell.st1),fell.st1);
+  add("...and a chip under the transcript line says it too, after the status moves on",
+      fell.chip===true,fell.txInfo.slice(0,160));
+  /* The agreement bug this case also happens to expose: one transcript. */
+  /* No trailing \b after "analysé": JS word boundaries are built on
+     [A-Za-z0-9_], so there is no boundary between "é" and a space, and the
+     assertion failed on a sentence that was already right. */
+  add("...and one transcript is announced in the singular",
+      fell.nTx!==1||/1 transcrit protéine-codant analysé /.test(fell.st1),
+      {n:fell.nTx,st1:fell.st1});
+  /* And the CRISPOR warning now names the assembly of THIS design. */
+  add("the CRISPOR genome warning names hg19 on an hg38 design",
+      /hg19/.test(fell.crispor)&&!/mm10|rn6/.test(fell.crispor),fell.crispor.slice(0,220));
+
+  add("...with no uncaught exception",errs.length===0,errs.slice(0,2));
+  { const stranded=await pg.evaluate(()=>window.__rejFallback||[]);
+    add("...and nothing rejected unhandled",
+        rejected.concat(stranded).length===0,rejected.slice(0,2)); }
   await browser.close();
 }
 

@@ -64,7 +64,8 @@ import {nearNames,aliasOf,locateGene,geneSuggestions} from "../js/data/ucsc.js";
 import {ownExport} from "../js/io/crispor.js";
 import {fitCols, versionLabel} from "../js/io/export.js";
 import {pairFlips, weightSweep} from "./sensitivity.mjs";
-import {CATALOGUE, EXON_PAD, NMD_PENULT_NT, POS_FLAT} from "../js/bio/model.js";
+import {CATALOGUE, EXON_PAD, NMD_PENULT_NT, POS_FLAT, PRIOR_ASM} from "../js/bio/model.js";
+import {exonLabels} from "../js/ui/map.js";
 import {G_POSSIBLE, G_TOO_LONG} from "../js/bio/gdna.js";   // TA_QPCR/TM_MARGIN arrivent deja par le destructuring ligne 382
 
 let n=0,p=0,group="";
@@ -1478,7 +1479,12 @@ ok("the paralogue NAMES reach the file, not just the count",
     const unguarded=guards.filter(([fn,el])=>{
       const i=ren.indexOf("export function "+fn+"()");
       if(i<0) return true;
-      const head=ren.slice(i,i+1400);
+      /* 3000, measured: the element is named at +763 in renderExons, +437 in
+         renderGuides and +1473 in renderCrispor, whose guard carries a long
+         comment before it, and whose early return is at +2396. A window
+         chosen by eye would have cut renderCrispor in half and reported a
+         missing guard that is there. */
+      const head=ren.slice(i,i+3000);
       const ret=head.indexOf("return;");
       if(ret<0) return true;
       const before=head.slice(0,ret);
@@ -1486,7 +1492,15 @@ ok("the paralogue NAMES reach the file, not just the count",
          a sentence saying the sequence never loaded, which is better than a
          blank box. What must not happen is the element being mentioned and
          left holding the previous gene's content. */
-      return !new RegExp('\\$\\("'+el+'"\\)[\\s\\S]{0,160}?innerHTML\\s*=').test(before);
+      /* The window has to reach past a branch: renderCrispor now picks
+         between FOUR sentences before assigning, because "no exon chosen
+         yet", "the lookup is still running" and "the UCSC request failed"
+         are three different things and one sentence used to cover all of
+         them. 1400, measured in this file: the gap from $("crisporBox") to
+         its innerHTML is 1110 characters, against 23, 24 and 15 in the three
+         other renderers. A window chosen by eye would report a missing guard
+         that is there - which is exactly what 900 did. */
+      return !new RegExp('\\$\\("'+el+'"\\)[\\s\\S]{0,1400}?innerHTML\\s*=').test(before);
     }).map(([fn])=>fn);
     ok("...and each renderer empties the element it owns when there is nothing to draw",
        unguarded.length===0,"no empty guard: "+unguarded.join(", "));
@@ -6279,6 +6293,111 @@ G("the named windows match the code that uses them");
   ok("the T-run warning band is not empty",
      T_RUN_WARN<T_RUN_FAIL&&T_RUN_WARN>=2,
      `warn ${T_RUN_WARN}, fail ${T_RUN_FAIL}`);
+}
+
+G("plural agreement: a count of one must not read as a count of many");
+{
+  /* "1 transcrits proteine-codants analyses" was on screen for every rat
+     gene, because RefSeq Curated holds exactly one coding transcript for
+     Tp53 - and "1 protein-coding transcripts analysed" in English. The two
+     languages break differently, so both are asserted: French pluralises
+     from 2, English from anything but 1. */
+  const fr=T.fr.f, en=T.en.f;
+  const sing=t=>!/\b1 \w+s\b/.test(t);
+  ok("French: one transcript is singular",
+     /^1 transcrit protéine-codant analysé /.test(fr.found(1,"RefSeq Curated")),fr.found(1,"RefSeq Curated"));
+  ok("...and two are plural",
+     /^2 transcrits protéine-codants analysés /.test(fr.found(2,"GENCODE")),fr.found(2,"GENCODE"));
+  ok("...and zero stays singular, as French requires",
+     /^0 transcrit protéine-codant analysé /.test(fr.found(0,"GENCODE")),fr.found(0,"GENCODE"));
+  ok("English: one transcript is singular",
+     /^1 protein-coding transcript analysed /.test(en.found(1,"RefSeq Curated")),en.found(1,"RefSeq Curated"));
+  ok("...and zero is plural, as English requires",
+     /^0 protein-coding transcripts analysed /.test(en.found(0,"GENCODE")),en.found(0,"GENCODE"));
+  /* Every other status line that interpolates a count, in both languages:
+     none of them may print "1 <word>s". The guides line takes two counts, so
+     it is called with 1 for both. */
+  const one=[["found",[1,"GENCODE"]],["parsed",[1]],["parsedOk",[1,"hg38"]],
+             ["guides",[1,1]],["offtReady",[1]],["offtOk",[1]],["offtWait",[1]],
+             ["offtLoaded",[1]]];
+  for(const [k,args] of one){
+    ok(`French ${k}() reads as one, not many`,sing(fr[k](...args)),fr[k](...args));
+    ok(`English ${k}() reads as one, not many`,sing(en[k](...args)),en[k](...args));
+  }
+}
+
+G("the CRISPOR assembly warning names an assembly the reader could pick");
+{
+  /* The warning said "for example hg19 instead of hg38" whatever the species
+     was, so a mouse or rat design was warned against a human assembly it
+     could not have produced. Every genome the species menu offers must carry
+     its own previous release. */
+  const opts=[...readFileSync("index.html","utf8")
+    .matchAll(/<select id="species">([\s\S]*?)<\/select>/g)][0][1]
+    .matchAll(/value="([^"]+)"/g);
+  const species=[...opts].map(m=>m[1]);
+  ok("the species menu was found",species.length>=3,species.join(","));
+  for(const sp of species)
+    ok(`${sp} has a previous assembly named for it`,
+       typeof PRIOR_ASM[sp]==="string"&&PRIOR_ASM[sp].length>0,PRIOR_ASM[sp]);
+  for(const sp of species)
+    ok(`...and ${PRIOR_ASM[sp]} is not ${sp} itself`,PRIOR_ASM[sp]!==sp,PRIOR_ASM[sp]);
+  ok("...and no two genomes share one previous assembly",
+     new Set(species.map(s=>PRIOR_ASM[s])).size===species.length,
+     JSON.stringify(PRIOR_ASM));
+  /* And the sentence must no longer carry hg19 or hg38 as literals: if it
+     did, the constant above would be decoration. */
+  const r=readFileSync("js/ui/render.js","utf8");
+  const warn=r.slice(r.indexOf("Vérifiez le génome sur la page CRISPOR"),
+                     r.indexOf("Vérifiez le génome sur la page CRISPOR")+1400);
+  ok("the warning was found in the source",warn.length>900,String(warn.length));
+  ok("...and no longer hard-codes an assembly name",
+     !/hg19|hg38|mm10|mm39|rn6|rn7/.test(warn),warn.slice(0,200));
+}
+
+G("the gene map prints the number of every exon it has room for");
+{
+  /* TP53 exon 3 is 22 bp. On the gene model it drew a 7 px box, and the old
+     rule - "label it only if the box is wider than 16 px" - erased its
+     number, on a diagram whose only job is to say which exon is which. He
+     reported it on human TP53 and on rat Tp53; the rule was never about
+     width, it was about two numbers landing on the same pixels.
+     The geometry here is the real one: renderMap lays boxes out left to
+     right with an 11 px gap, so a short exon between two long ones has a
+     clear 11 px either side of it. */
+  const mk=(spec)=>{let x=12;return spec.map(([n,w])=>{const b={e:{n},x,w};x+=w+11;return b;});};
+  const lone=mk([[1,120],[2,120],[3,7],[4,120],[5,120]]);
+  const L=exonLabels(lone,null,null);
+  ok("a 7 px exon between two wide ones keeps its number",L.has(3),[...L].join(","));
+  ok("...and so does every other exon in that gene",L.size===5,[...L].join(","));
+  /* The case where dropping was always right: a run of boxes so narrow that
+     the numbers would sit on top of each other. Some must go - but not all,
+     and not the selected one. */
+  const run=Array.from({length:12},(_,i)=>({e:{n:i+1},x:12+i*7,w:6}));
+  const R=exonLabels(run,9,null);
+  ok("a run of 6 px exons drops the numbers that would overlap",R.size<12,R.size);
+  ok("...but still prints some of them",R.size>=2,R.size);
+  ok("...and never drops the exon the reader selected",R.has(9),[...R].join(","));
+  /* Priority, proved rather than assumed: with the selected exon sandwiched
+     between two it would collide with, it wins and they lose. */
+  const tight=[{e:{n:1},x:100,w:6},{e:{n:2},x:106,w:6},{e:{n:3},x:112,w:6}];
+  const Tsel=exonLabels(tight,2,null);
+  ok("the selected exon beats its neighbours for the space",
+     Tsel.has(2)&&Tsel.size===1,[...Tsel].join(","));
+  const Treco=exonLabels(tight,null,2);
+  ok("...and so does the recommended one when nothing is selected",
+     Treco.has(2)&&Treco.size===1,[...Treco].join(","));
+  /* Two-digit numbers take twice the room, so the rule has to measure the
+     number and not just count exons: at a spacing that fits single digits,
+     double digits must drop more. */
+  const sp=(start)=>Array.from({length:6},(_,i)=>({e:{n:start+i},x:12+i*9,w:8}));
+  ok("a two-digit number is given twice the room of a one-digit number",
+     exonLabels(sp(100),null,null).size < exonLabels(sp(1),null,null).size,
+     `single ${exonLabels(sp(1),null,null).size}, triple ${exonLabels(sp(100),null,null).size}`);
+  /* And the old rule must be gone from the source: if "b.w>16" survived
+     anywhere, the function above would be decoration. */
+  ok("the width rule is gone from renderMap",
+     !/b\.w\s*>\s*16/.test(readFileSync("js/ui/map.js","utf8")),"b.w>16 still present");
 }
 
 console.log(`\n${p}/${n} passed`);

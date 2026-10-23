@@ -95,6 +95,16 @@ export const EXON_PAD=50;
    decision or a typo - which is exactly the question a named constant
    answers. LOCUS_PAD is the default; the Sanger tab keeps its own, smaller
    one, now named and visible beside it. */
+/* The assembly a reader is most likely to pick by mistake on the CRISPOR
+   page, per genome. CRISPOR's genome list carries the previous release of
+   each organism immediately beside the current one, and it remembers the
+   last assembly used rather than the one this design was built on. The
+   warning that tells the reader to check it named hg19 and hg38 whatever
+   the species was, so a mouse or rat design was warned against a human
+   assembly it could not have produced - and said nothing about mm10 or
+   rn6, which are the two a mouse or rat design can actually land on. */
+export const PRIOR_ASM={hg38:"hg19",mm39:"mm10",rn7:"rn6"};
+
 export const LOCUS_PAD=8000;
 /* The Sanger tab fetches a narrower window on purpose: it places two primers
    around ONE cut, so it never needs the far ends of the gene, and a smaller

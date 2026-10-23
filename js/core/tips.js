@@ -156,6 +156,14 @@ const TIP={
     with this tool, and the Method page now says the same thing. */
  "ex.src":{fr:`Catalogue d'annotation utilisé comme dénominateur. Les deux catalogues ne s'accordent pas, et aucun n'est systématiquement le plus fourni : ${C_WIDE_G} isoformes dans GENCODE contre ${C_WIDE_R} dans RefSeq Curated pour ${C_WIDE}, mais ${C_DEEP_R} dans RefSeq Curated contre ${C_DEEP_G} dans GENCODE pour ${C_DEEP}, un gène pour lequel le NCBI a déposé des centaines de variants. Mesuré sur ${C_GENOME}. Seuls les transcrits protéine-codants sont comptés, les retained-intron et non-stop-decay sont exclus. Aucun catalogue ne dit quels isoformes sont réellement exprimés dans vos cellules.`,
            en:`Annotation catalogue used as the denominator. The two catalogues disagree, and neither is reliably the fuller one: ${C_WIDE_G} isoforms in GENCODE against ${C_WIDE_R} in RefSeq Curated for ${C_WIDE}, but ${C_DEEP_R} in RefSeq Curated against ${C_DEEP_G} in GENCODE for ${C_DEEP}, a gene NCBI has deposited hundreds of variants for. Measured on ${C_GENOME}. Only protein-coding transcripts are counted, retained-intron and non-stop-decay are excluded. No catalogue tells you which isoforms are actually expressed in your cells.`},
+ /* Why a chip rather than a silent substitution: the Annotation menu is a
+    control the reader set, so overwriting it would be the site changing their
+    answer behind their back, and leaving it alone without a word was the site
+    showing numbers that contradict it. The chip says which catalogue was
+    empty, the menu keeps their choice, and the tip below says what it means
+    for the numbers. GENCODE on rn7 is the case that reaches this. */
+ "ex.fell":{fr:"Le catalogue choisi dans le menu Annotation n'annote aucun transcrit codant pour ce gène dans cette espèce, donc l'analyse a basculé sur l'autre. Votre choix n'a pas été modifié : il s'appliquera au prochain gène qui y figure. Tous les nombres de cette page — numérotation des exons, constitutivité, transcrit de référence — viennent du catalogue nommé juste avant ce signe.",
+            en:"The catalogue picked in the Annotation menu annotates no coding transcript for this gene in this species, so the analysis fell back to the other one. Your choice was not changed: it applies again to the next gene the catalogue covers. Every number on this page — exon numbering, constitutivity, reference transcript — comes from the catalogue named just before this chip."},
  "ex.n":{fr:"Numéro de l'exon dans le transcrit de référence, dans le sens de lecture du gène. Le symbole ⌁ marque le dernier exon.",
          en:"Exon number in the reference transcript, in the gene's reading direction. The ⌁ symbol marks the last exon."},
  "ex.tx":{fr:"Nombre de transcrits codants contenant cet exon, sur le total analysé. Un exon absent de la moitié des transcrits laisse la moitié du gène intacte.",

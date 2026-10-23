@@ -10,7 +10,7 @@
 */
 const emit=(name,detail)=>document.dispatchEvent(new CustomEvent(name,{detail}));
 
-import {EXON_PAD, bestExon, refHowLabel} from "../bio/model.js";
+import {EXON_PAD, PRIOR_ASM, bestExon, refHowLabel} from "../bio/model.js";
 import {GC_COMFORT, GC_SEVERE, NUC, T_RUN_FAIL, T_RUN_WARN} from "../bio/nucleases.js";
 import {appliesTo, forecastScanned} from "../bio/forecast.js";
 import {$, copy, esc, say} from "../core/dom.js";
@@ -82,7 +82,13 @@ export function renderExons(){
         : `<span class="chip c-pass">${refHowLabel(S.refHow,fr)}</span>`}`,
     `${fr?"Brin":"Strand"} <b>${t.strand}</b>`,
     `<b>${t.chrom}:${coord(t.txStart+1)}–${coord(t.txEnd)}</b>`,
-    `<span data-tipkey="ex.src" tabindex="0">${fr?"Transcrits codants":"Coding transcripts"}</span> <b>${S.tx.length}</b> · ${S.src||"—"}`
+    /* The catalogue, and - when it is not the one the reader picked - a chip
+       saying so. The status line above says it too, but that line is rewritten
+       by the next step; this one stays on screen for as long as the gene does,
+       which is how long the mismatch between the Annotation menu and the
+       numbers below it lasts. */
+    `<span data-tipkey="ex.src" tabindex="0">${fr?"Transcrits codants":"Coding transcripts"}</span> <b>${S.tx.length}</b> · ${S.src||"—"}${
+      S.srcAsked?` <span class="chip c-warn" data-tipkey="ex.fell" tabindex="0">${fr?`${S.srcAsked} vide ici`:`${S.srcAsked} empty here`}</span>`:""}`
   ].map(x=>`<div>${x}</div>`).join("");
 
   const head=fr
@@ -304,15 +310,40 @@ export function renderCrispor(){
      caller happened to check, and the box says what to do rather than
      keeping whatever the previous exon left in it. */
   if(!S.cfg||!S.exon||!S.ref||!S.seq){
+    /* FOUR states, not one. The message below used to blame UCSC for all of
+       them, and since clearGeneModel started redrawing this panel, the most
+       common of the four is "the reader has not picked an exon yet" - so
+       every ordinary gene search displayed "the UCSC request failed" while
+       nothing had failed. Found by running a real search against the real
+       API; the harnesses only ever exercised the failure, where the sentence
+       was right. Only "an exon IS chosen and its sequence is missing" is a
+       failure. The busy state was added after the first fix, because
+       "start a gene search" was then shown for the whole 4.5 s of the search
+       the reader had just started. */
     const box=$("crisporBox");
-    if(box) box.innerHTML=`<div class="note warn">${fr
-      ?"La séquence de cet exon n'a pas été chargée — la requête UCSC a échoué ou n'a pas abouti. Cliquez à nouveau sur l'exon pour réessayer."
-      :"This exon's sequence was never loaded — the UCSC request failed or never completed. Click the exon again to retry."}</div>`;
+    const noGene=!S.cfg||!S.ref;
+    const failed=!!S.exon&&!S.seq&&!S.busy;
+    const msg=
+      S.busy  ? (fr?"Recherche du gène en cours : la séquence à coller dans CRISPOR s'affichera dès qu'un exon sera choisi."
+                   :"Looking the gene up: the sequence to paste into CRISPOR will appear as soon as an exon is picked.")
+    : failed  ? (fr?"La séquence de cet exon n'a pas été chargée — la requête UCSC a échoué ou n'a pas abouti. Cliquez à nouveau sur l'exon pour réessayer."
+                   :"This exon's sequence was never loaded — the UCSC request failed or never completed. Click the exon again to retry.")
+    : noGene  ? (fr?"Lancez une recherche de gène, puis choisissez un exon : la séquence à coller dans CRISPOR s'affichera ici."
+                   :"Search for a gene, then pick an exon: the sequence to paste into CRISPOR will appear here.")
+    :           (fr?"Choisissez un exon ci-dessus : la séquence à coller dans CRISPOR s'affichera ici."
+                   :"Pick an exon above: the sequence to paste into CRISPOR will appear here.");
+    if(box) box.innerHTML=`<div class="note${failed?" warn":""}">${msg}</div>`;
     return;
   }
   const nucTxt=NUC(S.cfg.nuc).crispor;
   const fasta=`>${S.cfg.gene}_exon${S.exon.n}_${S.cfg.species}\n${S.seq}`;
   const locus=`${S.ref.chrom}:${coord(S.seqStart+1)}–${coord(S.seqStart+S.seq.length)}`;
+  /* The example is dropped rather than left blank if a genome is ever added
+     without a prior release named for it: "par exemple  au lieu de rn7" is
+     worse than no example at all. */
+  const prior=PRIOR_ASM[S.cfg.species]||null;
+  const egFr=prior?`, par exemple ${prior} au lieu de ${S.cfg.species},`:",";
+  const egEn=prior?`, for example ${prior} instead of ${S.cfg.species},`:",";
   $("crisporBox").innerHTML=`
     <ol style="padding-left:19px;margin:0 0 12px;color:var(--fg-dim);font-size:13.5px">
       <li>${fr?"Copiez la séquence ci-dessous.":"Copy the sequence below."}</li>
@@ -322,8 +353,8 @@ export function renderCrispor(){
       <li>${fr?"Collez-le dans le champ plus bas.":"Paste it into the field below."}</li>
     </ol>
     <div class="note warn">${fr
-      ?`<b>Vérifiez le génome sur la page CRISPOR.</b> Son titre doit indiquer <b>${S.cfg.species}</b> et un locus proche de <b>${locus}</b>. S'il affiche un autre assemblage, par exemple hg19 au lieu de hg38, les off-targets ne correspondent pas à ce design et le classement sera faux. Les coordonnées diffèrent de plusieurs centaines de milliers de bases entre assemblages.`
-      :`<b>Check the genome on the CRISPOR page.</b> Its title must show <b>${S.cfg.species}</b> and a locus close to <b>${locus}</b>. If it shows another assembly, for example hg19 instead of hg38, the off-targets do not match this design and the ranking will be wrong. Coordinates differ by hundreds of thousands of bases between assemblies.`}</div>
+      ?`<b>Vérifiez le génome sur la page CRISPOR.</b> Son titre doit indiquer <b>${S.cfg.species}</b> et un locus proche de <b>${locus}</b>. S'il affiche un autre assemblage${egFr} les off-targets ne correspondent pas à ce design et le classement sera faux. Les coordonnées diffèrent de plusieurs centaines de milliers de bases entre assemblages.`
+      :`<b>Check the genome on the CRISPOR page.</b> Its title must show <b>${S.cfg.species}</b> and a locus close to <b>${locus}</b>. If it shows another assembly${egEn} the off-targets do not match this design and the ranking will be wrong. Coordinates differ by hundreds of thousands of bases between assemblies.`}</div>
     <label class="f"><span>${fr?`Séquence de l'exon ciblé (± ${EXON_PAD} pb)`:`Target exon sequence (± ${EXON_PAD} bp)`}</span>
       <textarea id="fastaOut" rows="4" readonly>${fasta}</textarea></label>
     <div class="row"><button class="btn ghost" id="cpFasta" type="button">${fr?"Copier la séquence":"Copy sequence"}</button></div>

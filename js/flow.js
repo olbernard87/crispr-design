@@ -36,9 +36,10 @@ function dropForeignDesigns(gene){
    was on screen a moment ago, and the same is true of every other line here:
    none of them describes the gene now being searched for. */
 function clearGeneModel(){
+  S.busy=false;
   S.exon=null; S.guides=[]; S.final=[];
   S.seq=null; S.seqStart=0;
-  S.tx=[]; S.src=null; S.ref=null; S.exons=[]; S.refHow=null;
+  S.tx=[]; S.src=null; S.srcAsked=null; S.ref=null; S.exons=[]; S.refHow=null;
   S.dom=null; S.domRaw=null; S.alt=null; S.reco=null;
   S.nucScan=null; S.guideShowAll=false;
   /* The CRISPOR upload belongs to the gene too. These were cleared in
@@ -94,6 +95,13 @@ export async function runGene(){
   dropForeignDesigns(gene);
   syncHandoffFields();
   $("goGene").disabled=true;
+  /* A lookup is in flight. Step 4 has to say something while it runs, and
+     with nothing to go on it said "start a gene search" to a reader who had
+     just started one - the search takes about 4.5 s on a cold UCSC call, so
+     that sentence is on screen long enough to read twice. The flag is set
+     here rather than read off goGene.disabled, which is a button's state and
+     not the model's. */
+  S.busy=true; renderCrispor();
   try{
     say("st1",(fr)=>F().searching);
     const loc=await locateGene(gene,S.cfg.species);
@@ -106,8 +114,17 @@ export async function runGene(){
     ]);
     const sets={"GENCODE":gc,"RefSeq Curated":rs};
     let primary=S.cfg.annot==="refseq"?"RefSeq Curated":"GENCODE";
+    /* The catalogue the reader actually asked for, kept so the switch below
+       can be announced. Falling back silently is what a rat gene used to do:
+       the Annotation menu still read GENCODE while every number on screen
+       came from RefSeq Curated, and nothing on the page said why. GENCODE
+       annotates the rat far more thinly than it annotates the human, so on
+       rn7 this fallback is the ordinary path rather than an edge case -
+       which is exactly why it has to be visible. */
+    const asked=primary;
     if(!sets[primary].length) primary=primary==="GENCODE"?"RefSeq Curated":"GENCODE";
     if(!sets[primary].length){say("st1",(fr)=>F().noCoding,true);return;}
+    S.srcAsked = primary!==asked ? asked : null;
     const other=primary==="GENCODE"?"RefSeq Curated":"GENCODE";
 
     S.tx=sets[primary]; S.src=primary;
@@ -139,14 +156,14 @@ export async function runGene(){
       const m2=buildExonModel(sets[other]);
       S.alt={source:other,n:sets[other].length,best:bestExon(m2.rows),ref:m2.ref.name};
     }
-    say("st1",(fr)=>F().found(S.tx.length,primary));
+    say("st1",(fr)=>F().found(S.tx.length,primary)+(S.srcAsked?" "+F().srcFell(S.srcAsked,primary):""));
     renderExons();setStep(2);
     const best=bestExon(S.exons);
     S.reco=best?best.n:null;   // the recommendation stays visible after the user picks another exon
     if(best) await chooseExon(best.n);
     else say("st2",(fr)=>F().noGuide,true);
   }catch(e){ say("st1",(fr)=>F().net+" ("+e.message+")",true); }
-  finally{ $("goGene").disabled=false; }
+  finally{ S.busy=false; $("goGene").disabled=false; renderCrispor(); }
 }
 
 export async function chooseExon(n){
