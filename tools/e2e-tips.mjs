@@ -269,6 +269,53 @@ await pg.setViewportSize({width:1280,height:949});
         {gcWin:shown.V.gcWin,text:shown.p25.slice(0,200)});
     await pg.click('[data-lang="fr"]');
   }
+
+  /* The two catalogues, RENDERED, in both languages. The unit suite checks
+     the sources; only a browser can say the figures survive applyLang - and
+     this paragraph is one of the ones applyLang rewrites wholesale, which is
+     exactly where an interpolation evaluated at module load goes stale. */
+  for(const lang of ["fr","en"]){
+    await pg.click(`[data-lang="${lang}"]`);
+    await pg.waitForTimeout(140);
+    const cat=await pg.evaluate(async()=>{
+      const {CATALOGUE}=await import("/js/bio/model.js");
+      const t=id=>{const e=document.getElementById(id);
+                   return e?e.textContent.replace(/\s+/g," "):"";};
+      /* The tooltip, opened the way a reader opens it. */
+      const probe=document.createElement("span");
+      probe.setAttribute("data-tipkey","ex.src");
+      probe.setAttribute("tabindex","0");
+      document.body.appendChild(probe);
+      probe.dispatchEvent(new MouseEvent("mouseenter",{bubbles:true}));
+      probe.focus();
+      await new Promise(r=>setTimeout(r,120));
+      const box=[...document.querySelectorAll("#tip,.tip,[role=tooltip]")]
+        .map(e=>e.textContent.replace(/\s+/g," ")).filter(x=>x.length>40);
+      probe.remove();
+      return {C:CATALOGUE, p2b:t("m-p2b"), tip:box.join(" | ")};
+    });
+    const C=cat.C, inP=v=>cat.p2b.includes(String(v));
+    add(`${lang}: the rendered Method paragraph names both example genes`,
+        inP(C.wideGene)&&inP(C.deepGene),
+        {wide:C.wideGene,deep:C.deepGene,text:cat.p2b.slice(0,160)});
+    add(`${lang}: ...with all four measured counts`,
+        inP(C.wideGencode)&&inP(C.wideRefseq)&&inP(C.deepRefseq)&&inP(C.deepGencode),
+        {want:[C.wideGencode,C.wideRefseq,C.deepRefseq,C.deepGencode],
+         text:cat.p2b.slice(0,220)});
+    add(`${lang}: ...and the day they were read`,inP(C.on),
+        {on:C.on,text:cat.p2b.slice(-120)});
+    /* The claim itself: a reader must not be told one catalogue is the
+       fuller one. Both directions are in the paragraph, so neither word
+       belongs in it. */
+    add(`${lang}: ...and never calls one catalogue the conservative one`,
+        !/sous-estime|surestime|understates|overstates/.test(cat.p2b),
+        cat.p2b.slice(0,220));
+    if(cat.tip)
+      add(`${lang}: the catalogue tooltip shows the measurement too`,
+          cat.tip.includes(String(C.wideGencode))&&cat.tip.includes(String(C.deepRefseq)),
+          cat.tip.slice(0,200));
+  }
+  await pg.click('[data-lang="fr"]');
 }
 
 add("no uncaught exception",errs.length===0,errs.slice(0,3));

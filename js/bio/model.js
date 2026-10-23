@@ -44,6 +44,35 @@ function posTerm(p){
    nonsense-mediated decay; the penultimate one escapes only when its coding
    part is shorter than this. Named because the Method page states the figure
    in prose, in both languages, and nothing tied the sentence to the line. */
+/* Two catalogues, measured with this tool through the UCSC REST API on
+   hg38, the day below.
+   The Method page used to say RefSeq Curated is "conservative, it understates
+   diversity" and GENCODE "inclusive, it overstates it", illustrated with one
+   gene. The generalisation is wrong, and measuring a second gene is all it
+   takes to see it: for CFTR this site reads 21 protein-coding transcripts in
+   GENCODE against 1 in RefSeq Curated, and for BRCA1 368 in RefSeq Curated
+   against 44 in GENCODE - NCBI has deposited hundreds of NM_0014... variants
+   for that gene. Which catalogue is the fuller one depends on the gene, which
+   is a more useful thing to tell a reader than a rule that holds for the
+   example it was written from.
+   Counts are of PROTEIN-CODING transcripts carrying the gene's own symbol,
+   which is what the site filters a track down to - not of everything in the
+   window. Both figures reproduced on a second pass.
+   The junction is the same measurement for exon NUMBERING: on TP53 one
+   junction, identical to the base, is exon 6-7 of NM_000546.6 (11 exons) and
+   exon 2-3 of NM_001126116.2 (8 exons). That is what makes a vendor's exon
+   number unusable without a coordinate.
+   Here rather than in js/core/tips.js because the Method page states the
+   numbers and js/tabs/qpcr.js states the junction: one home, two readers. */
+export const CATALOGUE={
+  wideGene:"CFTR",  wideGencode:21, wideRefseq:1,
+  deepGene:"BRCA1", deepRefseq:368, deepGencode:44,
+  jGene:"TP53",
+  jCanon:"NM_000546.6",      jCanonLo:6, jCanonHi:7,  jCanonExons:11,
+  jOther:"NM_001126116.2",   jOtherLo:2, jOtherHi:3,  jOtherExons:8,
+  genome:"hg38", on:"2026-10-23"
+};
+
 export const NMD_PENULT_NT=50;
 
 /* How much genomic flank is fetched on each side of the target exon, so the

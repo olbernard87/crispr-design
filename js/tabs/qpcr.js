@@ -1,4 +1,4 @@
-import {LOCUS_PAD, buildExonModel} from "../bio/model.js";
+import {buildExonModel, CATALOGUE, LOCUS_PAD} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {dimer3, endPenalty, primerStats} from "../bio/primers.js";
 import {ARM_5P_MIN, ARM_BLOCK, ARM_PRIMES, TA_QPCR, TM_MARGIN,
@@ -694,8 +694,8 @@ function renderQpcrCatalogue(Q,fr){
       <tbody>${rows||`<tr><td colspan="5">${fr?"Aucune jonction en aval de la coupure.":"No junction downstream of the cut."}</td></tr>`}</tbody>
     </table></div>
     <div class="note warn" style="margin-top:14px"><b>${fr?"La numérotation des exons est un piège.":"Exon numbering is a trap."}</b> ${fr
-      ?`Les fournisseurs annoncent la jonction d'un assay contre <i>leur</i> transcrit de référence, qui n'est pas forcément le nôtre (${Q.ref}). Pour GSDMD, la même jonction s'appelle 10–11 sur NM_024736.7 et 13–14 sur NM_001166237.1. Fiez-vous à la coordonnée génomique ci-dessus, pas au numéro d'exon.`
-      :`Vendors state an assay's junction against <i>their</i> reference transcript, which need not be ours (${Q.ref}). For GSDMD the same junction is called 10–11 on NM_024736.7 and 13–14 on NM_001166237.1. Trust the genomic coordinate above, not the exon number.`}</div>
+      ?`Les fournisseurs annoncent la jonction d'un assay contre <i>leur</i> transcrit de référence, qui n'est pas forcément le nôtre (${Q.ref}). Pour ${CATALOGUE.jGene}, une même jonction — les mêmes bases — s'appelle ${CATALOGUE.jCanonLo}–${CATALOGUE.jCanonHi} sur ${CATALOGUE.jCanon} (${CATALOGUE.jCanonExons} exons) et ${CATALOGUE.jOtherLo}–${CATALOGUE.jOtherHi} sur ${CATALOGUE.jOther} (${CATALOGUE.jOtherExons} exons). Fiez-vous à la coordonnée génomique ci-dessus, pas au numéro d'exon.`
+      :`Vendors state an assay's junction against <i>their</i> reference transcript, which need not be ours (${Q.ref}). For ${CATALOGUE.jGene} one junction — the very same bases — is called ${CATALOGUE.jCanonLo}–${CATALOGUE.jCanonHi} on ${CATALOGUE.jCanon} (${CATALOGUE.jCanonExons} exons) and ${CATALOGUE.jOtherLo}–${CATALOGUE.jOtherHi} on ${CATALOGUE.jOther} (${CATALOGUE.jOtherExons} exons). Trust the genomic coordinate above, not the exon number.`}</div>
     <h3 style="font-size:14px;margin:18px 0 4px">${fr?"Critères d'acceptation":"Acceptance criteria"}</h3>
     <ul style="color:var(--fg-dim);font-size:13.5px;margin:0 0 12px;padding-left:19px">
       <li>${fr?"La jonction annoncée figure dans le tableau ci-dessus.":"The stated junction appears in the table above."}</li>

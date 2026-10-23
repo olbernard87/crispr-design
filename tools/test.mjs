@@ -64,7 +64,7 @@ import {nearNames,aliasOf,locateGene,geneSuggestions} from "../js/data/ucsc.js";
 import {ownExport} from "../js/io/crispor.js";
 import {fitCols, versionLabel} from "../js/io/export.js";
 import {pairFlips, weightSweep} from "./sensitivity.mjs";
-import {EXON_PAD, NMD_PENULT_NT} from "../js/bio/model.js";
+import {CATALOGUE, EXON_PAD, NMD_PENULT_NT} from "../js/bio/model.js";
 import {G_POSSIBLE, G_TOO_LONG} from "../js/bio/gdna.js";   // TA_QPCR/TM_MARGIN arrivent deja par le destructuring ligne 382
 
 let n=0,p=0,group="";
@@ -2044,6 +2044,13 @@ G("The Méthode page describes the tool that exists");
                   V_GC_SETS:VALIDATION.gcSets, V_GC_WIN:VALIDATION.gcWin,
                   V_PORT_LO:VALIDATION.portLo, V_PORT_HI:VALIDATION.portHi,
                   V_PORT_SAME:VALIDATION.portSame,
+                  /* The two catalogues, measured through the UCSC API with
+                     this tool. Same reason as above: destructured names, not
+                     dotted paths. */
+                  C_WIDE:CATALOGUE.wideGene, C_WIDE_G:CATALOGUE.wideGencode,
+                  C_WIDE_R:CATALOGUE.wideRefseq,
+                  C_DEEP:CATALOGUE.deepGene, C_DEEP_R:CATALOGUE.deepRefseq,
+                  C_DEEP_G:CATALOGUE.deepGencode, C_ON:CATALOGUE.on,
                   W_CFD:WEIGHTS.cfd,
                   GC_LO:GC_COMFORT[0], GC_HI:GC_COMFORT[1]};
     const enText=id=>{
@@ -5608,6 +5615,96 @@ G("the tier-tie sentence: the rule, on hand-built rankings");
   ok("...and so does the harness that checks the sentence",
      /tierTie\(S\.final,n,S\.flat\)/.test(har)&&!/!t\.flat&&t\.tied>1/.test(har),
      (har.match(/const should=[^\n]*/)||[])[0]);
+}
+
+G("the two transcript catalogues: a measurement, not a rule");
+{
+  /* The Method page, a field tooltip and a column tooltip all said the same
+     thing - RefSeq Curated is the conservative one, GENCODE the inclusive one
+     - as a RULE, each illustrated from a single gene. Measuring a second gene
+     with this tool through the UCSC API reverses it. These assertions hold
+     the figures to being a measurement and the sentences to being about two
+     genes rather than one. */
+  const html=readFileSync("index.html","utf8");
+  const tips=readFileSync("js/core/tips.js","utf8");
+  const qp=readFileSync("js/tabs/qpcr.js","utf8");
+
+  /* The illustration has to illustrate: the two genes must disagree in
+     OPPOSITE directions, or the sentence built on them is false. */
+  ok("the wider-in-GENCODE example really is wider in GENCODE",
+     CATALOGUE.wideGencode>CATALOGUE.wideRefseq,
+     `${CATALOGUE.wideGene}: ${CATALOGUE.wideGencode} vs ${CATALOGUE.wideRefseq}`);
+  ok("...and the other example really runs the other way",
+     CATALOGUE.deepRefseq>CATALOGUE.deepGencode,
+     `${CATALOGUE.deepGene}: ${CATALOGUE.deepRefseq} vs ${CATALOGUE.deepGencode}`);
+  ok("...so neither catalogue is the fuller one in both",
+     CATALOGUE.wideGene!==CATALOGUE.deepGene,"");
+  ok("...and the day the counts were read is recorded with them",
+     /^20\d\d-\d\d-\d\d$/.test(CATALOGUE.on),CATALOGUE.on);
+  ok("...against a named genome, since a count is per assembly",
+     /^[a-z]{2,4}\d{1,3}$/.test(CATALOGUE.genome||""),CATALOGUE.genome);
+
+  /* Both genes have to appear wherever the comparison is made, in both
+     languages, or the reader is back to a rule from one example. */
+  const enP=(tips.match(/"m-p2b":`([\s\S]*?)`,/)||["",""])[1];
+  const frP=(html.match(/id="m-p2b"[^>]*>([\s\S]*?)<\/p>/)||["",""])[1];
+  for(const [lang,txt] of [["English",enP],["French",frP]]){
+    ok(`the Method paragraph names both genes in ${lang}`,
+       (lang==="English"
+         ? /\$\{C_WIDE\}/.test(txt)&&/\$\{C_DEEP\}/.test(txt)
+         : txt.includes(CATALOGUE.wideGene)&&txt.includes(CATALOGUE.deepGene)),
+       txt.slice(0,120));
+    ok(`...and no longer calls one of them the conservative one in ${lang}`,
+       !/sous-estime|surestime|understates|overstates/.test(txt),txt.slice(0,160));
+  }
+  /* Sliced to the NEXT tip key, not to the first "}": the first closing
+     brace inside one of these entries belongs to a ${...} interpolation, so a
+     non-greedy match stopped two words in and the assertion below read a
+     fragment. */
+  const entry=k=>{ const i=tips.indexOf('"'+k+'":{'); if(i<0) return "";
+    const j=tips.indexOf('\n "',i+1);
+    return tips.slice(i,j<0?tips.length:j); };
+  const src=entry("ex.src");
+  ok("the catalogue tooltip states both figures from the measurement",
+     /\$\{C_WIDE_G\}/.test(src)&&/\$\{C_DEEP_R\}/.test(src),src.slice(0,120));
+  ok("...in both languages",
+     (src.match(/\$\{C_WIDE_G\}/g)||[]).length===2
+       &&(src.match(/\$\{C_DEEP_R\}/g)||[]).length===2,src.slice(0,80));
+  const ann=entry("c.annot");
+  ok("...and the field tooltip no longer states it as a rule either",
+     !/sous-estime|surestime|understates|overstates/.test(ann),ann.slice(0,160));
+
+  /* The exon-numbering example: the junction must be the SAME junction on
+     both transcripts, which is the entire point, and numbered differently. */
+  ok("the junction example is numbered differently on the two transcripts",
+     CATALOGUE.jCanonLo!==CATALOGUE.jOtherLo,
+     `${CATALOGUE.jCanonLo} vs ${CATALOGUE.jOtherLo}`);
+  ok("...and each number names the exon pair it joins",
+     CATALOGUE.jCanonHi===CATALOGUE.jCanonLo+1
+       &&CATALOGUE.jOtherHi===CATALOGUE.jOtherLo+1,"");
+  ok("...on transcripts of different exon counts, which is why it shifts",
+     CATALOGUE.jCanonExons!==CATALOGUE.jOtherExons,
+     `${CATALOGUE.jCanonExons} vs ${CATALOGUE.jOtherExons}`);
+  ok("...both of them RefSeq accessions a reader can look up",
+     /^NM_\d+\.\d+$/.test(CATALOGUE.jCanon)&&/^NM_\d+\.\d+$/.test(CATALOGUE.jOther),
+     CATALOGUE.jCanon+" / "+CATALOGUE.jOther);
+  /* And the sentence reads them rather than restating them, in BOTH
+     languages - this one is a single template with a fr/en branch, so a
+     figure typed into one side would not show up in the other. */
+  const jn=(qp.match(/Les fournisseurs annoncent[\s\S]*?pas au numéro d'exon\.`[\s\S]*?not the exon number\.`/)||[""])[0];
+  ok("the junction note interpolates the measurement on both sides",
+     (jn.match(/\$\{CATALOGUE\.jCanon\}/g)||[]).length===2
+       &&(jn.match(/\$\{CATALOGUE\.jOther\}/g)||[]).length===2,jn.slice(0,100));
+  ok("...and names no transcript or exon number of its own",
+     !/NM_\d/.test(jn)&&!/\b\d+–\d+\b/.test(jn),
+     (jn.match(/NM_\d[^\s]*|\b\d+–\d+\b/g)||[]).join(" "));
+
+  /* The constants are destructured above const TIP, not beside VALIDATION
+     further down: TIP is a top-level object literal, so a const declared
+     after it is in the temporal dead zone and the page dies on import. */
+  const iC=tips.indexOf("const C_WIDE=CATALOGUE"), iT=tips.indexOf("const TIP={");
+  ok("the catalogue names are declared before the object that interpolates them",
+     iC>0&&iT>0&&iC<iT,`C_WIDE at ${iC}, TIP at ${iT}`);
 }
 
 console.log(`\n${p}/${n} passed`);

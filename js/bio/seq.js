@@ -10,7 +10,7 @@ export const GC=s=>100*((s.match(/[GC]/g)||[]).length)/s.length;
  *
  *   - It required microhomology of at least THREE bases. The paper says two:
  *     "deletion patterns ... associated with microhomology of at least two
- *     bases". Three left this GSDMD guide with five surviving patterns, and a
+ *     bases". Three left one real guide with five surviving patterns, and a
  *     score computed from five patterns moved by 15 points when the window
  *     was widened - it was reporting noise.
  *

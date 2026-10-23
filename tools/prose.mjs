@@ -201,7 +201,15 @@ function literalText(src){
 /* Units proper, plus the things this tool COUNTS. "Les 9 pegRNA ci-dessous"
    was as wrong as any length: the matrix held three. A count of something the
    code produced is a claim about the computation exactly as a length is. */
-const UNIT=/\b(\d[\d  ,.]*)\s*(nt|pb|bp|%|°C|nucléotides|nucleotides|e?pegRNAs?|paires?|pairs?|guides?|constructions?|constructs?|amorces?|primers?)\b/gi;
+/* transcrits / transcripts / isoformes / isoforms / exons were missing, and
+   they are the units of the one measurement this tool reports about an
+   outside catalogue: "21 isoformes dans GENCODE" typed into a tooltip passed
+   this check while the figure beside it was interpolated from the
+   measurement. Caught by the FR/EN number comparison in tools/test.mjs
+   instead, which is a weaker place for it - that check compares the two
+   languages to each other, so a figure typed identically into BOTH would
+   have satisfied it. */
+const UNIT=/\b(\d[\d  ,.]*)\s*(nt|pb|bp|%|°C|nucléotides|nucleotides|e?pegRNAs?|paires?|pairs?|guides?|constructions?|constructs?|amorces?|primers?|transcrits?|transcripts?|isoformes?|isoforms?|exons?)\b/gi;
 
 let bad=0;
 for(const f of FILES){

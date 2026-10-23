@@ -169,3 +169,60 @@ Strongly correlated, and not the same number. Both halves of the claim hold.
 them. The harness checks every one of them against its own run and exits
 non-zero on any drift, so a sentence on the site cannot quietly stop matching
 the measurement behind it.
+
+## The two transcript catalogues
+
+A separate measurement, and not part of the efficiency validation above: it
+concerns what the Method page is allowed to *say* about GENCODE and RefSeq
+Curated.
+
+The page used to state a rule — RefSeq Curated is the conservative catalogue
+and understates diversity, GENCODE the inclusive one and overstates it — and
+illustrated it with a single gene. Measuring a second gene reverses it.
+
+Read with this site, through the UCSC REST API, on hg38, 2026-10-23, counting
+**protein-coding transcripts carrying the gene's own symbol** (which is what
+the site filters a track down to, not everything in the window):
+
+| gene  | GENCODE | RefSeq Curated | fuller catalogue |
+|-------|--------:|---------------:|------------------|
+| CFTR  |      21 |              1 | GENCODE          |
+| BRCA1 |      44 |            368 | RefSeq Curated   |
+
+BRCA1 is not an anomaly of the counter: all 368 carry the symbol BRCA1 and are
+NCBI's mass-deposited `NM_0014…` variants. Both figures reproduced on a second
+pass.
+
+So the honest statement is the one the page now makes: the two catalogues
+disagree, and *which* of them is fuller is a property of the gene.
+
+The same section needs an exon-numbering example. On TP53 one junction — the
+same bases on the genome — is exon **6–7** of `NM_000546.6` (11 exons) and
+exon **2–3** of `NM_001126116.2` (8 exons). That is why a vendor's exon number
+is unusable without a coordinate, which is what the RT-qPCR tab tells the
+reader.
+
+### Where these numbers live
+
+`CATALOGUE` in `js/bio/model.js`, with the assembly and the day they were
+read. The Method page, the `ex.src` tooltip and the RT-qPCR junction note all
+interpolate it; `tools/test.mjs` refuses a set of figures that does not run in
+opposite directions, and `tools/e2e-tips.mjs` checks they reach the rendered
+page in both languages.
+
+### How to re-measure
+
+These come from the live UCSC API, which `tools/` cannot reach from a sandbox.
+Re-measure them from the site itself, in a browser console on any page of it:
+
+```js
+const D = window.__crisprDesign, S = D.S;
+const run = async (gene, annot) => {
+  document.getElementById("gene").value = gene;
+  document.getElementById("species").value = "hg38";
+  document.getElementById("annot").value = annot;
+  await D.runGene();
+  return { primary: S.src, n: S.tx.length, other: S.alt.source, nOther: S.alt.n };
+};
+console.log(await run("CFTR", "gencode"), await run("BRCA1", "refseq"));
+```
