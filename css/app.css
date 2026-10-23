@@ -15,25 +15,31 @@ button{font:inherit}
 
 /* masthead */
 .mast{position:sticky;top:env(safe-area-inset-top,0px);z-index:40;background:var(--surface);border-bottom:1px solid var(--line)}
-.mast-in{max-width:1180px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
-/* The masthead is a wrapping flex row, and until the tab bar was made its
-   flexible item the line break fell in the worst possible place. Measured in
-   Chrome at the 1180 px the row is capped at: brand + tabs + language pair +
-   theme button came to 1290 px in French and 1232 px in English against
-   1140 px of content box, so the last item - the theme button, alone - was
-   pushed onto a second line, under the brand, at the far left. Both
-   languages, not just English.
-   The tab bar is the one item built to wrap inside itself, so it is the one
-   that must absorb the shortfall: given a small flex-basis it is laid out
-   first and then grows into whatever space is left, which keeps FR/EN and
-   the theme button together at the top right where a reader looks for them,
-   and costs a second row of tabs instead of a stray button. The other three
-   are pinned so the browser cannot pick one of them to break instead. */
+.mast-in{max-width:1340px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+/* The masthead is a wrapping flex row, and the line break has twice fallen
+   in the wrong place. Measured in Chrome at the 1180 px the row was capped
+   at: brand + tabs + language pair + theme button came to 1290 px in French
+   and 1232 px in English against 1140 px of content box, so the theme
+   button, alone, was pushed onto a second line at the far left. Giving the
+   tab bar the shortfall fixed that button and cost a second ROW OF TABS
+   instead - nine names split across two lines, which is what a reader
+   actually looks at.
+   The shortfall itself is what had to go, and the cap was where it came
+   from. 1180 px is the measure of the READING column, chosen for line
+   length in prose; a navigation bar is not prose and has no reason to
+   inherit it. The masthead is capped at 1340 px instead, which leaves
+   1300 px of content box, and the tab padding comes down from 13 to 11 px,
+   for 1254 px in French - 46 px of slack, at the widest the row ever gets.
+   Below that the brand subtitle goes first (183 px, and it is decoration),
+   then the tab text tightens; only under 900 px, where nine names cannot be
+   read on one line at any size, does the row wrap again, brand on top. The
+   tab bar therefore never wraps inside itself above 900 px, and the three
+   other items stay pinned so the browser cannot pick one of them instead. */
 .brand{display:flex;align-items:baseline;gap:9px;margin-right:auto;min-width:0;flex:0 1 auto}
 .brand b{font-size:17px;font-weight:700;letter-spacing:-.02em}
 .brand span{font-family:var(--font-mono);font-size:10.5px;color:var(--fg-faint);letter-spacing:.09em;text-transform:uppercase;white-space:nowrap}
-.tabs{display:flex;flex-wrap:wrap;gap:2px;background:var(--surface-2);padding:3px;border-radius:calc(var(--radius) - 3px);min-width:0;flex:1 1 200px}
-.tabs button{border:0;background:transparent;color:var(--fg-dim);padding:5px 13px;border-radius:calc(var(--radius) - 5px);font-size:13.5px;font-weight:500;cursor:pointer}
+.tabs{display:flex;flex-wrap:nowrap;gap:2px;background:var(--surface-2);padding:3px;border-radius:calc(var(--radius) - 3px);min-width:0;flex:0 1 auto}
+.tabs button{border:0;background:transparent;color:var(--fg-dim);white-space:nowrap;padding:5px 11px;border-radius:calc(var(--radius) - 5px);font-size:13.5px;font-weight:500;cursor:pointer}
 .tabs button[aria-selected="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.09)}
 .lang{display:flex;gap:2px;background:var(--surface-2);padding:3px;border-radius:calc(var(--radius) - 3px);flex:0 0 auto}
 .lang button{border:0;background:transparent;color:var(--fg-dim);padding:4px 11px;border-radius:calc(var(--radius) - 5px);font-size:12px;font-weight:600;font-family:var(--font-mono);letter-spacing:.04em;cursor:pointer}
@@ -235,6 +241,41 @@ footer{border-top:1px solid var(--line);margin-top:40px;padding-top:16px;font-si
    subtitle is the only part of the mast that carries no function, so it is
    what goes. Below 620 px the brand takes a line of its own and the subtitle
    comes back, which is why this rule is bounded at both ends. */
+/* Keeping the nine tab names on ONE line, width by width. The subtitle is
+   decoration and goes first; then the tab text tightens; only at 900 px,
+   where the names cannot be read on one line at any size, does the bar wrap
+   again - and then it wraps as a whole, under the brand, which is the one
+   break that leaves the row legible. */
+@media (max-width:1320px){
+  .brand span{display:none}
+}
+
+/* Under 1100 px the four items no longer share a row, and WHICH break the
+   browser picks is the whole question: left to itself it pushes the last
+   item - the theme button, alone - onto a second line at the far left,
+   which is the defect this file already carries a note about. So the break
+   is chosen here instead. The tab bar takes a full row of its own, keeping
+   brand, FR/EN and the theme button together on the first; the bar itself
+   still does not wrap, and a full row is wide enough for the nine names
+   down to about 620 px. */
+@media (max-width:1100px) and (min-width:781px){
+  .mast-in{gap:12px}
+  /* order, not just basis: a full-width item alone still leaves FR/EN and
+     the theme button to fall onto a THIRD row behind it. Sent last, the bar
+     takes row two and the other three keep row one. */
+  .tabs{flex:1 1 100%;order:3}
+  .tabs button{padding:5px 8px;font-size:12.5px}
+}
+
+/* Below 780 px the nine names no longer fit a full row at a size anyone
+   would read: measured 713 px of tabs against 672 px of content box at
+   700 px of viewport, and a bar that does not wrap simply pushes the page
+   sideways - the one thing the phone tests forbid outright. So the bar
+   wraps again here, and only here. */
+@media (max-width:780px){
+  .tabs{flex-wrap:wrap}
+}
+
 @media (max-width:760px) and (min-width:621px){
   .brand span{display:none}
 }
