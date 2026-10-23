@@ -79,9 +79,9 @@ export const TIER_NOISE=4;
 export const VALIDATION={
   guides:18568, sets:11,        // placed in their context, across 11 datasets
   anchor:9,                     // published correlations reproduced
-  u6Sets:5,  u6Guides:11405, u6Rs2:0.34, u6S:0.31,
+  u6Sets:5,  u6Guides:11405, u6Rs2:0.41, u6S:0.38,
   t7Sets:4,  t7Guides:1283,  t7Rs2:0.25, t7S:0.24,
-  oofHelps:1, oofOf:9, oofCost:0.02,
+  oofHelps:2, oofOf:9, oofCost:0.02,
   gcSets:8,  gcWin:0.62,        // P(a guide inside the GC band beats one outside)
   portLo:0.76, portHi:0.83, portSame:7.4, // our Bae against CRISPOR's
   source:"crisporPaper 33a8225", on:"2026-10-23"

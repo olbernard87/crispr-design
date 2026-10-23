@@ -2049,7 +2049,7 @@ G("The Méthode page describes the tool that exists");
          and an interpolation that is only a formatter around a known constant
          still resolves to that constant. Left unhandled, ${qty(V_GUIDES)}
          stayed in the text and the English side simply lost the number. */
-      let x=t.replace(/\$\{(?:qty\()?(\w+)\)?\}/g,
+      let x=t.replace(/\$\{(?:\w+\()?(\w+)\)?\}/g,
                       (_,k)=>k in CONSTS?String(CONSTS[k]):"?"+k);
       x=x.replace(/<[^>]*>/g,"").replace(/&[a-z]+;/g,"")
          .replace(/\\u[0-9a-f]{4}/gi,"-");
@@ -2071,8 +2071,19 @@ G("The Méthode page describes the tool that exists");
        this guard, not a difference between the languages. Reported as itself. */
     const unresolved=[];
     for(const i of reachable) for(const t of [enText(i),frText(i)])
-      for(const m of String(t).matchAll(/\$\{(?:qty\()?(\w+)\)?\}/g))
+      for(const m of String(t).matchAll(/\$\{(?:\w+\()?(\w+)\)?\}/g))
         if(!(m[1] in CONSTS)) unresolved.push(i+":"+m[1]);
+    /* METHOD_EN is built ONCE, at module load, with S.lang still "fr". Any
+       helper in it that reads the current language therefore freezes in the
+       wrong one: qty() did exactly that, and the English Method page printed
+       a French-grouped count. The tooltip entries that call qty() are
+       functions, evaluated at render time; these are plain strings. */
+    { const blkEn=readFileSync("js/core/tips.js","utf8");
+      const bad=[...blkEn.matchAll(/"(m-[\w-]+)":`([^`]*)`/g)]
+        .filter(m=>/\bqty\(/.test(m[2])).map(m=>m[1]);
+      ok("no Method entry formats a number with the CURRENT language",
+         bad.length===0,bad.join(", ")+
+         " - METHOD_EN is built once, when the language is still French"); }
     ok("every constant the Method text interpolates is known to this check",
        unresolved.length===0,
        [...new Set(unresolved)].join(", ")+" - add it to CONSTS");
@@ -2938,8 +2949,17 @@ G("Something to cite, and nothing pretending to be a DOI");
                   return m?m[1].trim():null;};
   ok("CITATION.cff names the same version as package.json",
      field("version")===pkgVersion(),{cff:field("version"),pkg:pkgVersion()});
-  ok("...and the same release date as the build stamp",
-     field("date-released")===v.date,{cff:field("date-released"),stamp:v.date});
+  /* NOT tied to the build stamp. That date moves every time a source file
+     changes, and a release date does not: tying them made this assertion
+     demand an edit to CITATION.cff on every single build, which is a check
+     that trains you to silence it. What can be said is that the date is well
+     formed and does not claim the release happened after the code that
+     implements it was built. */
+  { const rel=field("date-released")||"";
+    ok("CITATION.cff carries a well-formed release date",
+       /^20\d\d-\d\d-\d\d$/.test(rel),rel);
+    ok("...that does not postdate the build it describes",rel<=v.date,
+       {released:rel,built:v.date}); }
   ok("...and the same licence as LICENSE and package.json",
      field("license")==="Apache-2.0",field("license"));
   /* The two places a DOI has to be set must never disagree - one of them
@@ -4871,8 +4891,14 @@ ok("no tooltip has an empty English string",
      "follows the language". core/i18n.js is where both are defined. */
   const walk=d=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
     e.isDirectory()?walk(d+"/"+e.name):(/\.js$/.test(e.name)?[d+"/"+e.name]:[]));
+  /* Comments stripped first. The raw text matched a COMMENT that warns
+     against the very pattern - js/core/tips.js explaining why its English
+     dictionary formats through i18n rather than naming a locale itself - and
+     a rule that forbids its own documentation teaches you to write a worse
+     comment instead of better code. The check is about call sites. */
+  const codeOf=t=>t.replace(/\/\*[\s\S]*?\*\//g,"").replace(/(?<!:)\/\/[^\n]*/g,"");
   const bare=walk("js").filter(f=>f!=="js/core/i18n.js")
-    .filter(f=>readFileSync(f,"utf8").includes('toLocaleString("en-US")'));
+    .filter(f=>codeOf(readFileSync(f,"utf8")).includes('toLocaleString("en-US")'));
   ok("no file outside core/i18n.js formats a number with a bare en-US locale",
      bare.length===0,bare.join(", "));
   SN.lang="fr";

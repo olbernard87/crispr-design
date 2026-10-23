@@ -361,6 +361,17 @@ export function assemblyWords(spec,want,fr){
 export const coord=n=>Number(n).toLocaleString("en-US");
 export const qty=n=>Number(n).toLocaleString(S.lang==="fr"?"fr-FR":"en-US");
 
+/* A count inside a dictionary entry that is ENGLISH by construction. qty()
+   reads S.lang, which is right for anything rendered on demand and wrong for
+   anything built once: METHOD_EN in js/core/tips.js is a plain object of
+   template strings evaluated at module load, when S.lang is still its initial
+   "fr", so a qty() there froze in French grouping and the English Method page
+   printed "18 568" instead of "18,568". The tooltip entries that call qty()
+   are functions and are evaluated at render time, which is why they were
+   fine. Defined here, beside qty() and coord(), because this is the one file
+   allowed to name a locale. */
+export const qtyEn=n=>Number(n).toLocaleString("en-US");
+
 /* cell() - a number on its way into a spreadsheet cell THROUGH THE CLIPBOARD.
  *
  * The .xlsx path does not come through here and must not: it writes real

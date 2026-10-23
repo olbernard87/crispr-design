@@ -227,6 +227,32 @@ await pg.setViewportSize({width:1280,height:949});
     add("...and none renders empty",empty.length===0,empty.slice(0,6));
     add("...and every one of them changes when the language does",
         stuck.length===0,stuck.slice(0,6));
+    /* The last link in the chain. The measurement feeds VALIDATION in
+       js/bio/score.js, the harness exits non-zero on drift, the English
+       Method interpolates those constants and the FR/EN parity holds the
+       French to the English. None of that says the numbers reach the SCREEN:
+       an applyLang that silently skipped m-p24 would leave the whole claim
+       un-rendered and every one of those checks still green. */
+    const shown=await pg.evaluate(async()=>{
+      const {VALIDATION}=await import("/js/bio/score.js");
+      const txt=id=>{const e=document.getElementById(id);
+                     return e?e.textContent.replace(/\s+/g," "):"";};
+      return {V:VALIDATION, p24:txt("m-p24"), p25:txt("m-p25"), p23:txt("m-p23")};
+    });
+    const has=(t,v)=>t.includes(String(v));
+    add("the measured Spearman reaches the rendered Method page",
+        has(shown.p24,shown.V.u6S)&&has(shown.p24,shown.V.u6Rs2),
+        {u6S:shown.V.u6S,u6Rs2:shown.V.u6Rs2,text:shown.p24.slice(0,140)});
+    add("...so does the count of guides it was measured on",
+        /18,568/.test(shown.p23),shown.p23.slice(0,140));
+    add("...and the finding that the out-of-frame term does not pay for itself",
+        has(shown.p25,shown.V.oofHelps)&&has(shown.p25,shown.V.oofOf)
+        &&has(shown.p25,shown.V.oofCost),
+        {helps:shown.V.oofHelps,of:shown.V.oofOf,cost:shown.V.oofCost,
+         text:shown.p25.slice(-220)});
+    add("...and the gate G3 effect size",
+        has(shown.p25,shown.V.gcWin)&&has(shown.p25,shown.V.gcSets),
+        {gcWin:shown.V.gcWin,text:shown.p25.slice(0,200)});
     await pg.click('[data-lang="fr"]');
   }
 }

@@ -55,15 +55,44 @@ const U6=["doench2016_hg19","doench2014-Hs","wang2015_hg19",
           "hart2016-Hct1161lib1Avg","xu2015TrainHl60","xu2015TrainKbm7",
           "chari2015Train293T"];
 
-/* Direction of the measurement, per dataset. A dropout screen reports a log
-   fold change: an EFFECTIVE guide kills the cell, so the number goes DOWN.
-   Reading those files as if higher meant better turns a correlation of +0.49
-   into -0.49 - which is what the first run of this harness produced, and the
-   reason it is not published that way.
-   Not inferred: the authors' own figure for these two sets is labelled
-   "-log2 sgRNA fold change" (compEffScores.py:195,251), and their published
-   table gives +0.485, which is what this orientation reproduces. */
-const ORIENT={xu2015TrainHl60:-1, xu2015TrainKbm7:-1, xu2015TrainMEsc:-1};
+/* Direction of the measurement, per dataset, and it is TWO questions.
+
+   A dropout screen reports a log fold change: an effective guide kills the
+   cell, so the number goes DOWN. Read as if higher meant better, such a set
+   gives a negative correlation - which is what the first run of this harness
+   produced for xu2015.
+
+   ORIENT is the direction that makes "higher = more active", which is what
+   every figure reported here needs. Three of these files are dropout screens
+   and only two of them were negated before they were written:
+
+     xu2015Train*      stored as the raw fold change; crisporPaper negates
+                       every dataset whose name starts "xu2015Train" at
+                       scoring time (annotateOffs.py:1860, "inverse sign ->
+                       higher = better"), which is what covers BOTH of these.
+                       Its figure axis reads "-log2 sgRNA fold change" for
+                       Hl60 (compEffScores.py:195); the Kbm7 plot is
+                       commented out at :252, so that line is evidence for
+                       Hl60 only and the negation rule is what carries Kbm7.
+     hart2016          negated by its own converter (effData/hart2016/
+                       convert2.py:33, str(-float(foldChange))) - already the
+                       right way round in the file, median +2.27.
+     wang2015_hg19     stored as log2(final)-log2(init) and filtered to
+                       ESSENTIAL genes only (effData/wang2015/convert.py:42
+                       and :58), median -2.35, and negated nowhere. Its axis
+                       reads plainly "Log-Fold Change" (compEffScores.py:201).
+
+   So wang2015 is the same experiment as hart2016 with the opposite sign, and
+   reading it unoriented is what produced a published Spearman of -0.168 for
+   a predictor that scores +0.369 on the other. */
+const ORIENT={xu2015TrainHl60:-1, xu2015TrainKbm7:-1, wang2015_hg19:-1};
+
+/* THEIRS is the other question: what crisporPaper's own pipeline did, which
+   is what its published table reports. It negates xu2015Train and nothing
+   else. The anchor below has to be compared under THEIR convention or this
+   harness would "fail" to reproduce a number it reproduces exactly - and the
+   one dataset where the two maps differ is the finding, not an error. */
+const THEIRS={xu2015TrainHl60:-1, xu2015TrainKbm7:-1};
 
 /* Their published Spearman for the Fusi/Doench score, read from
    out/effScoreComp.tsv at the commit recorded in VALIDATION.md. Not data:
@@ -184,7 +213,16 @@ const ok=out.filter(r=>!r.skip);
 const u6=ok.filter(r=>U6.includes(r.name)&&r.anchored);
 const t7=ok.filter(r=>T7.includes(r.name)&&r.anchored);
 const loose=ok.filter(r=>!r.anchored).map(r=>r.name);
-const avg=(l,k)=>l.length?l.reduce((s,r)=>s+(r[k]?r[k].rho:0),0)/l.length:null;
+/* A dataset whose correlation came back null - fewer than eight pairs, or a
+   constant column - is DROPPED from the mean, not counted as a zero. Adding
+   0 to the numerator while leaving 1 in the denominator would report a mean
+   of four correlations and a zero under a label saying five, which is the
+   same shape as the isFinite(null) defect this project fixed one level up in
+   tools/stats.mjs. Not live on this data; latent is how that one started. */
+const avg=(l,k)=>{
+  const v=l.map(r=>r[k]&&r[k].rho).filter(x=>Number.isFinite(x));
+  return v.length?v.reduce((s,x)=>s+x,0)/v.length:null;
+};
 /* The anchor. Before any new number is believed, the harness has to land on
    the published one for the score the evaluation already measured. */
 console.log("* not covered by the published table: reported, never averaged.\n");
@@ -193,9 +231,14 @@ let worst=0, checked=0;
 for(const r of ok){
   const want=PUBLISHED[r.name];
   if(want==null||!r.rs2) continue;
-  const d=Math.abs(r.rs2.rho-want); worst=Math.max(worst,d); checked++;
+  /* Spearman is antisymmetric in the sign of one variable, so reading the
+     same series under their convention is one multiplication. */
+  const flip=(ORIENT[r.name]||1)/(THEIRS[r.name]||1);
+  const mine=r.rs2.rho*flip;
+  const d=Math.abs(mine-want); worst=Math.max(worst,d); checked++;
   console.log(`  ${r.name.padEnd(24)} published ${want>=0?" ":""}${want.toFixed(3)}`
-    +`   here ${f(r.rs2)}   delta ${d.toFixed(4)}`);
+    +`   here ${(mine>=0?" ":"")+mine.toFixed(3)}   delta ${d.toFixed(4)}`
+    +(flip<0?"   (read the other way here - see ORIENT)":""));
 }
 console.log(`  ${checked} datasets checked, largest deviation ${worst.toFixed(4)}`
   +(worst<0.01?"  - the pipeline reproduces the published evaluation":
@@ -262,6 +305,7 @@ const CHECK=[
   ["oofOf",    u6.length+t7.length,            VALIDATION.oofOf,    0.5],
   ["oofCost",  avg(u6.concat(t7),"rs2")-avg(u6.concat(t7),"S"),
                                                VALIDATION.oofCost,  0.005],
+  ["sets",     ok.length,                      VALIDATION.sets,     0.5],
   ["gcSets",   aucs.length,                    VALIDATION.gcSets,   0.5],
   ["gcWin",    aucs.reduce((s,a)=>s+a,0)/aucs.length, VALIDATION.gcWin, 0.005],
   ["portLo",   Math.min(...ports),             VALIDATION.portLo,   0.005],
@@ -273,7 +317,7 @@ for(const [k,got,want,tol] of CHECK){
   const good=near(got,want,tol);
   if(!good) drift++;
   console.log(`  ${good?"ok  ":"DRIFT"} ${k.padEnd(9)} measured `
-    +`${typeof got==="number"?got.toFixed(k.match(/Sets|Guides|Helps|Of|anchor|guides/)?0:3):got}`
+    +`${typeof got==="number"?got.toFixed(k.match(/Sets|Guides|Helps|Of|anchor|guides|sets/)?0:3):got}`
     +`   published ${want}`);
 }
 console.log(drift

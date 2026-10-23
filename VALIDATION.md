@@ -48,13 +48,33 @@ Nine datasets, largest deviation 0.0005. Locating the 23-mer in its context,
 placing the cut three bases 5′ of the PAM, and reading the columns are all
 done the way the evaluation did them.
 
-**One correction was needed to get there, and it mattered.** A dropout screen
-reports a log fold change: an *effective* guide kills the cell, so the number
-goes **down**. Read as if higher meant better, `xu2015TrainHl60` gives −0.485
-— which is what the first run of this harness produced. The authors' own
-figure axis for that set reads `-log2 sgRNA fold change`
-(`compEffScores.py:195`), and their published value is +0.485. The orientation
-is declared per dataset in the harness, with that citation.
+**Two corrections were needed to get there, and they decide everything.** A
+dropout screen reports a log fold change: an *effective* guide kills the cell,
+so the number goes **down**. Read as if higher meant better, such a set gives
+a negative correlation.
+
+Three of these files are dropout screens and only two were negated before they
+were written:
+
+| dataset | stored as | negated where | median |
+|---|---|---|---|
+| `xu2015Train*` | raw fold change | by crisporPaper at scoring time (`annotateOffs.py:1860`) | −1.42 |
+| `hart2016` | already negated | its own converter (`effData/hart2016/convert2.py:33`) | +2.27 |
+| `wang2015_hg19` | raw fold change, essential genes only (`effData/wang2015/convert.py:42`, `:58`) | **nowhere** | −2.35 |
+
+So `wang2015_hg19` is the same experiment as `hart2016` with the opposite
+sign, and reading it unoriented is what produces a published Spearman of
+**−0.168** for a predictor that scores **+0.369** on the other. Its figure
+axis says plainly `Log-Fold Change` (`compEffScores.py:201`), not the `-log2`
+that `xu2015` gets.
+
+The harness therefore carries **two** maps. `ORIENT` is the direction that
+makes higher mean more active, which every figure reported here needs.
+`THEIRS` is what crisporPaper's own pipeline did, which is what its published
+table says — it negates `xu2015Train` and nothing else. The anchor is checked
+under `THEIRS`, so all nine published numbers still reproduce; the one
+dataset where the two maps differ is a finding, not an error, and the harness
+prints it as such.
 
 ## What the ranking is worth
 
@@ -71,12 +91,14 @@ renormalised.
 
 | | sets | guides | Rule Set 2 | score S | out-of-frame alone |
 |---|---|---|---|---|---|
-| U6 lentiviral, mammalian cells | 5 | 11,405 | **0.345** | **0.312** | −0.020 |
+| U6 lentiviral, mammalian cells | 5 | 11,405 | **0.412** | **0.381** | +0.003 |
 | T7 in vitro, fish and worm embryos | 4 | 1,283 | 0.246 | 0.236 | −0.011 |
 
-18,568 guides placed across 11 datasets.
+18,568 guide×dataset observations across 11 datasets — 16,303 distinct
+sequences, because `xu2015TrainHl60` and `xu2015TrainKbm7` are the same 2,076
+guides read in two cell lines.
 
-**Read that as it is.** A Spearman near 0.31 means the ranking carries real
+**Read that as it is.** A Spearman near 0.38 means the ranking carries real
 but weak information: it is a preselection, not a verdict, which is what the
 Method already says and what every honest evaluation of on-target predictors
 finds.
@@ -85,8 +107,8 @@ finds.
 
 ### The out-of-frame term does not earn its 24 %
 
-Adding the out-of-frame term to Rule Set 2 improves the ranking on **1 of 9**
-anchored datasets, and costs **0.023** of Spearman on average.
+Adding the out-of-frame term to Rule Set 2 improves the ranking on **2 of 9**
+anchored datasets, and costs **0.022** of Spearman on average.
 
 This is not quite the indictment it looks like. The term was never meant to
 predict *cutting* — it predicts what the repair does afterwards. No dataset
@@ -117,9 +139,12 @@ nothing). **8 of 8** datasets fall on the same side.
 `js/io/crispor.js` says in prose that our out-of-frame score and CRISPOR's are
 the same model answering at different positions — CRISPOR splits at the first
 base of the PAM, this tool splits at the double-strand break three nucleotides
-upstream. That claim is now measured on 18,568 real sequences: Spearman
-**0.756 to 0.825** across the 11 datasets, with only **7.4 %** of values
-agreeing to within half a point.
+upstream. That claim is now measured on 18,568 guide×dataset observations — 16,303
+distinct sequences: Spearman **0.756 to 0.825** across the 11 datasets, with
+only **7.4 %** of values agreeing to within half a point. Dropping the
+duplicated pair (`xu2015TrainKbm7` is `xu2015TrainHl60`'s guides in another
+cell line, and the out-of-frame score depends on sequence alone) leaves
+7.355 %, which still displays as 7.4.
 
 Strongly correlated, and not the same number. Both halves of the claim hold.
 
