@@ -5376,5 +5376,119 @@ ok("no tooltip has an empty English string",
      gchip("nope",true)==="",gchip("nope",true));
 }
 
+
+G("the problem report, and the status it writes into");
+{
+  const R=await import("../js/ui/report.js");
+  const dom=readFileSync("js/core/dom.js","utf8");
+  const app=readFileSync("js/app.js","utf8");
+  const html=readFileSync("index.html","utf8");
+  const rep=readFileSync("js/ui/report.js","utf8");
+  const tipsSrc=readFileSync("js/core/tips.js","utf8");
+  const dict=readFileSync("js/core/i18n.js","utf8");
+
+  /* copy() is the one say() call site the "no frozen message" guard could not
+     see, because it passes a variable id. It froze every "copied" line in the
+     language of the click. */
+  ok("copy() hands say() a thunk, not a finished sentence",
+     !/say\(statusId,\s*F\(\)/.test(dom)&&/say\(statusId,\s*\(fr\)=>/.test(dom),
+     (dom.match(/say\(statusId,[^;]*/g)||[]).join(" | "));
+
+  /* The footer buttons wrote into the step-1 status, erasing the very error
+     the reader had pressed them to report. */
+  const foot=(app.match(/\$\("f-(?:report|cite-copy)"\)[\s\S]{0,200}?copy\([^;]*/g)||[]);
+  ok("the two footer buttons have a status of their own",
+     foot.length===2&&foot.every(x=>/"stFoot"/.test(x)),foot.join(" | "));
+  ok("...which exists in the markup",/id="stFoot"/.test(html),"");
+  /* The applyLang trap: a dictionary key named after an element id overwrites
+     that element's content, so a status id must never be one. */
+  ok("...and is not a dictionary key, which would overwrite it",
+     !/["']stFoot["']\s*:/.test(dict),"");
+
+  /* flash() stores the label it finds the first time and restores it when the
+     flash ends, so a button kept the first language it was ever used in. */
+  ok("the label flash() will restore follows the dictionary",
+     /dataset\.orig!=null\)\s*e\.dataset\.orig=d\[k\]/.test(tipsSrc),"");
+
+  /* aria-pressed is on the language buttons; the tabs carry aria-selected.
+     A selector that matches nothing fails exactly like a field the session
+     never set, which is how this field went missing from every report. */
+  const sel=(rep.match(/querySelector\('([^']*role="tab"[^']*)'\)/)||[])[1]||"";
+  const attr=(sel.match(/\[(aria-[a-z]+)="true"\]/)||[])[1]||"";
+  ok("the report looks for the active tab by the attribute the page sets",
+     attr==="aria-selected"
+       &&new RegExp('role="tab"[^>]*'+attr+'="true"').test(html),sel+" / "+attr);
+  ok("...and the tab switch keeps that attribute up to date",
+     new RegExp('setAttribute\\("'+attr+'"').test(app),"");
+
+  /* Every other field describes the Design flow: a reader whose RT-qPCR run
+     misbehaved filed a report that did not mention RT-qPCR. */
+  const other=(rep.match(/const OTHER=\[[\s\S]*?\];/)||[""])[0];
+  const tabsInOther=[...other.matchAll(/,"([a-z]+)"\]/g)].map(m=>m[1]);
+  const tabsInPage=[...html.matchAll(/data-tab="([a-z]+)"/g)].map(m=>m[1]);
+  ok("the other-tabs line names tabs that exist in the page",
+     tabsInOther.length>0&&tabsInOther.every(t=>tabsInPage.includes(t)),
+     tabsInOther.filter(t=>!tabsInPage.includes(t)).join(", "));
+  /* Each tab parks its result on its own key of S. A key listed here that no
+     tab ever sets is a line that can never appear. */
+  const keysInOther=[...other.matchAll(/\["([A-Za-z]+)",/g)].map(m=>m[1]);
+  const tabSrc=readdirSync("js/tabs").filter(f=>/\.js$/.test(f))
+    .map(f=>readFileSync("js/tabs/"+f,"utf8")).join("\n");
+  const unset=keysInOther.filter(k=>!new RegExp("S\\."+k+"\\s*=").test(tabSrc));
+  ok("...and keys some tab actually sets",unset.length===0,unset.join(", "));
+  ok("...with the label taken from the tab's own button, not a new dictionary entry",
+     /\[role="tab"\]\[data-tab="\$\{tab\}"\]/.test(rep)&&/textContent\.trim\(\)/.test(rep),"");
+
+  /* The location was capped nowhere: for a data: URI, split("/").pop() keeps
+     the whole payload, and it lands in text the reader is invited to paste. */
+  const bus2={fns:{},addEventListener(k,f){(this.fns[k]=this.fns[k]||[]).push(f);},
+              fire(k,e){(this.fns[k]||[]).forEach(f=>f(e));},
+              __preErr:[["error","module 404","app.js:1"]]};
+  R.resetErrorCapture(); R.installErrorCapture(bus2);
+  ok("the capture drains what the inline head script caught before it existed",
+     R.capturedErrors().length===1&&/module 404/.test(R.capturedErrors()[0]),
+     R.capturedErrors());
+  ok("...then switches those listeners off, so nothing is counted twice",
+     bus2.__preErr===null,String(bus2.__preErr));
+  bus2.fire("error",{message:"x".repeat(900),
+    filename:"data:text/javascript;base64,"+"Q".repeat(4000),lineno:3});
+  const payload=R.capturedErrors().pop();
+  ok("a report line cannot carry a 4 kB data: payload",
+     payload.length<460,String(payload.length));
+  bus2.fire("error",{message:"q",filename:"http://h/js/app.js?v=9&token=secret",lineno:9});
+  const qs=R.capturedErrors().pop();
+  ok("...nor a query string, which is not a file name",!/secret|\?/.test(qs),qs);
+  R.resetErrorCapture();
+
+  /* The hint under the button is a consent notice: it has to name what the
+     text actually carries, and the gene and the file names are the two parts
+     a reader working on an unpublished target needs told. */
+  const hints=[...dict.matchAll(/"f-report-h":"((?:[^"\\]|\\.)*)"/g)].map(m=>m[1]);
+  ok("the hint exists in both languages",hints.length===2,String(hints.length));
+  const unesc=t=>t.replace(/\\u00([0-9a-f]{2})/g,(m,h)=>String.fromCharCode(parseInt(h,16)))
+                  .replace(/\\'/g,"'").replace(/\\"/g,'"');
+  const frH=unesc(hints[0]), enH=unesc(hints[1]);
+  ok("...and says the report carries the gene",
+     /gène/.test(frH)&&/gene/.test(enH),frH.slice(0,60));
+  ok("...and the names of the files that were loaded",
+     /fichiers CRISPOR/.test(frH)&&/CRISPOR files/.test(enH),"");
+  ok("...and the tab it was filed from",
+     /onglet/.test(frH)&&/\btab\b/.test(enH),"");
+  ok("...and the markup opens on the sentence the dictionary holds",
+     html.includes(frH),frH.slice(0,40));
+
+  /* The inline script is the only code here that can survive a boot failure,
+     so the dead-page fallback has to live in index.html, not in a module. */
+  const head=html.slice(0,html.indexOf("</head>"));
+  ok("the pre-boot capture is inline in <head>, before any module",
+     /__preErr=\[\]/.test(head)&&/addEventListener\("error"/.test(head),"");
+  ok("...and gives the footer button a handler when the modules never run",
+     /__crisprDesign\) return/.test(head)&&/f-report/.test(head),"");
+  ok("...without an import, which is the thing it exists to survive",
+     !/\bimport\b/.test(head.slice(head.lastIndexOf("<script>"))),"");
+  ok("...and js/app.js no longer claims to be installed first",
+     !/FIRST, before anything else can throw/.test(app),"");
+}
+
 console.log(`\n${p}/${n} passed`);
 process.exit(p===n?0:1);

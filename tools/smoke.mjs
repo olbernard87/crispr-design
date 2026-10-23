@@ -487,6 +487,32 @@ const ui=await pg.evaluate(async()=>{
       got=null; b.click();
       await new Promise(r=>setTimeout(r,150));
       out.reportFollowsLanguage=!!got&&/problem report/.test(got)&&!/rapport/.test(got);
+
+      /* WHICH STATUS it writes into. Both footer buttons used to write into
+         the step-1 status, which destroyed the error the reader had pressed
+         them to report: the text was replaced and the "err" class dropped,
+         and nothing could bring the original line back. */
+      const s1=document.getElementById("st1");
+      const sf=document.getElementById("stFoot");
+      out.footStatusExists=!!sf;
+      if(s1&&sf){
+        s1.textContent="SMOKE-STEP1-ERROR"; s1.className="status err";
+        sf.textContent="";
+        b.click();
+        await new Promise(r=>setTimeout(r,150));
+        out.footerLeavesStep1Alone=s1.textContent==="SMOKE-STEP1-ERROR"
+                                 &&/err/.test(s1.className);
+        out.footerSaysCopied=/clipboard|presse-papier/i.test(sf.textContent);
+        /* say() given a finished sentence forgets it; the confirmation then
+           stays in the language of the click for ever. The interface is in
+           English here, so the switch below has to turn it French. */
+        const before=sf.textContent;
+        document.querySelector('.lang button[data-lang="fr"]').click();
+        await new Promise(r=>setTimeout(r,120));
+        out.footerConfirmFollowsLanguage=sf.textContent!==before
+          &&/presse-papier/.test(sf.textContent);
+        s1.textContent=""; s1.className="status"; sf.textContent="";
+      }
       document.querySelector('.lang button[data-lang="fr"]').click();
       await new Promise(r=>setTimeout(r,100));
     }
@@ -508,6 +534,49 @@ const ui=await pg.evaluate(async()=>{
       out.citeHasBuild=!!got&&/build [0-9a-f]{6,}/.test(got);
       out.citeNoFakeDoi=!!got&&!/doi\.org/.test(got);
     }
+  }
+
+  /* flash() stored the label it found the FIRST time a button was used and
+     restored it when the flash ended, so a button clicked in French reverted
+     to French under an English interface - and did it again on every later
+     flash, because the pinned value never changed. */
+  {
+    const c=document.getElementById("f-cite-copy");
+    if(c){
+      document.querySelector('.lang button[data-lang="fr"]').click();
+      await new Promise(r=>setTimeout(r,100));
+      c.click();                                   // pins the label, in French
+      await new Promise(r=>setTimeout(r,150));
+      document.querySelector('.lang button[data-lang="en"]').click();
+      await new Promise(r=>setTimeout(r,120));
+      out.flashOrigFollowsLanguage=c.dataset.orig==="Copy the citation";
+      await new Promise(r=>setTimeout(r,2300));    // let the flash run out
+      out.flashRestoresCurrentLanguage=c.textContent==="Copy the citation";
+      document.querySelector('.lang button[data-lang="fr"]').click();
+      await new Promise(r=>setTimeout(r,120));
+    }
+  }
+
+  /* Every field in the report described the Design flow, whatever tab the
+     reader was on: an RT-qPCR run that misbehaved was filed without the words
+     RT-qPCR appearing anywhere. The label comes from the tab's own button, so
+     it is in the interface language with no dictionary entry to keep in step. */
+  {
+    let got=null;
+    Object.defineProperty(navigator,"clipboard",
+      {value:{writeText:t=>{got=t;return Promise.resolve();}},configurable:true});
+    const St=(await import("/js/core/state.js")).S;
+    const keep=St.qpcr;
+    document.querySelector('[data-tab="design"]').click();
+    St.qpcr={gene:"SMOKEGENE",species:"hg38"};
+    document.getElementById("f-report").click();
+    await new Promise(r=>setTimeout(r,150));
+    out.reportNamesOtherTabs=!!got&&/SMOKEGENE/.test(got)&&/RT-qPCR/.test(got);
+    /* And the tab the reader is actually on, which was never found at all:
+       the selector asked for aria-pressed, which in this page belongs to the
+       two language buttons. */
+    out.reportNamesActiveTab=!!got&&/Onglet\s*:\s*Design/.test(got);
+    St.qpcr=keep;
   }
 
   /* The defect the probe above uncovered, pinned on its own. S.exon is set
@@ -615,6 +684,21 @@ add("the citation button is on the page",ui.citeButtonExists,ui);
 add("...and copies a line naming the author and the build",
     ui.citeCopied&&ui.citeHasAuthor&&ui.citeHasBuild,ui);
 add("...with no DOI in it, because there is not one yet",ui.citeNoFakeDoi,ui);
+/* The footer has a status of its own. Before it did, these two buttons wrote
+   into step 1 and destroyed the message the reader was reporting. */
+add("the footer has a status of its own",ui.footStatusExists,ui);
+add("...so reporting a problem does not erase the problem",
+    ui.footerLeavesStep1Alone,ui);
+add("...and the footer confirms the copy where the button is",ui.footerSaysCopied,ui);
+add("...in the language on screen, even after the switch",
+    ui.footerConfirmFollowsLanguage,ui);
+add("a flashed button remembers its label in the current language",
+    ui.flashOrigFollowsLanguage,ui);
+add("...and restores it in that language, not the first one it ever saw",
+    ui.flashRestoresCurrentLanguage,ui);
+add("the report names the tab the reader is on",ui.reportNamesActiveTab,ui);
+add("...and the other tabs that have a result, with the gene each ran on",
+    ui.reportNamesOtherTabs,ui);
 add("a language switch survives an exon whose sequence never loaded",
     ui.langSwitchSurvivesHalfLoadedExon,ui);
 add("...and the CRISPOR box says what happened instead of keeping stale text",

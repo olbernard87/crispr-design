@@ -360,6 +360,12 @@ export function applyLang(){
     if(typeof d[k]!=="string") return;
     const e=$(k); if(!e) return;
     if(/<[a-z\/]/i.test(d[k])) e.innerHTML=d[k]; else e.textContent=d[k];
+    /* flash() stores the label it found the FIRST time a button was used and
+       restores it when the flash ends - so a button clicked in French and
+       still flashing when the language changed reverted to French under an
+       English interface, and every later flash on that button did it again.
+       The stored label follows the dictionary from here on. */
+    if(e.dataset&&e.dataset.orig!=null) e.dataset.orig=d[k];
   });
   /* Options carry no id, so the id-driven pass above never reached them and
      every <select> stayed French in English mode - the delivery, cell system,

@@ -433,19 +433,27 @@ window.__crisprDesign = { S, chooseExon, runGene, designPrime, designPrimers, de
                           designBase, designExcision, revLookup, tableRows, METHOD_IDS };
 
 /* ---------- boot ---------- */
-/* FIRST, before anything else can throw. The buffer exists so that a reader
-   who hits a failure can hand over what actually happened; installed after
-   the modules it is meant to catch, it would miss exactly the failures that
-   happen on load - which are the ones nobody can describe. */
+/* This runs at line ~440 of this file, which is to say LAST - after every
+   import above it has already succeeded. The comment here used to claim
+   "first, before anything else can throw", which was the opposite of true:
+   a module failing to load throws before this line is ever reached, and that
+   is the failure nobody can describe. The two listeners in <head> cover that
+   window; this call drains them and takes over. */
 installErrorCapture(window);
 /* The report is copied, never posted: this site has no server and this does
    not give it one. The reader holds the text and decides. */
+/* stFoot, not st1. These two buttons sit in the footer and have nothing to do
+   with step 1 - and writing there destroyed the very message the reader
+   pressed the button to report: say() replaces the text, drops the "err"
+   class, and the gene-not-found line it overwrote cannot be brought back.
+   Reproduced: "Gène introuvable…" became "Copié dans le presse-papier."
+   Every other copy() call site passes the status of the step it belongs to. */
 { const b=$("f-report");
-  if(b) b.onclick=e=>copy(buildReport(S.lang==="fr"),"st1",e.currentTarget); }
+  if(b) b.onclick=e=>copy(buildReport(S.lang==="fr"),"stFoot",e.currentTarget); }
 /* The footer asks to be cited and used to offer only a build hash, which
    names no author, no title and no year. */
 { const c=$("f-cite-copy");
-  if(c) c.onclick=e=>copy(buildCitation(),"st1",e.currentTarget); }
+  if(c) c.onclick=e=>copy(buildCitation(),"stFoot",e.currentTarget); }
 renderGateTable();
 /* initSteps BEFORE setStep: setStep now announces step:activate, and the
    listener that re-opens a folded step is registered by initSteps. In the

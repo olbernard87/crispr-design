@@ -28,11 +28,28 @@ const errs=[];
  *  by the time a reader thinks to describe what happened. */
 export function installErrorCapture(w){
   const host=w||window;
+  /* BOTH halves capped, and the query string dropped. split("/").pop() was
+     meant to shorten a path to a basename; for a URL it keeps the query
+     string and for a data: URI it keeps the entire payload - neither of
+     which is a file name, and both of which end up in text the reader is
+     invited to paste into an email. */
+  const where_=w=>String(w||"").split("?")[0].split("#")[0].slice(0,120);
   const push=(kind,msg,where)=>{
-    const line=`${kind}: ${String(msg||"").slice(0,300)}`+(where?`  @ ${where}`:"");
+    const line=`${kind}: ${String(msg||"").slice(0,300)}`
+      +(where?`  @ ${where_(where)}`:"");
     if(errs[errs.length-1]!==line) errs.push(line);
     while(errs.length>MAX) errs.shift();
   };
+  /* Drain what the inline script in <head> caught before any module existed,
+     then switch it off: its listeners test __preErr and stop pushing once it
+     is null, so an error is never recorded twice and that array cannot grow
+     unbounded. This is the half of the buffer that catches a boot failure -
+     the listeners below cannot, whatever a comment claims, because the module
+     that installs them is itself part of what can fail to load. */
+  const pre=host.__preErr;
+  if(pre&&pre.forEach) pre.forEach(x=>push(x&&x[0],x&&x[1],x&&x[2]));
+  try{ host.__preErr=null; }catch(e){}
+
   host.addEventListener("error",e=>push("error",
     e.message||(e.error&&e.error.message),
     e.filename?`${String(e.filename).split("/").pop()}:${e.lineno}`:""));
@@ -45,6 +62,31 @@ export const capturedErrors=()=>errs.slice();
 export function resetErrorCapture(){ errs.length=0; }
 
 const pad=(k,fr)=>((fr?k.fr:k.en)+"                  ").slice(0,18);
+
+/* Every field above describes the Design flow. A reader whose RT-qPCR run
+   misbehaved filed a report that did not mention RT-qPCR at all - the tab was
+   named (when the selector worked) and nothing else. Each tab parks its
+   result on its own key of S; this lists the ones holding something, with the
+   gene each was run on, and takes every label from the tab's own button so
+   the line follows the interface language with no second dictionary entry to
+   keep in step. The active tab is left out: it already has its own field. */
+const OTHER=[["rev","guide"],["revSpec","guide"],["primers","primers"],
+             ["exc","excision"],["base","base"],["prime","prime"],
+             ["qpcr","qpcr"],["qpcrRun","qpcr"],["verify","qpcr"]];
+function otherTabs(active,fr){
+  if(typeof document==="undefined") return "";
+  const seen=[],out=[];
+  OTHER.forEach(([key,tab])=>{
+    const v=S[key];
+    if(!v||tab===active||seen.indexOf(tab)>=0) return;
+    seen.push(tab);
+    const b=document.querySelector(`[role="tab"][data-tab="${tab}"]`);
+    const lab=(b&&b.textContent.trim())||tab;
+    const gene=(v&&typeof v==="object"&&v.gene)||"";
+    out.push(lab+(gene?` (${gene})`:""));
+  });
+  return out.join(" \u00b7 ");
+}
 
 /** The report, as plain text. Fields the session never set are LEFT OUT
  *  rather than printed empty: a report full of blanks reads as a broken tool
@@ -60,9 +102,16 @@ export function buildReport(fr){
   add("Version","Version",ver);
   add("Navigateur","Browser",typeof navigator!=="undefined"?navigator.userAgent:"");
   add("Langue","Language",S.lang);
+  /* aria-SELECTED. The tabs are role="tab" and carry aria-selected;
+     aria-pressed exists in this page on the two language buttons and nowhere
+     else, so '.tabs button[aria-pressed="true"]' matched nothing and this
+     field was silently absent from every report ever produced. A selector
+     that finds nothing fails exactly like a field the session never set,
+     which is why add() skipping it hid the defect. */
   const tab=typeof document!=="undefined"
-    &&document.querySelector('.tabs button[aria-pressed="true"]');
-  add("Onglet","Tab",tab?(tab.dataset.tab||tab.textContent.trim()):"");
+    &&document.querySelector('[role="tab"][aria-selected="true"]');
+  const active=tab?(tab.dataset.tab||""):"";
+  add("Onglet","Tab",tab?(tab.textContent.trim()||active):"");
   if(S.cfg) add("Cible","Target",[S.cfg.gene,S.cfg.species,S.src||S.cfg.annot,
                                   S.cfg.nuc,S.cfg.deliv].filter(Boolean).join(" · "));
   if(S.exon) add("Exon","Exon",`${S.exon.n}`+((S.ref&&S.ref.name)?` · ${S.ref.name}`:"")
@@ -74,6 +123,7 @@ export function buildReport(fr){
           +(fr?"classés":"ranked"):""));
   add("Fichiers CRISPOR","CRISPOR files",
       [S.fileGuides,S.fileOfft].filter(Boolean).join(", "));
+  add("Autres onglets","Other tabs",otherTabs(active,fr));
   L.push("");
   L.push(fr?"Erreurs observées :":"Errors seen:");
   if(errs.length) errs.forEach(e=>L.push("  "+e));

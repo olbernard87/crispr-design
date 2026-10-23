@@ -36,6 +36,43 @@
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/app.css">
 
+<!-- The ONLY non-module script on this page, and deliberately first.
+     Everything else here is an ES module, and a module runs after the document
+     is parsed: a module that never loads - a 404 from a half-finished deploy,
+     a syntax error in a file nobody ran - throws before js/ui/report.js has
+     installed anything, and that is precisely the error no reader can
+     describe afterwards. js/app.js drains __preErr into the ring buffer and
+     sets it to null, after which the two listeners below are no-ops, so
+     nothing is counted twice and the array cannot grow without bound.
+     Kept tiny on purpose: it must not be capable of failing itself. -->
+<script>
+window.__preErr=[];
+addEventListener("error",function(e){ var q=window.__preErr; if(!q||q.length>8) return;
+  q.push(["error",(e&&e.message)||(e&&e.error&&e.error.message),
+    (e&&e.filename)?String(e.filename).split("/").pop()+":"+e.lineno:""]); });
+addEventListener("unhandledrejection",function(e){ var q=window.__preErr; if(!q||q.length>8) return;
+  q.push(["promise",(e&&e.reason&&(e.reason.message||e.reason))||"rejected",""]); });
+/* And if the application never boots at all, the footer button has no
+   handler: the reader faces a dead page with no way to say so. This gives it
+   one. Both languages, because the dictionary lives in a module that by
+   definition has not run. */
+setTimeout(function(){
+  if(window.__crisprDesign) return;
+  var b=document.getElementById("f-report"), st=document.getElementById("stFoot");
+  if(st){ st.className="status err";
+    st.textContent="Le site n'a pas fini de charger. Le bouton ci-dessus copie ce que l'on en sait."
+      +" / The site did not finish loading. The button above copies what is known about it."; }
+  if(!b||b.onclick) return;
+  b.onclick=function(){
+    var q=window.__preErr||[];
+    var t="crispr-design - the page did not finish loading\n"
+      +"url: "+location.href+"\nbrowser: "+navigator.userAgent+"\n\nErrors seen:\n"
+      +(q.length?q.map(function(x){return "  "+x[0]+": "+x[1]+(x[2]?"  @ "+x[2]:"");}).join("\n")
+                :"  none captured");
+    if(navigator.clipboard) navigator.clipboard.writeText(t);
+  };
+},10000);
+</script>
 </head>
 <body>
 <header class="mast">
@@ -567,7 +604,11 @@
   <span id="f-contact-lead" class="credit">Pour toute remarque, n'hésitez pas à me contacter :</span>
   <a id="f-contact" class="credit" href="#">Contact</a>
   <button id="f-report" class="btn ghost" type="button" style="margin-top:8px;align-self:flex-start">Copier un rapport de problème</button>
-  <span id="f-report-h" class="credit">Le rapport contient la version du site, votre navigateur, les réglages de la recherche en cours et les erreurs rencontrées. Rien n'est envoyé : il est copié dans votre presse-papiers, à vous de le relire et de le joindre à votre message.</span>
+  <span id="f-report-h" class="credit">Le rapport contient la version du site, votre navigateur, l'onglet ouvert, les réglages de la recherche en cours — dont le gène saisi —, le nom des fichiers CRISPOR chargés et les erreurs rencontrées. Rien n'est envoyé : il est copié dans votre presse-papiers, à vous de le relire, d'en retirer ce que vous souhaitez, et de le joindre à votre message.</span>
+  <!-- The footer's own status. The two buttons above used to write into the
+       step-1 status, which destroyed the error the reader pressed them to
+       report. -->
+  <span id="stFoot" class="status"></span>
 </footer>
 </main>
 

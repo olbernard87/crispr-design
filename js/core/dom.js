@@ -76,7 +76,12 @@ function flash(btn,msg){
 }
 
 export function copy(txt,statusId,btn){
-  const win=()=>{say(statusId,F().copied);flash(btn,F().copiedBtn);};
+  /* A THUNK, not a string. say() remembers a function and relabels it on a
+     language switch; given a string it deletes the memory instead, so every
+     "copied" confirmation in this application stayed in the language of the
+     click. The guard in tools/test.mjs scans say() CALL SITES, and this one
+     is inside copy(), so it never looked here. */
+  const win=()=>{say(statusId,(fr)=>F().copied);flash(btn,F().copiedBtn);};
   try{
     navigator.clipboard.writeText(txt).then(win,fallback);
   }catch(e){ fallback(); }
@@ -93,6 +98,6 @@ export function copy(txt,statusId,btn){
     let done=false;
     try{ done=document.execCommand("copy")===true; }catch(_){ done=false; }
     ta.remove();
-    if(done) win(); else say(statusId,F().copyFail,true);
+    if(done) win(); else say(statusId,(fr)=>F().copyFail,true);
   }
 }
