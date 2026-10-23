@@ -3110,6 +3110,51 @@ G("A protein-domain boundary this code cannot read is one it must not guess");
      good3.ok===true&&good3.n===1,good3);
 }
 
+G("The documents describe the project that exists");
+/* ARCHITECTURE.md listed data/literature.js - a module deleted along with the
+   literature panel - and io/share, deleted with the share link. A map that
+   names files which are not there is worse than no map: it is the one a
+   newcomer trusts. */
+{
+  const arch=readFileSync("ARCHITECTURE.md","utf8");
+  const named=[...arch.matchAll(/`((?:js\/)?(?:io|ui|bio|core|data|tabs)\/[\w.-]+\.js)`/g)]
+    .map(m=>m[1].replace(/^js\//,""));
+  ok("ARCHITECTURE.md names modules at all",named.length>10,named.length);
+  const missing=[...new Set(named)].filter(f=>!existsSync("js/"+f));
+  ok("...and every one of them exists",missing.length===0,missing.join(", "));
+
+  /* The privacy claim a VISITOR reads. It named one host while the code
+     contacts two: js/data/uniprot.js sends the gene symbol to UniProt on
+     every run. README.md and NOTICE had it right; the page did not.
+     js/data/ is the only layer that makes a request - everything else that
+     holds an https string holds an href - so the hosts it names ARE the
+     outbound set, and a new one appearing there must reach the sentence. */
+  const dataHosts=[...new Set(readdirSync("js/data")
+    .filter(f=>/\.js$/.test(f))
+    .flatMap(f=>[...readFileSync("js/data/"+f,"utf8")
+      .matchAll(/https:\/\/([a-z0-9.-]+)/g)].map(m=>m[1])))].sort();
+  ok("the request layer contacts exactly the two hosts the page names",
+     dataHosts.join()==="api.genome.ucsc.edu,rest.uniprot.org",dataHosts);
+  /* d-p1 is a Method-style id: the French lives in index.html as static
+     markup, the English in METHOD_EN. Neither is in the T dictionary. */
+  { const html=readFileSync("index.html","utf8");
+    const tips=readFileSync("js/core/tips.js","utf8");
+    const frTxt=(html.match(/id="d-p1"[^>]*>([\s\S]*?)<\/p>/)||[])[1]||"";
+    const enTxt=(tips.match(/"d-p1":"((?:[^"\\]|\\.)*)"/)||[])[1]||"";
+    for(const [lang,txt] of [["fr",frTxt],["en",enTxt]]){
+      ok(`...and the donations page says so in ${lang}`,
+         /UCSC/.test(txt)&&/UniProt/i.test(txt),txt.slice(0,200)||"(not found)");
+    } }
+
+  /* An empty string does not validate against the CFF 1.2.0 schema: the
+     pattern rejects it and GitHub refuses the WHOLE file, so the button the
+     file exists for never appears. Absent is valid; blank is not. */
+  const cff=readFileSync("CITATION.cff","utf8");
+  const blank=[...cff.matchAll(/^\s*([\w-]+):\s*""\s*$/gm)].map(m=>m[1]);
+  ok("CITATION.cff has no field left blank",blank.length===0,
+     blank.join(", ")+" - absent validates, empty does not");
+}
+
 G("The licence is one answer, given the same way everywhere");
 /* Three places say what a reader may do with this code - LICENSE, the
    package metadata, and the footer - and a project that disagrees with itself

@@ -5,8 +5,8 @@ Intended to run at **crispr-design.fr**.
 
 No build step, no server, no account, no tracking. Open `index.html` and it
 works. Every calculation runs in the browser; the only outbound requests go to
-public scientific APIs (UCSC Genome Browser, UniProt, NCBI E-utilities,
-Europe PMC).
+public scientific APIs: the UCSC Genome Browser, for transcripts and
+sequences, and UniProt, for protein domains.
 
 ## What it does
 

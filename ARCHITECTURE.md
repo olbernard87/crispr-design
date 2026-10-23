@@ -11,10 +11,10 @@ Dependencies point **downward only**:
 ```
 app.js                  composition root — the only file that knows every layer
   └── flow.js           orchestration: runGene, chooseExon
-      └── io/           crispor, export, project, share
+      └── io/           crispor, export, project, scope
           └── ui/       render, map, sort
-              └── bio/  model, nucleases, seq, primers      data/  ucsc, uniprot, literature
-                  └── core/  state, dom, i18n, tips, chrome
+              └── bio/  model, nucleases, seq, primers      data/  ucsc, uniprot, cache
+                  └── core/  state, dom, i18n, tips, glossary
 ```
 
 `ui` must never import from `flow` or `io`. That was the one true cycle in the
@@ -76,10 +76,8 @@ application from outside rather than reaching into module internals.
 | `core/dom.js` | `$`, `say`, `setStep`, `flash`, `copy` |
 | `core/i18n.js` | FR/EN dictionaries, `F()` |
 | `core/tips.js` | tooltip dictionary, `applyLang`, Method-tab text |
-| `core/chrome.js` | status and step plumbing |
 | `data/ucsc.js` | UCSC REST: gene lookup, transcripts, sequence |
 | `data/uniprot.js` | protein domains, and their mapping onto exons |
-| `data/literature.js` | PubMed and Europe PMC |
 | `bio/seq.js` | `RC`, `GC`, Bae out-of-frame score |
 | `bio/model.js` | exon model, reference-transcript choice, CDS |
 | `bio/nucleases.js` | the nuclease catalogue, PAM scanning, gates |
