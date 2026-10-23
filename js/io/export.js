@@ -234,9 +234,14 @@ function excision(fr){
    :["Pair","Guide","Spacer TO ORDER","PAM — DO NOT ORDER","Strand","GC %","Cut (1-based)",
      "Deletion (bp)","PCR primer 5'->3'","Tm (°C)","WT product (bp)","Deleted product (bp)"];
   const rows=E.picked.flatMap((p,i)=>[
-    [i+1,fr?"amont":"upstream",(p.g1.needG?"g":"")+p.g1.spacer,p.g1.pam,p.g1.strand,n1(p.g1.gc),p.g1.cut+1,
+    /* "amont"/"aval" named the genomic side while reading as a transcript
+       direction: on a minus-strand gene the two were swapped, in the very
+       column a reader uses to decide which oligo goes with which cut. The
+       neighbouring exon says it without depending on the strand, and it is
+       the same label the screen shows. */
+    [i+1,fr?`côté exon ${E.prev.n}`:`exon ${E.prev.n} side`,(p.g1.needG?"g":"")+p.g1.spacer,p.g1.pam,p.g1.strand,n1(p.g1.gc),p.g1.cut+1,
      p.del,p.pcr?p.pcr.F.seq:"",p.pcr?d1(p.pcr.F.tm):"",p.pcr?p.pcr.wt:"",p.pcr?p.pcr.mut:""],
-    [i+1,fr?"aval":"downstream",(p.g2.needG?"g":"")+p.g2.spacer,p.g2.pam,p.g2.strand,n1(p.g2.gc),p.g2.cut+1,
+    [i+1,fr?`côté exon ${E.next.n}`:`exon ${E.next.n} side`,(p.g2.needG?"g":"")+p.g2.spacer,p.g2.pam,p.g2.strand,n1(p.g2.gc),p.g2.cut+1,
      "",p.pcr?p.pcr.R.seq:"",p.pcr?d1(p.pcr.R.tm):"","",""]]);
   return {aoa:ctx.concat([hdr],rows), sheet:fr?"Excision":"Excision",
           file:`${E.gene}_excision_${E.species}.xlsx`, status:"stE"};

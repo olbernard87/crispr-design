@@ -145,8 +145,13 @@ const CASES=[
    fields:{revGene:"SYNTH",revSeq:"GGGGGCCCCCGGGGGCCCCC",revNuc:"wt"}, want:/absente|not found/i},
   {label:"prime editing, no protospacer reaches the edit", exons:THREE, tab:"prime", btn:"goPrime", out:"xOut", status:"stX",
    fields:{xGene:"SYNTH",xEdit:"c.60A>G",xPam:"NGG"}, want:/protospacer/i},
+  /* The refusal must now carry the measurement, not a guess: which exon it
+     is about, how long each flanking intron actually is, and how many guides
+     were found there. The old pattern matched the words "guides valides",
+     which is exactly the hedged sentence that has been removed. */
   {label:"excision, no usable guide in the flanking introns", exons:THREE, tab:"excision", btn:"goExc", out:"eOut", status:"stE",
-   fields:{eGene:"SYNTH",eExon:"2",eNuc:"wt"}, want:/guides? valides|valid guide|paire|pair/i},
+   fields:{eGene:"SYNTH",eExon:"2",eNuc:"wt"},
+   want:/(?=[\s\S]*exon \d+)(?=[\s\S]*guide)(?=[\s\S]*\d+ (?:pb d'intron|bp of intron))/i},
   {label:"base editing, no convertible base", exons:THREE, tab:"base", btn:"goBase", out:"bOut", status:"stB",
    fields:{bGene:"SYNTH",bStrat:"istop",bEditor:"cbe",bPam:"NGG"}, want:/convertible/i},
   {label:"Sanger primers, sgRNA absent", exons:THREE, tab:"primers", btn:"goPrimers", out:"pOut", status:"stP",

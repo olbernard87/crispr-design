@@ -45,7 +45,7 @@
 
 import {gates, GC_COMFORT, GC_SEVERE, identifySite, NUCLEASES, scanPAM, SPACER_LENGTHS, T_RUN_FAIL, T_RUN_WARN, tRun} from "../js/bio/nucleases.js";
 import {allIdx,guideGeom,tRunCell} from "../js/tabs/guide.js";
-import {DEL_HEADROOM, DEL_MAX_BASE, DEL_MIN, EXON_CLEAR, INTRON_KEEP, PAIR_SEP, bestPair, delWindow, minPossibleDel, sharedPcr} from "../js/tabs/excision.js";
+import {DEL_HEADROOM, DEL_MAX_BASE, DEL_MIN, EXON_CLEAR, INTRON_KEEP, PAIR_SEP, bestPair, delWindow, minFlankIntron, minPossibleDel, sharedPcr} from "../js/tabs/excision.js";
 import {dimer3, PRIMER_GC, primerStats} from "../js/bio/primers.js";
 import {TERMS as GTERMS, XL_LEVEL, chip as gchip, legend as glegend, tipEntries as gtips} from "../js/core/glossary.js";
 import {tMax, polyRank, typeIIS, nickFromPam, pamDestroyed, RTT_MAX as RTT_MAX_LIVE, PBS_LENGTHS, PE3_MIN, PE3_MAX, PE3_GOOD_MIN} from "../js/tabs/prime.js";
@@ -6398,6 +6398,66 @@ G("the gene map prints the number of every exon it has room for");
      anywhere, the function above would be decoration. */
   ok("the width rule is gone from renderMap",
      !/b\.w\s*>\s*16/.test(readFileSync("js/ui/map.js","utf8")),"b.w>16 still present");
+}
+
+G("excision: the shortest intron that can carry a cut, stated rather than guessed");
+{
+  /* TP53 intron 5 is 81 nt - measured through the live UCSC API, with the
+     site's own model: exons sorted by genomic position give exon 6 at
+     7,674,858-7,674,971 and exon 5 at 7,675,052-7,675,236, so 81 nt between
+     them. The tab refused exon 5 and explained it with "the introns may be
+     too short or too repetitive", a guess printed over a measurement. */
+  const TP53_INTRON5=81;
+  for(const k of Object.keys(NUCLEASES)){
+    const need=minFlankIntron(k), N=NUCLEASES[k];
+    ok(`${k}: the minimum is its three parts and nothing else`,
+       need===INTRON_KEEP+EXON_CLEAR+N.spacer+N.pam.length,
+       `${need} vs ${INTRON_KEEP}+${EXON_CLEAR}+${N.spacer}+${N.pam.length}`);
+    ok(`${k}: an 81 nt intron is below it, as TP53 intron 5 is`,
+       TP53_INTRON5<need,`${TP53_INTRON5} vs ${need}`);
+  }
+  /* The rule must leave the splice site and the exon edge alone AND fit a
+     protospacer: a minimum that forgot any one of the three would let the
+     page promise a cut it cannot place. */
+  ok("the minimum clears the splice site",minFlankIntron("wt")>INTRON_KEEP,minFlankIntron("wt"));
+  ok("...and the exon edge as well",minFlankIntron("wt")>INTRON_KEEP+EXON_CLEAR,minFlankIntron("wt"));
+  /* A longer spacer needs a longer intron: SaCas9's 21 nt spacer and 6 nt
+     PAM against SpCas9's 20 and 3. */
+  ok("a nuclease with a longer spacer and PAM needs more room",
+     minFlankIntron("sa")>minFlankIntron("wt"),
+     `sa ${minFlankIntron("sa")}, wt ${minFlankIntron("wt")}`);
+  /* And the explanation must no longer hedge where it has the number.
+     Comments are stripped first: they quote the old wording on purpose, to
+     say what was wrong with it, and a check that cannot tell a quotation
+     from the thing itself would force the explanation out of the file. */
+  const src=readFileSync("js/tabs/excision.js","utf8");
+  const code=src.replace(/\/\*[\s\S]*?\*\//g,"").replace(/^\s*\/\/.*$/gm,"");
+  ok("the hedged sentence is gone from the code",
+     !/trop courts ou trop répétitifs|too short or too repetitive/.test(code),
+     "the guess is still there");
+  /* "en amont"/"upstream" named the GENOMIC side while claiming a transcript
+     direction, so on every minus-strand gene - TP53 among them - the two
+     labels were swapped. A side of an exon is named by its neighbour now. */
+  ok("...and so is every 'en amont' / 'upstream' label",
+     !/en amont|upstream/i.test(code),
+     (code.match(/.{0,60}(en amont|upstream).{0,30}/gi)||[]).slice(0,2).join(" // "));
+  /* "en aval" survives in one place and must stay there: a frameshift puts a
+     premature stop downstream in the READING FRAME, which has nothing to do
+     with which side of the exon a cut sits on. */
+  const avals=code.match(/.{0,90}(en aval|downstream).{0,50}/gi)||[];
+  ok("...while 'en aval' is left only where it means the reading frame",
+     avals.every(x=>/stop|cadre|frame/i.test(x)),
+     avals.filter(x=>!/stop|cadre|frame/i.test(x)).slice(0,2).join(" // "));
+  /* The column exists in THREE places - the screen, the one-sheet export and
+     the sheet inside the project workbook - and only two of them were fixed
+     at first. The third was caught by reading the bytes the page writes, not
+     the diff. Nothing that builds a row or a cell may label a side with a
+     bare direction word again. */
+  for(const f of ["js/io/export.js","js/io/project.js","js/tabs/excision.js"]){
+    const c=readFileSync(f,"utf8").replace(/\/\*[\s\S]*?\*\//g,"").replace(/^\s*\/\/.*$/gm,"");
+    const bad=c.match(/(["'`])(amont|aval|upstream|downstream|AMONT|AVAL|UPSTREAM|DOWNSTREAM)\1/g)||[];
+    ok(`${f} labels no side with a bare direction word`,bad.length===0,bad.join(", "));
+  }
 }
 
 console.log(`\n${p}/${n} passed`);

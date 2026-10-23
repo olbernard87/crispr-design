@@ -237,8 +237,15 @@ export function projectSheets(){
   if(S.exc&&S.exc.picked) add(fr?"Excision":"Excision",
     [[fr?"Paire":"Pair",fr?"Guide":"Guide",fr?"Spacer":"Spacer","PAM",fr?"Brin":"Strand","GC %",fr?"Coupure":"Cut",fr?"Délétion":"Deletion",fr?"PCR sauvage":"PCR WT",fr?"PCR délété":"PCR deleted"]]
     .concat(S.exc.picked.flatMap((p,i)=>[
-      [i+1,fr?"amont":"upstream",(p.g1.needG?"g":"")+p.g1.spacer,p.g1.pam,p.g1.strand,Math.round(p.g1.gc),p.g1.cut+1,p.del,p.pcr?p.pcr.wt:"",p.pcr?p.pcr.mut:""],
-      [i+1,fr?"aval":"downstream",(p.g2.needG?"g":"")+p.g2.spacer,p.g2.pam,p.g2.strand,Math.round(p.g2.gc),p.g2.cut+1,"","",""]])));
+      /* The SECOND copy of this column. "amont"/"aval" named the genomic
+         side while reading as a transcript direction, so on a minus-strand
+         gene the two were swapped - and the single-sheet export in
+         io/export.js was fixed while this one, the sheet inside the project
+         workbook, kept the old labels. Caught by reading the bytes the page
+         actually writes, not the diff. The neighbouring exon says the same
+         thing on either strand, and it is what the screen shows. */
+      [i+1,fr?`côté exon ${S.exc.prev.n}`:`exon ${S.exc.prev.n} side`,(p.g1.needG?"g":"")+p.g1.spacer,p.g1.pam,p.g1.strand,Math.round(p.g1.gc),p.g1.cut+1,p.del,p.pcr?p.pcr.wt:"",p.pcr?p.pcr.mut:""],
+      [i+1,fr?`côté exon ${S.exc.next.n}`:`exon ${S.exc.next.n} side`,(p.g2.needG?"g":"")+p.g2.spacer,p.g2.pam,p.g2.strand,Math.round(p.g2.gc),p.g2.cut+1,"","",""]])));
 
   /* Base editing, prime editing and the guide check were missing from the
      whole-project workbook: their tabs produced results that the Export

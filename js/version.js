@@ -4,4 +4,4 @@
    identifies the exact code a result came from even between releases. The
    test suite re-computes both, which is what stops a change shipping
    unstamped. */
-export const VERSION={version:"1.0.0",build:"82ad7a11c1",date:"2026-10-23"};
+export const VERSION={version:"1.0.0",build:"be61d6b743",date:"2026-10-23"};

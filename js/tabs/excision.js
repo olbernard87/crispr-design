@@ -21,6 +21,21 @@ export const PAIR_SEP=25;       // nt two retained pairs must differ by on one c
 
 export const minPossibleDel = exonLen => exonLen+2*EXON_CLEAR;
 
+/* The shortest flanking intron that can carry a cut at all, for a given
+   nuclease. A cut has to stay INTRON_KEEP nt clear of the far splice site and
+   EXON_CLEAR nt clear of the exon it brackets, and the protospacer with its
+   PAM has to fit in what is left between the two.
+   Named because the page has to be able to SAY it. Measured on TP53 through
+   the live UCSC API: intron 5 is 81 nt, so exon 5 - the exon this site
+   recommends for single-guide work on TP53 - cannot be excised by two cuts
+   at all. The page answered that with "the introns may be too short or too
+   repetitive" while holding the measurement, which is a guess printed over
+   a number. */
+export const minFlankIntron = nucKey => {
+  const N=NUC(nucKey);
+  return INTRON_KEEP+EXON_CLEAR+N.spacer+N.pam.length;
+};
+
 /* Deletion window. The lower bound is about resolving two bands on a gel,
    the upper bound about amplifying without a long-range polymerase: bench
    convenience, not biology. The old rule was a flat 150-900 bp, which made
@@ -125,10 +140,48 @@ export async function designExcision(){
     };
     const L=collect(upLo,upHi), R=collect(dnLo,dnHi);
     if(!L.length||!R.length){
+      /* Two different reasons land here and they send the reader to two
+         different places: the intron has no ROOM for a cut, which no choice
+         of nuclease or delivery will change, or it has room and no PAM in it
+         passes the gates, which another nuclease might. The page used to
+         give one hedged sentence for both ("peut-etre trop courts ou trop
+         repetitifs") while the measurement was in hand. */
+      const need=minFlankIntron(nucKey);
+      const lenLo=target.start-prev.end, lenHi=next.start-target.end;
+      /* And NOT "upstream"/"downstream": prev and next are the genomic
+         neighbours, so on a minus-strand gene - TP53, and about half of all
+         genes - "en amont" named the side downstream of the exon in the
+         transcript. The neighbouring exon's number says which side without
+         depending on the strand at all. */
+      const side=(n,len,count)=>fr
+        ? `côté exon ${n} : ${len} pb d'intron, ${count} guide${count>1?"s":""}`
+        : `exon ${n} side: ${len} bp of intron, ${count} guide${count===1?"":"s"}`;
+      const tooShort=lenLo<need||lenHi<need;
+      /* Which exons of THIS transcript do have room on both sides. A reader
+         told "not this one" with no second option has to try them one by
+         one; the model is already in hand here. */
+      const roomy=byPos.map((e,k)=>({n:e.n,
+          lo:k>0?e.start-byPos[k-1].end:null,
+          hi:k<byPos.length-1?byPos[k+1].start-e.end:null}))
+        .filter(r=>r.lo!==null&&r.hi!==null&&r.lo>=need&&r.hi>=need)
+        .map(r=>r.n).sort((a,b)=>a-b);
+      /* "les exons 7, 10" is not French, and "exons 7, 10" is not English:
+         a list of numbers read aloud needs its last joiner. */
+      const list=a=>a.length<2?String(a[0]||"")
+        :a.slice(0,-1).join(", ")+(fr?" et ":" and ")+a[a.length-1];
+      const others=roomy.length
+        ? (fr?` Dans ce transcrit, ${roomy.length>1?"les exons":"l'exon"} ${list(roomy)} ${roomy.length>1?"ont":"a"} la place des deux côtés.`
+             :` In this transcript, exon${roomy.length>1?"s":""} ${list(roomy)} ${roomy.length>1?"have":"has"} room on both sides.`)
+        : (fr?" Aucun exon de ce transcrit n'a la place des deux côtés : l'excision par deux guides ne convient pas à ce gène."
+             :" No exon of this transcript has room on both sides: dual-guide excision does not suit this gene.");
       say("stE","");
       $("eOut").innerHTML=`<div class="note warn">${fr
-        ?`Pas assez de guides valides dans les introns encadrants (${L.length} en amont, ${R.length} en aval). Les introns sont peut-être trop courts ou trop répétitifs.`
-        :`Not enough valid guides in the flanking introns (${L.length} upstream, ${R.length} downstream). The introns may be too short or too repetitive.`}</div>`;
+        ?(tooShort
+          ?`<b>L'exon ${target.n} ne peut pas être excisé par deux coupures.</b> ${side(prev.n,lenLo,L.length)}, ${side(next.n,lenHi,R.length)}. Il en faut au moins ${need} pb de chaque côté pour cette nucléase : ${INTRON_KEEP} pb laissées intactes pour que l'intron hybride s'épisse encore, ${EXON_CLEAR} pb d'écart avec le bord de l'exon, et ${NUC(nucKey).spacer+NUC(nucKey).pam.length} pb pour le protospacer et son PAM.${others}`
+          :`<b>Aucun guide utilisable d'un côté de l'exon ${target.n}.</b> ${side(prev.n,lenLo,L.length)}, ${side(next.n,lenHi,R.length)}. La place est suffisante — il faut ${need} pb et les deux introns l'ont — mais aucun PAM de cette nucléase n'y passe les critères éliminatoires. Une nucléase au PAM moins contraignant peut en trouver.${others}`)
+        :(tooShort
+          ?`<b>Exon ${target.n} cannot be excised by two cuts.</b> ${side(prev.n,lenLo,L.length)}, ${side(next.n,lenHi,R.length)}. At least ${need} bp are needed on each side for this nuclease: ${INTRON_KEEP} bp left intact so the hybrid intron still splices, ${EXON_CLEAR} bp of clearance from the exon edge, and ${NUC(nucKey).spacer+NUC(nucKey).pam.length} bp for the protospacer and its PAM.${others}`
+          :`<b>No usable guide on one side of exon ${target.n}.</b> ${side(prev.n,lenLo,L.length)}, ${side(next.n,lenHi,R.length)}. There is room — ${need} bp are needed and both introns have it — but no PAM for this nuclease passes the gates there. A nuclease with a looser PAM may find one.${others}`)}</div>`;
       return;
     }
     const {min:DEL_MIN,max:DEL_MAX}=delWindow(target.len);
@@ -149,8 +202,8 @@ export async function designExcision(){
     }
     if(!pairs.length){
       const why=fr
-        ? `${L.length} guide(s) en amont × ${R.length} en aval : ${rejSmall} combinaison(s) donnaient une délétion inférieure à ${DEL_MIN} pb, ${rejBig} une délétion supérieure à ${DEL_MAX} pb.`
-        : `${L.length} upstream guide(s) × ${R.length} downstream: ${rejSmall} combination(s) gave a deletion below ${DEL_MIN} bp, ${rejBig} a deletion above ${DEL_MAX} bp.`;
+        ? `${L.length} guide(s) côté exon ${prev.n} × ${R.length} côté exon ${next.n} : ${rejSmall} combinaison(s) donnaient une délétion inférieure à ${DEL_MIN} pb, ${rejBig} une délétion supérieure à ${DEL_MAX} pb.`
+        : `${L.length} guide(s) on the exon ${prev.n} side × ${R.length} on the exon ${next.n} side: ${rejSmall} combination(s) gave a deletion below ${DEL_MIN} bp, ${rejBig} a deletion above ${DEL_MAX} bp.`;
       say("stE","");
       $("eOut").innerHTML=`<div class="note warn">${fr
         ?`Aucune paire ne tombe dans la fenêtre de délétion retenue (${DEL_MIN}–${DEL_MAX} pb). ${why}`
@@ -260,7 +313,14 @@ export function renderExcision(){
       <h3 style="font-size:14px;margin-bottom:9px">${fr?`Paire n° ${i+1}`:`Pair #${i+1}`} ${i===0?'<span class="chip c-pass">'+(fr?"recommandée":"recommended")+'</span>':''}</h3>
       <div class="well" style="margin-top:0"><table>
         <thead><tr><th></th><th>Spacer ${E.spacerLen} nt</th><th>PAM</th><th>${fr?"brin":"strand"}</th><th class="num-c">GC %</th><th>${fr?"coupure":"cut"}</th></tr></thead>
-        <tbody>${g(fr?"AMONT":"UPSTREAM",p.g1)}${g(fr?"AVAL":"DOWNSTREAM",p.g2)}</tbody></table></div>
+        <!-- The two rows used to read AMONT / AVAL, which named the genomic
+             side while claiming a transcript direction: on a minus-strand
+             gene - TP53, and about half of all genes - the labels were
+             swapped, and the reader ordering two oligos had no way to see
+             it. p.g1 sits beside the lower-coordinate neighbour and p.g2
+             beside the higher one, so naming those two exons says which cut
+             is which on either strand. -->
+        <tbody>${g(fr?`CÔTÉ EXON ${E.prev.n}`:`EXON ${E.prev.n} SIDE`,p.g1)}${g(fr?`CÔTÉ EXON ${E.next.n}`:`EXON ${E.next.n} SIDE`,p.g2)}</tbody></table></div>
       <div class="kv" style="margin-top:10px">
         <div>${fr?"Délétion":"Deletion"} <b>${p.del} ${bp()}</b></div>
         <div>${fr?"Intron résiduel":"Residual intron"} <b>${p.hybrid} ${bp()}</b></div>
@@ -298,8 +358,8 @@ export function renderExcision(){
       ${pcrTable(shared)}
     </div>`:""}
     ${E.picked.length<3?`<div class="note warn">${fr
-      ?`<b>${E.picked.length} paire${E.picked.length>1?"s":""} seulement.</b> ${E.nPairs} combinaison${E.nPairs>1?"s":""} de guides tombai${E.nPairs>1?"ent":"t"} dans la fenêtre de délétion, mais les paires retenues doivent différer d'au moins ${PAIR_SEP} pb sur l'une des deux coupures pour ne pas proposer trois fois la même expérience. ${E.nUp} guide${E.nUp>1?"s":""} valide${E.nUp>1?"s":""} en amont et ${E.nDn} en aval : les introns encadrants sont probablement courts, très répétitifs, ou pauvres en PAM pour cette nucléase.`
-      :`<b>Only ${E.picked.length} pair${E.picked.length>1?"s":""}.</b> ${E.nPairs} guide combination${E.nPairs>1?"s":""} fell inside the deletion window, but retained pairs must differ by at least ${PAIR_SEP} bp on one of the two cuts, so as not to offer the same experiment three times. ${E.nUp} valid upstream guide${E.nUp>1?"s":""} and ${E.nDn} downstream: the flanking introns are probably short, highly repetitive, or PAM-poor for this nuclease.`}</div>`:""}
+      ?`<b>${E.picked.length} paire${E.picked.length>1?"s":""} seulement.</b> ${E.nPairs} combinaison${E.nPairs>1?"s":""} de guides tombai${E.nPairs>1?"ent":"t"} dans la fenêtre de délétion, mais les paires retenues doivent différer d'au moins ${PAIR_SEP} pb sur l'une des deux coupures pour ne pas proposer trois fois la même expérience. ${E.nUp} guide${E.nUp>1?"s":""} valide${E.nUp>1?"s":""} côté exon ${E.prev.n} et ${E.nDn} côté exon ${E.next.n} : les introns encadrants sont probablement courts, très répétitifs, ou pauvres en PAM pour cette nucléase.`
+      :`<b>Only ${E.picked.length} pair${E.picked.length>1?"s":""}.</b> ${E.nPairs} guide combination${E.nPairs>1?"s":""} fell inside the deletion window, but retained pairs must differ by at least ${PAIR_SEP} bp on one of the two cuts, so as not to offer the same experiment three times. ${E.nUp} valid guide${E.nUp>1?"s":""} on the exon ${E.prev.n} side and ${E.nDn} on the exon ${E.next.n} side: the flanking introns are probably short, highly repetitive, or PAM-poor for this nuclease.`}</div>`:""}
     <div class="note">${fr
       ?`<b>Pourquoi cette stratégie.</b> Un guide unique produit un spectre d'indels dont une partie reste en phase — c'est tout le sens du score out-of-frame. L'excision la réduit beaucoup : la PCR de criblage sépare l'allèle sauvage de l'allèle délété directement sur gel. Elle ne l'épuise pas pour autant. Entre deux coupures, le fragment peut aussi se réinsérer en sens inverse, se religaturer sans perte, ou n'être coupé que d'un seul côté et porter alors un indel ordinaire : ces trois produits donnent une bande de taille sauvage ou très proche, et la PCR de criblage ne les distingue pas. C'est pour cela que le séquençage de la jonction n'est pas facultatif, et qu'une PCR avec une amorce interne à l'exon est utile pour confirmer qu'il a bien disparu. En contrepartie, les deux coupures doivent avoir lieu dans la même cellule — une seule nucléofection, mais deux évènements indépendants à réussir — donc une efficacité globale plus faible qu'avec un guide unique. Les coupures sont placées à au moins ${EXON_CLEAR} pb des bords de l'exon et laissent au moins ${INTRON_KEEP} pb de chaque intron, pour que l'intron hybride résiduel puisse encore être épissé.`
       :`<b>Why this strategy.</b> A single guide yields an indel spectrum, part of it in frame — that is what the out-of-frame score is about. Excision narrows it a great deal: the screening PCR separates the wild-type allele from the deleted one directly on a gel. It does not exhaust the possibilities. Between two cuts the fragment can also reinsert in reverse orientation, re-ligate with no loss, or be cut on one side only and carry an ordinary indel: all three give a band of wild-type size or very close to it, and the screening PCR does not tell them apart. That is why sequencing the junction is not optional, and why a PCR with one primer inside the exon is worth running to confirm the exon has actually gone. The cost is that both cuts must happen in the same cell - one nucleofection, but two independent events to get right - so overall efficiency is lower than with a single guide. Cuts are placed at least ${EXON_CLEAR} bp from the exon edges and leave at least ${INTRON_KEEP} bp of each intron, so the residual hybrid intron can still be spliced.`}</div>
