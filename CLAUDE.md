@@ -149,8 +149,14 @@ briefly created for every repository the owner has, which is the reason this
 paragraph exists.
 
 ```
-git -c credential.helper= -c credential.helper="store --file=$PWD/.git/vm-credentials" push origin main
+git -c credential.helper= -c "credential.https://github.com.helper=store --file=$PWD/.git/vm-credentials" push origin main
 ```
+
+Scoped to github.com, not a bare `credential.helper=store`. The bare form
+answers EVERY host that asks for a password, and in a sandboxed session the
+egress proxy asks on each command: ten proxy credentials, each carrying the
+base64 of the shell command that produced it, piled up in this file beside
+the token before anyone looked.
 
 Pull before working: more than one session commits here, and the local
 checkout has already been two commits behind without saying so.
