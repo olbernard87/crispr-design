@@ -161,7 +161,9 @@ export async function runGene(){
     const best=bestExon(S.exons);
     S.reco=best?best.n:null;   // the recommendation stays visible after the user picks another exon
     if(best) await chooseExon(best.n);
-    else say("st2",(fr)=>F().noGuide,true);
+    /* noReco, pas noGuide : rien n'a été scanné ici, et sur un gène
+       mono-exon « choisissez un autre exon » n'a pas de sens. */
+    else say("st2",(fr)=>F().noReco,true);
   }catch(e){ say("st1",(fr)=>F().net+" ("+e.message+")",true); }
   finally{ S.busy=false; $("goGene").disabled=false; renderCrispor(); }
 }

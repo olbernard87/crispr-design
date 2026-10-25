@@ -34,6 +34,12 @@ export const T={
      exonSel:(n,k)=>`Exon ${n} sélectionné — ${k} pb de séquence codante.`,
      guides:(k,n)=>`${k} guide${sF(k)} retenu${sF(k)} sur ${n} site${sF(n)} PAM trouvé${sF(n)}.`,
      noGuide:"Aucun guide ne passe les critères éliminatoires dans cet exon. Choisissez un autre exon.",
+     /* Le cas où bestExon ne renvoie rien. Ce n'est PAS noGuide : aucun exon
+        n'a été chargé, aucun PAM n'a été scanné, et sur un gène mono-exon il
+        n'y a pas d'« autre exon » à choisir. La règle qui écarte tout est
+        celle du NMD (model.js : le dernier exon toujours, l'avant-dernier s'il
+        est court) ou l'absence de séquence codante, donc la phrase la nomme. */
+     noReco:"Aucun exon n'est recommandé pour ce transcrit : chacun échappe à la dégradation NMD (le dernier exon toujours, l'avant-dernier quand sa partie codante est courte) ou ne contient aucune séquence codante. Cliquez un exon sur la carte pour y dessiner des guides quand même.",
      parsed:n=>`${n} guide${sF(n)} apparié${sF(n)} avec le tableau CRISPOR.`,
      fileLoaded:n=>`Fichier « ${n} » lu.`,
      fileReady:n=>`Fichier « ${n} » lu. Chargez aussi les off-targets si vous les avez, puis cliquez sur « Calculer le classement ».`,
@@ -77,6 +83,7 @@ export const T={
      exonSel:(n,k)=>`Exon ${n} selected — ${k} bp of coding sequence.`,
      guides:(k,n)=>`${k} guide${sE(k)} kept out of ${n} PAM site${sE(n)} found.`,
      noGuide:"No guide passes the gates in this exon. Pick another exon.",
+     noReco:"No exon is recommended for this transcript: each one either escapes NMD degradation (the last exon always does, the penultimate one when its coding part is short) or carries no coding sequence. Click an exon on the map to design guides there anyway.",
      parsed:n=>`${n} guide${sE(n)} matched against the CRISPOR table.`,
      fileLoaded:n=>`File “${n}” read.`,
      fileReady:n=>`File “${n}” read. Load the off-targets too if you have them, then press “Compute ranking”.`,
