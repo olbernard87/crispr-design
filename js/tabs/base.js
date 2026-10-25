@@ -30,6 +30,12 @@ const PAM_RX={NGG:/^.GG$/,NG:/^.G./,NRN:/^.[AG]./};
    so in arithmetic, which is two places to change and one to forget. */
 export const BE_SPACER=20;
 
+/* How many targets the table shows before the reader asks for the rest. The
+   same figure as the Design tab's guide preview in spirit: enough to judge
+   the shortlist, short enough to read. It is a RENDERING limit - every
+   target is scored, counted and exported whatever is on screen. */
+export const BASE_PREVIEW=12;
+
 export function pamOk(p,kind){ const rx=PAM_RX[kind]; return !!p&&p.length===3&&rx.test(p); }
 
 /* The four codons a C-to-T editor can turn into a stop, and where.
@@ -75,7 +81,9 @@ export async function designBase(){
   /* Cleared before the run, so a failure cannot leave the previous result in
      state. applyLang re-renders every tab that holds one, so a language switch
      after a failed run used to paint the old success back over the error. */
-  S.base=null;
+  /* A new search starts from the preview again: leaving the toggle on from
+     the previous gene showed a table the reader never asked to expand. */
+  S.base=null; S.baseShowAll=false;
   if(!gene){ needGene("stB"); return; }
   if(strat==="istop"&&editor!=="cbe"){
     say("stB",(fr)=>fr?"iSTOP exige un CBE : seule la conversion C vers T crée un codon stop."
@@ -232,7 +240,18 @@ export async function designBase(){
             // Carried rather than imported: export.js cannot import from this
             // file, which already imports xlRow from it.
             editorName:BE_EDITOR[editor], window:BE_WINDOW[editor],
-            nCand:cands.length,hits:clean.slice(0,12)};
+            /* All of them, not the first twelve.
+
+               hits was sliced to 12 here, and everything downstream reads
+               hits: the table, and io/export.js, which builds the workbook
+               from exactly the same array. So a target ranked thirteenth was
+               not merely hidden, it was absent from the file as well - while
+               the heading above the table read "27 convertible bases" and
+               the Design tab, two clicks away, promises in writing that
+               "all are analysed and exported regardless of what is
+               displayed". A cap belongs to the rendering, which now applies
+               its own and says so. */
+            nCand:cands.length,hits:clean};
     say("stB","");
     renderBase();
   }catch(e){ say("stB",(fr)=>F().net+" ("+e.message+")",true); }
@@ -243,7 +262,11 @@ export function renderBase(){
   const B=S.base; if(!B) return;
   const fr=S.lang==="fr";
   const [w1,w2]=BE_WINDOW[B.editor];
-  const rows=B.hits.map((h,i)=>{
+  /* Twelve is the preview; the rest are one click away and in the file
+     whatever is on screen. */
+  const shown=S.baseShowAll?B.hits:B.hits.slice(0,BASE_PREVIEW);
+  const hidden=B.hits.length-shown.length;
+  const rows=shown.map((h,i)=>{
     const e=h.exonRow;
     const nmd=e&&e.nmdRisk;
     const hi=h.spacer.split("").map((ch,k)=>{
@@ -280,6 +303,13 @@ export function renderBase(){
       <div>${B.editor==="cbe"?"CBE C→T":"ABE A→G"} <b>${BE_EDITOR[B.editor]}</b> · PAM ${B.pamKind}</div>
     </div>
     <div class="well"><table><thead><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
+    ${(hidden>0||S.baseShowAll)?`<div class="row" style="margin-top:9px"><button class="btn ghost" id="baseMore" type="button">${
+        S.baseShowAll
+          ? (fr?`Afficher seulement les ${BASE_PREVIEW} premières`:`Show only the first ${BASE_PREVIEW}`)
+          : (fr?`Afficher les ${hidden} autres cibles`:`Show the ${hidden} other targets`)}</button>
+       <span class="sorthint">${fr
+         ? `${shown.length} affichées sur ${B.hits.length}. Toutes sont analysées et exportées, quel que soit l'affichage.`
+         : `${shown.length} of ${B.hits.length} shown. All are analysed and exported regardless of what is displayed.`}</span></div>`:""}
     <div class="legend">
       <i><b style="color:var(--pass)">X</b> ${fr?"base cible":"target base"}</i>
       <i><span style="color:var(--fail)">X</span> ${fr?"bystander — converti aussi":"bystander — also converted"}</i>
@@ -298,4 +328,6 @@ export function renderBase(){
       ?"Spécificité non évaluée : les éditeurs de base ont leurs propres off-targets, y compris indépendants du guide pour certains CBE. Passez chaque spacer par CRISPOR, et validez par séquençage de l'amplicon, analysé par <a href='https://crispresso2.pinellolab.org/' target='_blank' rel='noopener'>CRISPResso2</a> en mode base editor, plutôt que par TIDE, qui ne lit que les indels."
       :"Specificity not assessed: base editors have their own off-targets, some guide-independent for certain CBEs. Run each spacer through CRISPOR, and validate by amplicon sequencing, analysed with <a href='https://crispresso2.pinellolab.org/' target='_blank' rel='noopener'>CRISPResso2</a> in base-editor mode, rather than TIDE, which only reads indels."}</div>
     ${xlRow("base",fr)}`;
+  const mb=$("baseMore");
+  if(mb) mb.onclick=()=>{ S.baseShowAll=!S.baseShowAll; renderBase(); };
 }

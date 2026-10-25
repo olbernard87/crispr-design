@@ -30,6 +30,37 @@ export function ownExport(text){
   return /\bScore S\b/.test(t)&&/Spacer \d+ nt (À COMMANDER|TO ORDER)/i.test(t);
 }
 
+/* CRISPOR's OTHER file, handed to the slot that wants the first one.
+
+   Both exports name a column after the guide, so guideRows() recognised the
+   Off-targets file as a table of guides: it reads `guideSeq`, and then its
+   loose "cfd" and "mit" column search matched cfdOfftargetScore and
+   mitOfftargetScore - the score of ONE predicted site - where it meant to
+   read cfdSpecScore and mitSpecScore, the specificity of the guide. The two
+   are unrelated quantities on the same 0-1 and 0-100 scales. Measured on a
+   real export: the guide whose specificity is 95 and which the ranking
+   puts first was declared "unusable as it stands, CFD score 0.034272532,
+   below the floor" - the raw unrounded float being the tell that no sentence
+   had ever been written for this path. Nothing was said; the verdict simply
+   changed.
+
+   The signature is the Off-targets header itself, the same one
+   offtargetRows() keys on: a guide column beside a per-site mismatch count,
+   which the Guides export has no reason to carry. Cheap, and it cannot
+   misfire on the file it is protecting. */
+export function offtargetExport(text){
+  return String(text||"").split(/\r?\n/)
+    .some(l=>/guideseq/i.test(l)&&/mismatchcount/i.test(l)&&!/cfdspec/i.test(l));
+}
+
+/* And the mirror, for the slot that wants the Off-targets file. The Design
+   tab already refused a Guides export there; the guide-check tab accepted it
+   in silence. */
+export function guidesExport(text){
+  return String(text||"").split(/\r?\n/)
+    .some(l=>/targetseq|cfdspec|mitspec/i.test(l)&&!/mismatchcount/i.test(l));
+}
+
 /** The `# Genome`, `# Position`, `# Name`, `# PAM` lines CRISPOR writes. */
 export function readMeta(lines){
   const meta={};
@@ -75,7 +106,13 @@ export function guideRows(raw){
   if(hdrIdx<0) hdrIdx=0;
   const split=l=>l.split(/\t|(?:\s{2,})/).map(x=>x.trim());
   const hdr=split(lines[hdrIdx]).map(h=>h.toLowerCase());
-  const find=(...pats)=>hdr.findIndex(h=>pats.some(p=>h.includes(p)));
+  /* A header naming an OFF-TARGET is never the answer to "where is the
+     guide's score": cfdOfftargetScore contains "cfd" and mitOfftargetScore
+     contains "mit", so the loose search below matched them both. The caller
+     refuses that file outright now, and this is the second lock: a column
+     about one predicted site cannot be read as a property of the guide,
+     whatever file it arrives in. */
+  const find=(...pats)=>hdr.findIndex(h=>!/offtargetscore/.test(h)&&pats.some(p=>h.includes(p)));
   const iSeq=find("targetseq","guideseq","sequence");
   if(iSeq<0) return null;
   const iCfd=find("cfdspec","cfd spec","cfd");
@@ -101,7 +138,13 @@ export function guideRows(raw){
                mm:nums.length>=3?nums.slice(0,4):null,
                offTotal:nums.length===1?nums[0]:null});
   }
-  return map.size?map:null;
+  /* An empty map, not null, when the HEADER was understood and the rows were
+     not: the two are different answers and io/crispor.js has always had a
+     sentence for each - "no column recognised" and "headers recognised, but
+     no usable guide rows". Collapsing both into null made the second one
+     unreachable, so a file holding nothing but its header was blamed on its
+     columns, which were the one part of it that was right. */
+  return map;
 }
 
 /* Below this CFD a predicted off-target is not worth reporting as one.

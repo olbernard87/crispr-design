@@ -50,6 +50,8 @@ export const T={
      parseFail:"Aucune colonne reconnue. Importez le fichier Guides de CRISPOR, ou collez le tableau avec sa ligne d'en-tête.",
      ownExport:n=>`${n?`« ${n} » : ce fichier est `:"Ce tableau est "}un export de crispr-design, pas le fichier Guides de CRISPOR. Les deux portaient presque le même nom. Dans CRISPOR, cliquez « Download as Excel tables », puis « Guides ».`,
      noRows:"En-têtes reconnus, mais aucune ligne de guide exploitable. Le fichier ne contient peut-être que l'en-tête.",
+     slotOt:"C'est le fichier Off-targets de CRISPOR, pas le fichier Guides. Ses colonnes décrivent un site hors cible à la fois, pas la spécificité du guide. Déposez-le dans la case du dessous, et mettez ici le fichier Guides.",
+     slotGuides:"C'est le fichier Guides de CRISPOR, pas le fichier Off-targets. Déposez-le dans la case du dessus, et mettez ici le fichier Off-targets.",
      noMatch:"Le tableau ne contient aucun des guides sélectionnés ici. Vérifiez que la séquence collée dans CRISPOR est bien celle de l'étape 4.",
      copied:"Copié dans le presse-papiers.",copiedBtn:"✓ Copié",
      copyFail:"La copie a échoué. Sélectionnez le texte et faites Ctrl+C.",dlBlocked:"Le téléchargement est bloqué dans cet aperçu. Il fonctionne sur le site déployé — sinon utilisez « Copier le tableau »."}},
@@ -91,6 +93,8 @@ export const T={
      parseFail:"No column recognised. Import the CRISPOR Guides file, or paste the table with its header row.",
      ownExport:n=>`${n?`“${n}”: this file is `:"This table is "}a crispr-design export, not the CRISPOR Guides file. The two had almost the same name. In CRISPOR, click “Download as Excel tables”, then “Guides”.`,
      noRows:"Headers recognised, but no usable guide rows. The file may contain only the header.",
+     slotOt:"That is CRISPOR's Off-targets file, not the Guides file. Its columns describe one off-target site at a time, not the guide's specificity. Drop it in the slot below, and put the Guides file here.",
+     slotGuides:"That is CRISPOR's Guides file, not the Off-targets file. Drop it in the slot above, and put the Off-targets file here.",
      noMatch:"The table contains none of the guides selected here. Check that the sequence pasted into CRISPOR is the one from step 4.",
      copied:"Copied to clipboard.",copiedBtn:"✓ Copied",
      copyFail:"Copy failed. Select the text and press Ctrl+C.",dlBlocked:"Downloads are blocked in this preview. It works on the deployed site — otherwise use “Copy table”."}}

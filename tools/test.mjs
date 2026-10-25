@@ -2352,6 +2352,55 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
      CR.metaMismatch(meta,{species:"hg38",chrom:"chr12",from:6363400,to:6363500})===null);
   ok("our own workbook pasted back in is recognised, not called unparsable",
      CR.ownExport("Rang\tVerdict\tScore S\tSpacer 20 nt \u00c0 COMMANDER"));
+
+  /* CRISPOR's OTHER file, in the slot that wants this one.
+
+     Both exports name a column after the guide, so guideRows() read the
+     Off-targets file as a table of guides: it found guideSeq, and its loose
+     "cfd" and "mit" column search then matched cfdOfftargetScore and
+     mitOfftargetScore - the score of ONE predicted site - where it meant
+     cfdSpecScore and mitSpecScore, the specificity of the guide. Driven in
+     Chrome on a real export, the guide whose specificity is 95 and which the
+     ranking puts first came back "unusable as it stands, CFD score
+     0.034272532, below the floor", with no message of any kind. The raw
+     unrounded float is the tell: no sentence had ever been written for a
+     path nobody knew existed.
+     Asserted at BOTH levels, because either alone leaves the hole open: the
+     file is refused by what it is, and the reader cannot be made to take a
+     per-site score for a guide's property even if a refusal is ever missed. */
+  const otFile=["# Genome\thg38",
+    "guideId\tguideSeq\tofftargetSeq\tmismatchCount\tmitOfftargetScore\tcfdOfftargetScore\tlocusDesc",
+    `g1\t${SPACER}AGG\t${SPACER}TGG\t3\t0.12\t0.034272532\texon:KRT5`].join("\n");
+  /* Header understood, rows absent. guideRows() answered null for that and
+     for "no header at all", which made io/crispor.js's second sentence -
+     written for exactly this - unreachable, so a file holding nothing but
+     its header was blamed on its columns, the one part of it that was
+     right. */
+  const hdrOnly="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore";
+  const empty=CR.guideRows(hdrOnly);
+  ok("a header with no rows reads as an empty table, not as an unreadable one",
+     !!empty&&empty.size===0,empty);
+  ok("...while a file with no recognisable header still reads as unreadable",
+     CR.guideRows("alpha\tbeta\ngamma\tdelta")===null);
+
+  ok("the Off-targets export is recognised as the wrong file for the Guides slot",
+     CR.offtargetExport(otFile));
+  ok("...and the Guides export is not mistaken for it",!CR.offtargetExport(guides));
+  ok("the Guides export is recognised as the wrong file for the Off-targets slot",
+     CR.guidesExport(guides));
+  ok("...and the Off-targets export is not mistaken for it",!CR.guidesExport(otFile));
+  ok("a per-site off-target score is never read as the guide's specificity",
+     (()=>{const m=CR.guideRows(otFile);
+       if(!m) return true;                       // refused outright: fine
+       const r=CR.lookupRow(m,SPACER);
+       return !r||(r.cfd!==0.034272532&&r.mit!==0.12);})(),
+     JSON.stringify(CR.guideRows(otFile)&&CR.lookupRow(CR.guideRows(otFile),SPACER)));
+  /* The Guides export carries offtargetCount, which contains the word
+     "offtarget" and is a property OF THE GUIDE. The lock above is written
+     against "offtargetscore" precisely so this keeps being read. */
+  ok("...while the Guides file's own off-target COUNT is still read",
+     (()=>{const r=CR.guideRows(guides).get(SPACER);
+       return String(r.mm)==="0,0,0,9";})());
   /* readMeta truncates a meta value at the first comma, so a position written
      "chr12:6,363,000-6,364,000" reaches metaMismatch as "chr12:6" and matches
      nothing. The coordinate regex accepts commas that readMeta can never
@@ -6323,6 +6372,67 @@ G("plural agreement: a count of one must not read as a count of many");
   for(const [k,args] of one){
     ok(`French ${k}() reads as one, not many`,sing(fr[k](...args)),fr[k](...args));
     ok(`English ${k}() reads as one, not many`,sing(en[k](...args)),en[k](...args));
+  }
+}
+
+G("every target base editing found reaches the file, whatever the table shows");
+{
+  /* S.base.hits was sliced to twelve where it is built, and everything
+     downstream reads hits - the table, and io/export.js, which builds the
+     workbook from the same array. So a target ranked thirteenth was not
+     hidden, it was absent from the export as well, under a heading reading
+     "27 convertible bases" and two clicks from the Design tab, which
+     promises in writing that all are exported whatever is displayed.
+     The rule, not the number: the slice belongs to the renderer, and the
+     renderer has to say it is slicing. */
+  const b=readFileSync("js/tabs/base.js","utf8");
+  ok("the stored hits are not capped where they are built",
+     /nCand:cands\.length,\s*hits:clean\}/.test(b.replace(/\/\*[\s\S]*?\*\//g,"")),
+     (b.match(/hits:clean[^}]*/)||[""])[0].slice(0,60));
+  ok("the cap is a named rendering constant",/export const BASE_PREVIEW=\d+/.test(b));
+  ok("...applied to the rows, not to the data",
+     /const shown=S\.baseShowAll\?B\.hits:B\.hits\.slice\(0,BASE_PREVIEW\)/.test(b));
+  ok("...with a control to see the rest",/id="baseMore"/.test(b)&&/S\.baseShowAll=!S\.baseShowAll/.test(b));
+  ok("...and a sentence saying how many of how many",
+     /affich\u00e9es sur \$\{B\.hits\.length\}/.test(b)&&/of \$\{B\.hits\.length\} shown/.test(b),
+     (b.match(/\$\{shown\.length\}[^`]{0,60}/)||[""])[0]);
+  /* The toggle is per search: left on from the previous gene it opened a
+     table nobody had asked to expand. */
+  ok("a new search returns to the preview",/S\.base=null; S\.baseShowAll=false/.test(b));
+  /* And the export reads the uncapped array. */
+  const x=readFileSync("js/io/export.js","utf8");
+  ok("the workbook is built from every hit",/B\.hits\.map/.test(x)&&!/B\.hits\.slice/.test(x));
+}
+
+G("the wrong CRISPOR file is refused by the slot, in both tabs");
+{
+  /* Found by dropping the Off-targets export on the Guides zone: the
+     guide-check tab said nothing at all and silently re-decided the verdict,
+     and the Design tab reported "22 guides matched" over a ranking in which
+     every guide had failed G1. Each tab has to refuse it, and each has to
+     say something when a file of the RIGHT kind yields no rows - both
+     readers answer null for "header only" exactly as for "unreadable", and
+     both answers were being dropped on the floor. */
+  for(const [f,st] of [["js/tabs/guide.js","stRev"],["js/io/crispor.js","st4"]]){
+    const t=readFileSync(f,"utf8");
+    ok(`${f} refuses an Off-targets export in the Guides slot`,
+       /offtargetExport\(/.test(t)&&/slotOt/.test(t),
+       (t.match(/.{0,40}offtargetExport.{0,40}/)||[""])[0]);
+    ok(`${f} says so through ${st}, in both languages`,
+       new RegExp('say\\("'+st+'",\\(fr\\)=>F\\(\\)\\.slotOt').test(t));
+  }
+  const g=readFileSync("js/tabs/guide.js","utf8");
+  ok("the guide-check tab also refuses a Guides export in the Off-targets slot",
+     /guidesExport\(/.test(g)&&/slotGuides/.test(g));
+  ok("...and no longer accepts a file that yielded no rows in silence",
+     (g.match(/F\(\)\.noRows/g)||[]).length>=2,
+     (g.match(/F\(\)\.noRows/g)||[]).length);
+  const fr=T.fr.f, en=T.en.f;
+  for(const k of ["slotOt","slotGuides"]){
+    ok(`${k} is written in both languages`,
+       typeof fr[k]==="string"&&typeof en[k]==="string"&&fr[k]!==en[k]);
+    ok(`...and ${k} names the slot the file belongs in`,
+       /dessous|dessus/.test(fr[k])&&/below|above/.test(en[k]),fr[k].slice(0,70));
   }
 }
 

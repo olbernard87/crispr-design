@@ -1,4 +1,4 @@
-import {exonView, guideRows, lookupRow, metaMismatch, offtargetRows, ownExport, readMeta} from "../bio/crispor-rows.js";
+import {exonView, guideRows, guidesExport, lookupRow, metaMismatch, offtargetExport, offtargetRows, ownExport, readMeta} from "../bio/crispor-rows.js";
 export {ownExport};
 import {$, say, setStep} from "../core/dom.js";
 import {F, coord} from "../core/i18n.js";
@@ -35,6 +35,12 @@ export async function loadCrisporFile(file){
     /* Rejected before it reaches the textarea: dropping it there would leave
        the wrong table sitting in the box, ready to be parsed by hand. */
     if(ownExport(txt)){ say("st4",(fr)=>F().ownExport(file.name),true); return; }
+    /* And CRISPOR's other file, refused HERE rather than at parse time: the
+       check further down catches it, but only after the name has been shown
+       as loaded and the text dropped into the textarea, which leaves the
+       wrong table sitting in the box ready to be parsed by hand - the same
+       reason our own export is refused on this line. */
+    if(offtargetExport(txt)){ say("st4",(fr)=>F().slotOt,true); return; }
     const box=$("crisporIn"); if(box) box.value=txt;
     S.fileGuides=file.name;
     showLoadedFiles();
@@ -78,6 +84,10 @@ export async function loadOfftargetFile(file){
     const lines=txt.split(/\r?\n/);
     const bad=metaProblem(readMeta(lines));
     if(bad){ say("st4",(fr)=>bad,true); return; }
+    /* The Guides export here is a named mistake, not an unreadable file:
+       "off-targets file unreadable" sent the reader looking for a corrupt
+       download instead of at the two zones. */
+    if(guidesExport(txt)){ say("st4",(fr)=>F().slotGuides,true); return; }
     const agg=offtargetRows(txt);
     if(!agg){ say("st4",(fr)=>F().offtFail,true); return; }
     S.offt=agg;
@@ -94,6 +104,15 @@ export function parseCrispor(rawIn){
   const raw=String(rawIn!=null?rawIn:$("crisporIn").value).trim();
   if(!raw){say("st4",(fr)=>F().parseFail,true);return;}
   if(ownExport(raw)){say("st4",(fr)=>F().ownExport(),true);return;}
+  /* CRISPOR's Off-targets export, dropped in the Guides slot. It carries a
+     guideSeq column, so guideRows() read it as a table of guides and took
+     each row's cfdOfftargetScore for the guide's cfdSpecScore - a per-site
+     score where a specificity was meant. On a real export that put
+     every guide under the G1 floor and reported "22 guides matched" over it,
+     with no hint that the wrong file had been read. The Off-targets slot has
+     always refused a Guides file; this is the same refusal, the other way
+     round. */
+  if(offtargetExport(raw)){say("st4",(fr)=>F().slotOt,true);return;}
   const lines=raw.split(/\r?\n/).filter(l=>l.trim());
   const meta=readMeta(lines);
   const bad=metaProblem(meta);

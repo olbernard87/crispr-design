@@ -4,7 +4,7 @@ import {NUC, pamRegex, tRun} from "../bio/nucleases.js";
 import {GC, RC, baeOOF} from "../bio/seq.js";
 import {appliesTo, explainIndel, forecastGuide} from "../bio/forecast.js";
 import {CFD_MIN} from "../bio/score.js";
-import {exonView, guideRows, lookupRow, metaMismatch, offtargetRows, ownExport, readMeta} from "../bio/crispor-rows.js";
+import {exonView, guideRows, guidesExport, lookupRow, metaMismatch, offtargetExport, offtargetRows, ownExport, readMeta} from "../bio/crispor-rows.js";
 import {fileToText} from "../io/crispor.js";
 import {$, copy, esc, needGene, say} from "../core/dom.js";
 import {F, assemblyWords, coord, exonWords, specWords} from "../core/i18n.js";
@@ -96,8 +96,29 @@ function bindSpecFiles(target,specId){
         : (fr?`Ce fichier d\u00e9crit ${bad.got.chrom}:${coord(bad.got.from)}\u2013${coord(bad.got.to)}, qui ne recouvre pas ce guide.`
              :`That file describes ${bad.got.chrom}:${coord(bad.got.from)}\u2013${coord(bad.got.to)}, which does not overlap this guide.`),true);
         return; }
-      if(kind==="guides"){ const m=guideRows(txt); if(m) sp.row=lookupRow(m,spacer); }
-      else { const agg=offtargetRows(txt); if(agg) sp.ot=lookupRow(agg,spacer); }
+      /* The wrong one of CRISPOR's two files, in either slot. Both carry a
+         column named after the guide, so each reader found something to read
+         in the other's file and said nothing: the Off-targets export, taken
+         as a table of guides, had its per-site cfdOfftargetScore read as the
+         guide's specificity and silently turned a verdict. A file is refused
+         by what it IS, before either reader is asked. */
+      if(kind==="guides"&&offtargetExport(txt)){
+        say("stRev",(fr)=>F().slotOt,true); return; }
+      if(kind!=="guides"&&guidesExport(txt)){
+        say("stRev",(fr)=>F().slotGuides,true); return; }
+      /* And a file of the right kind that yields nothing still has to say so.
+         Both readers answer null for "header only" exactly as they do for
+         "unreadable", and both answers were dropped on the floor here, which
+         left the zone reading "Loaded" over a verdict computed without it. */
+      if(kind==="guides"){
+        const m=guideRows(txt);
+        if(!m||!m.size){ say("stRev",(fr)=>F().noRows,true); return; }
+        sp.row=lookupRow(m,spacer);
+      } else {
+        const agg=offtargetRows(txt);
+        if(!agg||!Object.keys(agg).length){ say("stRev",(fr)=>F().noRows,true); return; }
+        sp.ot=lookupRow(agg,spacer);
+      }
       /* WHICH check was possible, not merely that none complained:
          metaMismatch answers null both for a file that matches and for a file
          with no header to match against, and those two must not look alike. */
