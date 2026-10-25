@@ -20,10 +20,31 @@ git clone https://github.com/maximilianh/crisporPaper
 node tools/validate-eff.mjs --data=crisporPaper/effData
 ```
 
+Pin the commit. The figures below come from `33a8225c7bc3be7f937786f6b151ffa7d7e29e84`,
+and a plain clone follows upstream's HEAD: it happens to be the same commit
+today, so the command above is right today. The day it moves, the numbers
+move with it and the harness reports a drift the tool did not cause. Cloning
+only what is read, at that commit, is also a tenth of the download:
+
+```
+git init crisporPaper && cd crisporPaper
+git remote add origin https://github.com/maximilianh/crisporPaper
+git config core.sparseCheckout true
+echo "effData/" > .git/info/sparse-checkout
+git fetch --depth 1 --filter=blob:none origin 33a8225c7bc3be7f937786f6b151ffa7d7e29e84
+git checkout FETCH_HEAD
+```
+
 The data is **not** vendored here. `crisporPaper` carries no licence file, so
 redistributing its tables inside this repository would be granting a licence
-nobody gave. The figures below come from commit `33a8225c7bc3be7f937786f6b151ffa7d7e29e84`,
-run on 2026-10-23.
+nobody gave.
+
+**Re-run on 2026-10-25** against build `5bbcc27b6a`, two days and eleven
+commits after the figures below were published, and the first time the
+harness has been run since. All nine anchored datasets reproduce, largest
+deviation **0.0005**; the port correlation, the gate-G3 probabilities and the
+out-of-frame finding are unchanged. The ranking code was not touched in those
+commits, and this is what says so rather than assumes it.
 
 ## The harness is anchored before it is believed
 

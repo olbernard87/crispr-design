@@ -15,3 +15,9 @@ amend-*.txt
 # Test-run logs written with Out-File so a long run does not have to be copied
 # out of a terminal scrollback; read directly from the folder instead.
 logs/
+
+# The published-efficiency dataset, cloned to run tools/validate-eff.mjs.
+# Not vendored on purpose - crisporPaper carries no licence - and 400 MB of
+# tables nobody should commit by accident. VALIDATION.md has the clone.
+crisporPaper/
+crisporpaper/
