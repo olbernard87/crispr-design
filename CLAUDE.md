@@ -25,17 +25,31 @@ Before pushing, the whole thing, including the browser harnesses:
 npm run check:log
 ```
 
-## The browser harnesses need a real machine
+## Where the browser harnesses can run
 
-Fourteen Playwright harnesses drive the page against the live UCSC API. They
-run only where the browsers are installed, which is the development machine,
-not a container: the Playwright CDN is blocked on most allow-lists, so
-`npx playwright install` fails there and the harnesses cannot be made to run
-by trying harder.
+Sixteen Playwright harnesses drive the page, most against a mocked fetch and
+`e2e-verify` against the live UCSC API. They need an installed browser, and
+there are three places with three different answers:
+
+- **The development machine** - all three engines, and the only place
+  `npm run e2e:firefox` / `e2e:webkit` work.
+- **A cloud container with Playwright preinstalled** - chromium only, and
+  that is enough for `audit`, `prose`, `test` and all sixteen harnesses. Copy
+  the tree in (`tar czf` excluding `.git`, `node_modules`, `crisporPaper`,
+  `logs`), then run from the copy. Two traps: the harnesses need `acorn` and
+  `acorn-walk`, and `npm i` of anything resolves the whole lock file, which
+  installs `playwright` 1.56.1 locally and shadows the preinstalled one -
+  whose browser build is a different number, so every harness dies on
+  "Executable doesn't exist". `rm -rf node_modules/playwright*` after
+  installing, so the import falls through to the preinstalled copy.
+- **The Linux VM beside the editor** - no browser at all, and the Playwright
+  CDN is blocked on the allow-list, so `npx playwright install` fails there
+  and the harnesses cannot be made to run by trying harder. Everything that
+  is not a harness runs there.
 
 ```
 npm run check:log      # everything, e2e on chromium, smoke on all three
-npm run e2e:firefox    # the fourteen harnesses on firefox
+npm run e2e:firefox    # the sixteen harnesses on firefox
 npm run e2e:webkit     # ...and on webkit
 ```
 
