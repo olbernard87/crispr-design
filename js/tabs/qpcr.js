@@ -1,3 +1,4 @@
+import {SITE} from "../core/site.js";
 import {buildExonModel, CATALOGUE, LOCUS_PAD} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {dimer3, endPenalty, PRIMER_GC, primerStats} from "../bio/primers.js";
@@ -647,7 +648,7 @@ export function renderQpcr(){
       [fr?"Nucléase déduite":"Nuclease inferred",Q.site?siteGeom(Q.site,fr):""],
       [fr?"Nucléases compatibles":"Compatible nucleases",Q.site?Q.site.labels.join(", "):""],
       [fr?"Chimie":"Chemistry",Q.chem==="probe"?"TaqMan":"SYBR Green"],
-      [fr?"Source":"Source","crispr-design.fr"],
+      [fr?"Source":"Source",SITE],
       [fr?"Date":"Date",today()]];
     const wb=XLSX.utils.book_new();
     const body=rows.concat(ctx);

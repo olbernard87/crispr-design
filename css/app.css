@@ -178,6 +178,10 @@ tbody tr.reco td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
 .swatch{display:inline-block;width:11px;height:11px;border-radius:calc(var(--radius) - 7px);background:var(--accent-soft);border:1px solid var(--line-strong)}
 .bar{display:inline-block;width:3px;height:12px;border-radius:2px;background:var(--accent)}
 tbody tr.dead td{color:var(--fg-faint)}
+/* The exon number is a button for the keyboard, and must still read as the
+   number it always was: no chrome, the cell's own font and colour. */
+.exbtn{all:unset;cursor:pointer;font:inherit;color:inherit;padding:1px 3px;margin:-1px -3px;border-radius:4px}
+.exbtn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 td.num-c,th.num-c{text-align:right;font-variant-numeric:tabular-nums;font-family:var(--font-mono);font-size:12.5px}
 .seq{font-family:var(--font-mono);font-size:12.5px;letter-spacing:.055em}
 .pam{color:var(--fail);font-weight:600}

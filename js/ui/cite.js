@@ -16,10 +16,14 @@
  * GitHub's own "Cite this repository" button - which renders APA and BibTeX
  * from that file, so neither is written out twice. */
 import {VERSION} from "../version.js";
+import {HOME} from "../core/site.js";
 
 export const AUTHOR="Bernard O.";
 export const TITLE="crispr-design: guide RNA design in the browser";
-export const HOME="https://crispr-design.fr";
+/* Re-exported rather than redeclared: this module is where a reader
+   looks for the citation, and js/core/site.js is where the address
+   lives. */
+export {HOME};
 /* Set this to the DOI once a release is archived, and update CITATION.cff to
    match. Nothing else changes. A placeholder that LOOKS like a DOI would be
    worse than none: it would be copied into a methods section and resolve

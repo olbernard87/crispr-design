@@ -112,7 +112,8 @@ export function renderExons(){
     const nmd=e.nmdRisk?`<span class="chip c-fail">${fr?"risque":"risk"}</span>`:`<span class="chip c-pass">ok</span>`;
     const m3=e.mod3?`<span class="chip c-pass">${fr?"oui":"yes"}</span>`:`<span class="chip c-warn">${fr?"non":"no"}</span>`;
     return `<tr class="${sel}" data-exon="${e.n}" style="cursor:pointer">
-      <td class="seq">${e.n}${e.isLast?" ⌁":""}${isReco?`<span class="star" data-tipkey="ex.reco" tabindex="0">★</span>`:""}</td>
+      <td class="seq"><button type="button" class="exbtn" data-exon="${e.n}" aria-pressed="${isSel?"true":"false"}"
+        aria-label="${fr?`Cibler l'exon ${e.n}`:`Target exon ${e.n}`}">${e.n}${e.isLast?" ⌁":""}</button>${isReco?`<span class="star" data-tipkey="ex.reco" tabindex="0">★</span>`:""}</td>
       <td class="num-c">${e.nTx}/${e.nTot}</td>
       <td class="num-c">${e.len}</td>
       <td class="num-c">${e.cl}</td>
@@ -171,10 +172,29 @@ export function renderExons(){
           ?`<b>Les deux catalogues ne désignent pas le même exon.</b> Avec ${S.src} : exon ${mine?mine.n:"—"}, ${mine?pos(mine):"—"}. Avec ${S.alt.source} (${S.alt.n} transcrits) : exon ${S.alt.best.n}, ${pos(S.alt.best)}. Vous ne couperez pas au même endroit selon l'annotation retenue. Les guides eux-mêmes et leurs off-targets ne dépendent pas de ce choix.`
           :`<b>The two catalogues point at different exons.</b> With ${S.src}: exon ${mine?mine.n:"—"}, ${mine?pos(mine):"—"}. With ${S.alt.source} (${S.alt.n} transcripts): exon ${S.alt.best.n}, ${pos(S.alt.best)}. You would not cut in the same place depending on the annotation. The guides themselves and their off-targets do not depend on this choice.`}</div>`;
   }
+  /* Choosing an exon was mouse-only: the row carried an onclick and nothing
+     else, so the one decision this site exists to inform could not be made
+     from a keyboard. A real <button> in the first cell, not tabindex on the
+     row: a button takes focus, Enter and Space in every browser with no key
+     handler to get wrong, and a screen reader announces it as something to
+     press. The click still bubbles to the row, so the mouse path is
+     unchanged and nothing fires twice.
+     The map above draws the same exons and stays a pointer convenience: one
+     keyboard stop per exon, not two, which on a 50-exon gene is the
+     difference between a table and a hundred presses of Tab.
+     The whole table is redrawn on every choice, which would drop the focus on
+     <body> and send a keyboard reader back to the top of the page - so the
+     button that had it gets it back. */
+  const ae=document.activeElement;
+  const hadFocus=ae&&ae.classList&&ae.classList.contains("exbtn")?ae.dataset.exon:null;
   $("exonWell").innerHTML=`<div class="well"><table><thead><tr>${head.map((h,i)=>th("exon",i,h,i>0&&i<6?"num-c":"",hk[i])).join("")}</tr></thead><tbody>${body}</tbody></table></div>${legend}${sortHint()}${domNote}${moved}${alt}`;
   $("exonWell").querySelectorAll("tr[data-exon]").forEach(tr=>{
     tr.onclick=()=>emit("exon:choose",{n:+tr.dataset.exon});
   });
+  if(hadFocus){
+    const b=$("exonWell").querySelector(`.exbtn[data-exon="${hadFocus}"]`);
+    if(b) b.focus();
+  }
   renderMap();
 }
 

@@ -1,3 +1,4 @@
+import {SITE} from "../core/site.js";
 import {NUC} from "../bio/nucleases.js";
 import {today} from "../core/dom.js";
 import {bp, siteGeom} from "../core/i18n.js";
@@ -58,7 +59,7 @@ export function tableRows(){
     g.exonN==null?"":(g.exonN+((g.exonGenes&&g.exonGenes.length)?" ("+g.exonGenes.join(", ")+")":"")),
     g.exonWorst==null?"":+g.exonWorst.toFixed(3),
     S.cfg.deliv==="u6"?"U6 (plasmide/lentivirus)":"RNP", NUC(S.cfg.nuc).label,
-    "CRISPOR + crispr-design.fr"
+    "CRISPOR + "+SITE
   ]);
   return [hdr].concat(rows);
 }
@@ -157,7 +158,7 @@ function sanger(fr){
     [fr?"Paires indépendantes":"Independent pairs",
      P.sep==null?"":(P.independent?(fr?"oui":"yes"):(fr?"non — variantes du même amplicon":"no — variants of one amplicon"))],
     [fr?"Lecture":"Read out","ICE / TIDE (Synthego / Desktop Genetics)"],
-    [fr?"Outil":"Tool","crispr-design.fr"],
+    [fr?"Outil":"Tool",SITE],
     /* Which code produced these numbers, and when. The Tm parameters of
        this tool have already changed once; a workbook that does not say
        which build it came from cannot be reproduced. */
@@ -221,7 +222,7 @@ function excision(fr){
            :`identical for all ${E.picked.length} pairs — one couple to order`)
       : (fr?"différentes selon la paire":"different for each pair")],
     [fr?"Annotation":"Annotation",E.src||""],
-    [fr?"Outil":"Tool","crispr-design.fr"],
+    [fr?"Outil":"Tool",SITE],
     /* Which code produced these numbers, and when. The Tm parameters of
        this tool have already changed once; a workbook that does not say
        which build it came from cannot be reproduced. */
@@ -258,7 +259,7 @@ function baseEdit(fr){
     [fr?"Fenêtre d'édition":"Editing window",B.window?`${B.window[0]}-${B.window[1]}`:""],
     [fr?"PAM autorisé":"PAM allowed",B.pamKind],
     [fr?"Candidats évalués":"Candidates assessed",B.nCand],
-    [fr?"Outil":"Tool","crispr-design.fr"],
+    [fr?"Outil":"Tool",SITE],
     /* Which code produced these numbers, and when. The Tm parameters of
        this tool have already changed once; a workbook that does not say
        which build it came from cannot be reproduced. */
@@ -298,7 +299,7 @@ function primeEdit(fr){
     [fr?"Efficacité prédite":"Predicted efficiency",
      fr?"non calculée — passez par PRIDICT2.0 (pridict.it)":"not computed — use PRIDICT2.0 (pridict.it)"],
     [fr?"Scaffold":"Scaffold",fr?"pegRNA simple — epegRNA recommandé, linker par PegLIT":"plain pegRNA — epegRNA recommended, linker from PegLIT"],
-    [fr?"Outil":"Tool","crispr-design.fr"],
+    [fr?"Outil":"Tool",SITE],
     /* Which code produced these numbers, and when. The Tm parameters of
        this tool have already changed once; a workbook that does not say
        which build it came from cannot be reproduced. */
@@ -363,7 +364,7 @@ function guideCheck(fr){
     [fr?"Première base":"First base",R.first],
     [fr?"Score out-of-frame":"Out-of-frame score",R.oof==null?"":n1(R.oof)],
     [fr?"Conclusion":"Conclusion",R.verdict],
-    [fr?"Outil":"Tool","crispr-design.fr"],
+    [fr?"Outil":"Tool",SITE],
     /* Which code produced these numbers, and when. The Tm parameters of
        this tool have already changed once; a workbook that does not say
        which build it came from cannot be reproduced. */

@@ -12,6 +12,7 @@
  */
 import http from "http"; import fs from "fs"; import path from "path";
 import {makeLocus, stubUcsc, stubXlsx} from "./fixture-locus.mjs";
+import {SITE} from "../js/core/site.js";
 
 async function loadPlaywright(){
   for(const spec of ["playwright","/opt/npm-tools/node_modules/playwright/index.js"]){
@@ -129,7 +130,7 @@ add("the fixture produced guides to rank",spacers.length>=4,spacers.length);
 const OURS=(fr)=>(fr
   ?"Rang\tVerdict\tScore S\tGène\tEspèce\tGénome\tExon\tTranscrits ciblés\tLongueur exon\t% CDS\tBrin\tChrom\tCoupure (1-based)\tSpacer 20 nt À COMMANDER\tPAM NGG — NE PAS COMMANDER\tGC %\tDoench RS2\tCFD spec\tMIT spec\tOut-of-frame\tOff-targets 0/1/2/3 MM\tOff-targets exoniques à 3 MM\tDélivrance\tNucléase\tSource des scores"
   :"Rank\tVerdict\tScore S\tGene\tSpecies\tGenome\tExon\tTranscripts hit\tExon length\t% CDS\tStrand\tChrom\tCut (1-based)\tSpacer 20 nt TO ORDER\tPAM NGG — DO NOT ORDER\tGC %\tDoench RS2\tCFD spec\tMIT spec\tOut-of-frame\tOff-targets 0/1/2/3 MM\tExonic off-targets at 3 MM\tDelivery\tNuclease\tScore source")
-  +`\n1\tchoix n° 1\t71\tSYNTH\tHomo sapiens\thg38\t2\t1/1\t400\t28%\t+\tchr1\t2345\t${spacers[0].slice(0,20)}\t${spacers[0].slice(20)}\t55\t62\t74\t71\t66\t0/0/0/45\t\tRNP\tSpCas9 WT\tCRISPOR + crispr-design.fr`;
+  +`\n1\tchoix n° 1\t71\tSYNTH\tHomo sapiens\thg38\t2\t1/1\t400\t28%\t+\tchr1\t2345\t${spacers[0].slice(0,20)}\t${spacers[0].slice(20)}\t55\t62\t74\t71\t66\t0/0/0/45\t\tRNP\tSpCas9 WT\tCRISPOR + ${SITE}`;
 
 /* A genuine CRISPOR Guides table, built from the fixture's own spacers. */
 const REAL="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoench '16 Score\tOut-of-Frame\n"

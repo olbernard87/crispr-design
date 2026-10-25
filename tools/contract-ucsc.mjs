@@ -1,6 +1,6 @@
 /* tools/contract-ucsc.mjs - does UCSC still send what this site reads?
  *
- * Seventeen browser harnesses, 1302 unit assertions, and not one of them
+ * Every browser harness, every unit assertion, and not one of them
  * calls UCSC: every harness replaces window.fetch with a fixture, e2e-verify
  * included. That is the right choice for them - a test that fails because a
  * server is slow teaches nothing - but it leaves the whole supply side
@@ -12,7 +12,7 @@
  * transcript that LOOKS like a knownGene record because someone once copied
  * the shape by hand. Nothing checks that it still does. So this file also
  * asks the opposite question - does the fixture still imitate the real
- * thing - which is the only way the seventeen harnesses keep meaning
+ * thing - which is the only way the harnesses keep meaning
  * anything.
  *
  * What it asserts is taken from the CONSUMER side: the fields js/data/ucsc.js
@@ -150,7 +150,7 @@ try{
       /^[ACGTNacgtn]*$/.test(dna),dna.slice(0,40));
 
   /* 7. The fixture, against the real record. This is the assertion that keeps
-        the other seventeen harnesses honest: they all design against
+        the browser harnesses honest: they all design against
         synth-gene.mjs, and nothing else ever checks that it still looks like
         what UCSC sends. */
   const fake=tx(false);

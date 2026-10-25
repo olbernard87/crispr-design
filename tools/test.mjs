@@ -2987,6 +2987,52 @@ G("The repository names its author once, and does not narrate him");
      ["fr","en"].every(l=>/Olivier Bernard, PhD/.test(T[l]["f-credit"]||"")));
 }
 
+G("The address is written once");
+/* Same shape as the byline check above, same reason. The domain was typed
+   out eleven times, and it is about to be BOUGHT: until it is, every copy is
+   a guess, and a workbook exported today outlives the session that made it -
+   its reader cannot tell a typo from a site that moved.
+   js/core/site.js holds it. CITATION.cff is GitHub's to parse as YAML and
+   can import nothing, the README is prose, and this file is the check. */
+{
+  const DOMAIN="crispr-design.fr";
+  const ALLOWED=[
+    ["js/core/site.js","the constant itself"],
+    ["CITATION.cff",   "YAML read by GitHub's citation widget, which imports nothing"],
+    ["README.md",      "prose, which cannot import either"],
+    ["tools/test.mjs", "this check"],
+    /* Served as-is at the root and read by crawlers, which follow absolute
+       URLs only: a sitemap with a relative <loc> is invalid by its schema. */
+    ["robots.txt",     "a crawler file, which must name the sitemap absolutely"],
+    ["sitemap.xml",    "a crawler file, whose <loc> must be absolute"],
+  ];
+  const EXT=/\.(js|mjs|html|md|cff|txt|json|yml|xml)$/;
+  const walk=d=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
+    e.isDirectory()&&!["node_modules",".git","vendor","crisporPaper"].includes(e.name)
+      ? walk(d+"/"+e.name)
+      : (EXT.test(e.name)?[d+"/"+e.name]:[]));
+  const roots=readdirSync(".",{withFileTypes:true})
+    .filter(e=>e.isFile()&&EXT.test(e.name))
+    .map(e=>e.name).filter(f=>f!=="package-lock.json");
+  const files=roots.concat(walk("js")).concat(walk("tools"))
+    .concat(existsSync(".github")?walk(".github"):[]);
+  ok("the address scan covers the repository",files.length>45,files.length+" files");
+  const found=files.filter(f=>{
+    try{ return readFileSync(f,"utf8").includes(DOMAIN); }catch(e){ return false; }
+  });
+  const stray=found.filter(f=>!ALLOWED.some(([a])=>a===f));
+  ok("the address appears only where it cannot be imported",stray.length===0,
+     stray.join(", ")+" - import SITE from js/core/site.js instead");
+  const gone=ALLOWED.filter(([a])=>!found.includes(a));
+  ok("...and every allowed place still carries it",gone.length===0,
+     gone.map(([a,why])=>a+" ("+why+")").join(", "));
+  /* The constant has to be the one the exports actually print, or this whole
+     check guards a string nobody uses. */
+  ok("...and the exports print that constant, not a literal",
+     /import \{SITE\} from "\.\.\/core\/site\.js"/.test(readFileSync("js/io/export.js","utf8"))
+     && /SITE/.test(readFileSync("js/io/project.js","utf8")));
+}
+
 G("The repository does not publish a target list by accident");
 /* Companion to the byline check above, and the harder half. Every bug here
    was found on a real gene, and the comments named it: MAPK15, IFT88, CASP4,

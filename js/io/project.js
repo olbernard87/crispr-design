@@ -3,6 +3,7 @@
    most dangerous pair type - a genomic product the same length as the cDNA -
    with the single word "none", dropping the DNase instruction the screen gave.
    io/ may import bio/, which is why the shared decision lives there. */
+import {SITE} from "../core/site.js";
 import {gShort} from "../bio/gdna.js";
 import {NUC} from "../bio/nucleases.js";
 import {$, nowStamp, say, today} from "../core/dom.js";
@@ -83,7 +84,7 @@ export function projectSheets(){
     [fr?"Délivrance":"Delivery",(S.cfg&&S.cfg.deliv)||""],
     [fr?"Nucléase":"Nuclease",(S.cfg&&S.cfg.nuc)||""],
     [fr?"Généré le":"Generated",now],
-    [fr?"Outil":"Tool","crispr-design.fr"],
+    [fr?"Outil":"Tool",SITE],
     /* Which code produced this workbook. Without it a file found months later
        cannot be attributed to the rules that made it, and those rules have
        already changed once. */

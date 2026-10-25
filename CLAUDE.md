@@ -27,7 +27,8 @@ npm run check:log
 
 ## Where the browser harnesses can run
 
-Seventeen Playwright harnesses drive the page. Every one of them replaces
+The Playwright harnesses (`tools/e2e-*.mjs`, found by `e2e-all.mjs`, so no
+count is written here to go stale) drive the page. Every one of them replaces
 `window.fetch` with a fixture, including `e2e-verify`: nothing in this suite
 ever calls UCSC. A check against the live API is still worth running by hand,
 and it has to be run on the development machine - see the end of this section.
@@ -54,7 +55,7 @@ answers:
 
 ```
 npm run check:log      # everything, e2e on chromium, smoke on all three
-npm run e2e:firefox    # the seventeen harnesses on firefox
+npm run e2e:firefox    # every harness on firefox
 npm run e2e:webkit     # ...and on webkit
 npm run serve          # the preview server, port 5500 (Windows PowerShell)
 ```
@@ -81,13 +82,22 @@ npm run contract       # does UCSC still send what the site reads?
 ```
 
 `tools/contract-ucsc.mjs` exists because every harness mocks `fetch` - the day
-the API renames a field or drops a track, all seventeen stay green and the
+the API renames a field or drops a track, every harness stays green and the
 site is broken for everyone. It also asks whether `tools/synth-gene.mjs` still
 imitates a real record, which is what keeps the mocked harnesses meaningful,
 and whether an intronless gene is still annotated as one, which is the only
 real-data check behind the "no exon is recommended" message. `npm run check`
 runs it with `--optional`, so it says why it skipped and continues; run it
 alone and a missing route is a failure.
+
+## CI
+
+`.github/workflows/ci.yml` says what runs where, and why. In short: pull
+requests get the static checks and the smoke file; a push to `main` adds every
+harness on all three engines and `validate-eff`; a weekly run adds the UCSC
+contract, the one check that can break without anyone pushing anything. The
+repository is private, so Actions minutes are counted - that is the reason for
+the split, not a judgement on which checks matter.
 
 ## What the suite will refuse
 
