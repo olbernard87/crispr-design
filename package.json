@@ -16,8 +16,12 @@
     "test": "node tools/test.mjs",
     "smoke": "node tools/smoke.mjs",
     "check": "node tools/audit.js js && node tools/prose.mjs && node tools/test.mjs && node tools/e2e-all.mjs && node tools/smoke-all.mjs && node tools/validate-eff.mjs --optional",
+    "check:log": "node tools/run-log.mjs check",
     "smoke:all": "node tools/smoke-all.mjs",
     "e2e": "node tools/e2e-all.mjs",
+    "e2e:chromium": "node tools/run-log.mjs e2e chromium",
+    "e2e:firefox": "node tools/run-log.mjs e2e firefox",
+    "e2e:webkit": "node tools/run-log.mjs e2e webkit",
     "stamp": "node tools/stamp.mjs",
     "prose": "node tools/prose.mjs",
     "validate": "node tools/validate-eff.mjs"
