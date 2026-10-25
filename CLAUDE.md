@@ -27,31 +27,42 @@ npm run check:log
 
 ## Where the browser harnesses can run
 
-Seventeen Playwright harnesses drive the page, most against a mocked fetch and
-`e2e-verify` against the live UCSC API. They need an installed browser, and
-there are three places with three different answers:
+Seventeen Playwright harnesses drive the page. Every one of them replaces
+`window.fetch` with a fixture, including `e2e-verify`: nothing in this suite
+ever calls UCSC. A check against the live API is still worth running by hand,
+and it has to be run on the development machine - see the end of this section.
 
-- **The development machine** - all three engines, and the only place
-  `npm run e2e:firefox` / `e2e:webkit` work.
-- **A cloud container with Playwright preinstalled** - chromium only, and
-  that is enough for `audit`, `prose`, `test` and all seventeen harnesses. Copy
-  the tree in (`tar czf` excluding `.git`, `node_modules`, `crisporPaper`,
-  `logs`), then run from the copy. Two traps: the harnesses need `acorn` and
-  `acorn-walk`, and `npm i` of anything resolves the whole lock file, which
-  installs `playwright` 1.56.1 locally and shadows the preinstalled one -
+They need installed browsers, and there are three places with three different
+answers:
+
+- **The development machine** - all three engines, and the only place a call
+  to the real UCSC API works.
+- **A cloud container with Playwright preinstalled** - all three engines too,
+  once the account's egress allow-list lets `cdn.playwright.dev` through:
+  `node /opt/npm-tools/node_modules/playwright/cli.js install firefox webkit`
+  takes about a minute each and needs no system packages (they were expected
+  to, and did not). `crisporPaper` clones there as well, so `validate-eff`
+  runs. Copy the tree in (`tar czf` excluding `.git`, `node_modules`,
+  `crisporPaper`, `logs`) and run from the copy. Two traps: the harnesses need
+  `acorn` and `acorn-walk`, and `npm i` of anything resolves the whole lock
+  file, which installs `playwright` locally and shadows the preinstalled one -
   whose browser build is a different number, so every harness dies on
   "Executable doesn't exist". `rm -rf node_modules/playwright*` after
   installing, so the import falls through to the preinstalled copy.
-- **The Linux VM beside the editor** - no browser at all, and the Playwright
-  CDN is blocked on the allow-list, so `npx playwright install` fails there
-  and the harnesses cannot be made to run by trying harder. Everything that
-  is not a harness runs there.
+- **The Linux VM beside the editor** - no browser, and no route to install
+  one. Everything that is not a harness runs there.
 
 ```
 npm run check:log      # everything, e2e on chromium, smoke on all three
 npm run e2e:firefox    # the seventeen harnesses on firefox
 npm run e2e:webkit     # ...and on webkit
+npm run serve          # the preview server, port 5500 (Windows PowerShell)
 ```
+
+`serve` is an npm script rather than a sentence telling someone to run
+`serve.ps1`, because the NPM Scripts panel's play button is reachable by an
+assistant that cannot type into a terminal - and a browser check against a
+server nobody started is the commonest reason one gets skipped.
 
 Each writes to `logs/<script>[-<engine>].txt` as it goes, so a run that hangs
 still leaves what it reached. `logs/` is git-ignored. Read the file rather
@@ -60,11 +71,12 @@ than the terminal scrollback - that is what it is for.
 `validate-eff` is skipped unless `crisporPaper` is cloned beside this
 repository. The script says so and continues; that is not a failure.
 
-The preview server is `npm run serve` (Windows PowerShell, port 5500). It is
-an npm script rather than a sentence telling someone to run `serve.ps1`,
-because the NPM Scripts panel's play button is reachable by an assistant
-that cannot type into a terminal - and a browser check against a server
-nobody started is the commonest reason one gets skipped.
+A page loaded in a container CANNOT reach UCSC even with the domain allowed:
+the response arrives without an `Access-Control-Allow-Origin` header and the
+browser blocks it, where the same call from the development machine returns
+normally. So any check of the real annotation - a gene whose exon count or
+strand the fixtures only imitate - belongs on the development machine, served
+by `npm run serve`.
 
 ## What the suite will refuse
 
