@@ -99,6 +99,14 @@ contract, the one check that can break without anyone pushing anything. The
 repository is private, so Actions minutes are counted - that is the reason for
 the split, not a judgement on which checks matter.
 
+**It has never run.** Its only run, on 2026-10-13, was refused before
+starting - "recent account payments have failed or your spending limit needs
+to be increased" - and the workflow has been disabled on GitHub since. Until
+the account's Actions billing is sorted out and the workflow re-enabled
+(Actions tab, CI, Enable workflow), nothing above happens on a push, and the
+suite runs only where someone runs it by hand. Check the Actions tab before
+believing a green push.
+
 ## What the suite will refuse
 
 - **The author's name** outside the places a byline belongs (README, NOTICE,
