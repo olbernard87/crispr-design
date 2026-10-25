@@ -123,16 +123,6 @@ export function parseCrispor(rawIn){
   if(!map){say("st4",(fr)=>F().parseFail,true);return;}
   if(!map.size){say("st4",(fr)=>F().noRows,true);return;}
 
-  /* How many guides to propose is a presentation choice, not a property of
-     the guide set: it changes which rows read "choice n" and which read
-     "backup", and nothing else. Every other field of S.cfg decides which
-     guides exist at all, so those rightly wait for a new gene analysis -
-     but this one was snapshotted with them in runGene(), so changing the
-     menu and pressing "Compute ranking" left the old count in force and
-     the button looked broken. Re-read here, where the ranking is built. */
-  const wanted=+$("nGuides").value;
-  if(wanted) S.cfg.n=wanted;
-
   const pool=S.guides.filter(g=>!g.fails.length);
   let matched=0;
   const out=pool.map(g=>{

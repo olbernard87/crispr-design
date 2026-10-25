@@ -384,7 +384,21 @@ export function renderCrispor(){
   {const fr2=fr, nm=(id,v)=>{const e=$(id); if(!e)return; e.textContent=v?(fr2?"Chargé : ":"Loaded: ")+v:""; e.hidden=!v;};
    nm("guidesFileName",S.fileGuides); nm("otFileName",S.fileOfft);}
   $("cpFasta").onclick=e=>copy(fasta,"st4",e.currentTarget);
-  $("goParse").onclick=()=>emit("crispor:parse");
+  /* The button means "rank it with what the form says NOW". How many guides
+     to propose is a presentation choice - it decides which rows read
+     "choice n" and which read "backup", and nothing else - but it was
+     snapshotted into S.cfg by runGene() along with the fields that decide
+     which guides exist at all, and never read again. Changing the menu and
+     pressing this button therefore changed nothing, and the button looked
+     broken. Read here rather than inside parseCrispor: reading a form field
+     is this layer's job, and crispor:parse is also emitted programmatically
+     - by the floor control, and by the harnesses - where the caller's own
+     S.cfg must stand. */
+  $("goParse").onclick=()=>{
+    const wanted=+($("nGuides")||{}).value;
+    if(wanted&&S.cfg) S.cfg.n=wanted;
+    emit("crispor:parse");
+  };
   $("crisporFile").onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)emit("crispor:file",{file:f,kind:"guides"});};
   $("otFile").onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)emit("crispor:file",{file:f,kind:"offtargets"});};
   wireDrop($("dropZone"),f=>emit("crispor:file",{file:f,kind:"guides"}));

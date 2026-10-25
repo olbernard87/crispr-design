@@ -6489,14 +6489,21 @@ G("the ranking panel agrees with its own counts, and re-reads how many are wante
      pressing "Compute ranking" - the button whose whole job is to rebuild
      that ranking - changed nothing. Every OTHER field of S.cfg decides which
      guides exist and rightly waits for a new gene analysis; this one only
-     decides which rows read "choice n", so it has to be read where the
-     ranking is built. */
+     decides which rows read "choice n".
+     It is read on the BUTTON, not inside parseCrispor. Reading a form field
+     belongs to this layer, and crispor:parse is also emitted
+     programmatically - by the exonic-floor control, and by e2e-counts.mjs,
+     which widens the offer to check that two different chips light up.
+     Reading the menu inside the parse overrode the caller every time, which
+     is how that harness caught it. */
   const c=readFileSync("js/io/crispor.js","utf8");
-  ok("the ranking re-reads how many guides are wanted",
-     /\$\("nGuides"\)\.value/.test(c),
-     "nGuides is read only in flow.js, so the menu cannot take effect");
-  ok("...and assigns it to the config the ranking reads",
-     /S\.cfg\.n\s*=/.test(c));
+  ok("the parse does NOT reach for the menu itself",!/nGuides/.test(c),
+     "parseCrispor overrides a caller that set S.cfg.n on purpose");
+  ok("the button reads how many guides are wanted",
+     /goParse"\)\.onclick=\(\)=>\{[\s\S]{0,400}?\$\("nGuides"\)/.test(r),
+     (r.match(/goParse"\)\.onclick[\s\S]{0,120}/)||[""])[0]);
+  ok("...and assigns it to the config the ranking reads, before emitting",
+     /S\.cfg\.n=wanted;[\s\S]{0,60}emit\("crispor:parse"\)/.test(r));
 }
 
 G("the CRISPOR assembly warning names an assembly the reader could pick");
