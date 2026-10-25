@@ -140,8 +140,13 @@ alone, because the harnesses emit those events themselves.
 
 ## Git
 
-A fine-grained token limited to this repository lives in
-`.git/vm-credentials`, outside version control, and is passed per command:
+A fine-grained token lives in `.git/vm-credentials`, outside version control,
+and is passed per command. It is scoped to THIS repository only - Contents and
+Workflows, read and write - and must stay that way: one token per repository,
+so a credential sitting in plain text on the development machine can never
+reach another project's code, or the CI that holds its secrets. It was
+briefly created for every repository the owner has, which is the reason this
+paragraph exists.
 
 ```
 git -c credential.helper= -c credential.helper="store --file=$PWD/.git/vm-credentials" push origin main
