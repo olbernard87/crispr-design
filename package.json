@@ -19,6 +19,8 @@
     "check:log": "node tools/run-log.mjs check",
     "smoke:all": "node tools/smoke-all.mjs",
     "e2e": "node tools/e2e-all.mjs",
+    "e2e:nucleases": "node tools/run-log.mjs e2e-nucleases",
+    "e2e-nucleases": "node tools/e2e-nucleases.mjs",
     "e2e:chromium": "node tools/run-log.mjs e2e chromium",
     "e2e:firefox": "node tools/run-log.mjs e2e firefox",
     "e2e:webkit": "node tools/run-log.mjs e2e webkit",
