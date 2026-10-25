@@ -1,17 +1,30 @@
 name: CI
 
-# Runs on every push and pull request. The point is the browser matrix: this
-# project is browser-only, and until now the single engine anyone ever tested
-# in was Chrome. Firefox and WebKit builds cannot be fetched from the dev
-# environment (the egress proxy refuses cdn.playwright.dev), but GitHub's
-# runners have full network, so this is the only place the other two engines
-# can be exercised at all.
+# What runs where, and why the split.
+#
+# The browser harnesses are what finds defects in this project: the Cas12a
+# reader, the single-exon dead end and the English page with a French box in
+# it were all caught by tools/e2e-*.mjs, and none of them by the unit tests.
+# This workflow used to run only the unit tests and a smoke file, so it would
+# have passed every one of those defects.
+#
+# They are also the slow part - every harness, three engines - and this
+# repository is private, so every minute is counted against the account's
+# Actions allowance. Hence:
+#
+#   pull request          static checks + smoke on three engines (minutes)
+#   push to main, manual  the same, plus every harness on all three engines
+#   every Monday          the same again, plus the UCSC contract - the one
+#                         check that can fail without anyone pushing anything,
+#                         because it is UCSC that changes, not this code.
 
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1'
 
 # A new push supersedes a run still in flight for the same ref.
 concurrency:
@@ -22,11 +35,10 @@ permissions:
   contents: read
 
 jobs:
-  # Cheap and engine-independent: module graph plus the pure-logic assertions.
-  # Runs first so an obvious break fails in ~30 s instead of after three
-  # browser downloads.
+  # Cheap and engine-independent. Runs first so an obvious break fails in
+  # about a minute instead of after three browser downloads.
   static:
-    name: audit + unit tests
+    name: audit + prose + unit tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,14 +49,28 @@ jobs:
       - run: npm ci
       - name: Module graph (missing imports, dangling paths, cycles)
         run: npm run audit
+      - name: Every number the interface states comes from the code
+        run: npm run prose
       - name: Unit tests
         run: npm test
+      # The published efficiency data, at the commit VALIDATION.md pins. Not
+      # on pull requests: it is a few seconds of computing and most of a
+      # minute of cloning, and nothing in a typical change can move it.
+      - name: Fetch crisporPaper at the pinned commit
+        if: github.event_name != 'pull_request'
+        run: |
+          git init -q crisporPaper && cd crisporPaper
+          git remote add origin https://github.com/maximilianh/crisporPaper
+          git config core.sparseCheckout true
+          echo "effData/" > .git/info/sparse-checkout
+          git fetch -q --depth 1 --filter=blob:none origin 33a8225c7bc3be7f937786f6b151ffa7d7e29e84
+          git checkout -q FETCH_HEAD
+      - name: Measured efficiency agrees with what the Method states
+        if: github.event_name != 'pull_request'
+        run: node tools/validate-eff.mjs
 
-  # The same smoke file against each engine, selected by ENGINE. Nothing in
-  # tools/smoke.mjs is engine-specific; it blocks every external request, so it
-  # needs no network of its own and cannot be flaky because UCSC is slow.
   browsers:
-    name: smoke (${{ matrix.engine }})
+    name: browsers (${{ matrix.engine }})
     runs-on: ubuntu-latest
     needs: static
     strategy:
@@ -64,3 +90,24 @@ jobs:
         run: npm run smoke
         env:
           ENGINE: ${{ matrix.engine }}
+      - name: Every harness
+        if: github.event_name != 'pull_request'
+        run: node tools/e2e-all.mjs
+        env:
+          ENGINE: ${{ matrix.engine }}
+
+  # Every harness replaces fetch with a fixture, so none of them can notice
+  # UCSC renaming a field. This one calls the real API. --optional because a
+  # runner with no route to UCSC is not a defect in this code; a field that
+  # disappeared is, and that still fails.
+  contract:
+    name: UCSC contract
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Does UCSC still send what the site reads?
+        run: node tools/contract-ucsc.mjs --optional
