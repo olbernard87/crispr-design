@@ -127,6 +127,34 @@ for(const [w,h,label] of (TOUCH_OK?[[390,844,"iPhone-sized"],[360,740,"Android-s
 }
 
 /* The other half of the contract. */
+/* The seven controls of step 1, on one row when the screen is wide enough.
+   The content column was capped at 1180 px, so they wrapped onto two rows on
+   every monitor ever made, however large. Two viewports, because only the
+   pair says anything: at 1600 they must share one row, and at 1200 they must
+   still be allowed to wrap - a layout forced onto one line at every width is
+   the horizontal-scroll defect this harness exists to prevent. */
+{
+  const rowsAt=async w=>{
+    const ctx=await browser.newContext({viewport:{width:w,height:900}});
+    const pg=await ctx.newPage();
+    await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"domcontentloaded"});
+    const r=await pg.evaluate(()=>{
+      const g=document.querySelector("#s1 .grid");
+      const tops=new Set([...g.children].map(e=>Math.round(e.getBoundingClientRect().top)));
+      return {rows:tops.size,fields:g.children.length,
+              overflowX:document.documentElement.scrollWidth>document.documentElement.clientWidth};
+    });
+    await ctx.close(); return r;
+  };
+  const wide=await rowsAt(1600);
+  add("1600 px: the seven controls of step 1 share one row",
+      wide.rows===1&&wide.fields===7,wide);
+  add("...without pushing the page sideways",!wide.overflowX,wide);
+  const narrow=await rowsAt(1200);
+  add("1200 px: they are still free to wrap, rather than being squeezed",
+      narrow.rows>1&&!narrow.overflowX,narrow);
+}
+
 const {r:desk,rej:deskRej}=await measure({viewport:{width:1200,height:900}},"desktop");
 add("desktop 1200px: the touch rules do not leak into a mouse pointer",
     desk.tab<36&&desk.field<40, {tab:Math.round(desk.tab),field:Math.round(desk.field)});

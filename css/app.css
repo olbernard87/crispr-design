@@ -15,7 +15,7 @@ button{font:inherit}
 
 /* masthead */
 .mast{position:sticky;top:env(safe-area-inset-top,0px);z-index:40;background:var(--surface);border-bottom:1px solid var(--line)}
-.mast-in{max-width:1340px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.mast-in{max-width:1560px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
 /* The masthead is a wrapping flex row, and the line break has twice fallen
    in the wrong place. Measured in Chrome at the 1180 px the row was capped
    at: brand + tabs + language pair + theme button came to 1290 px in French
@@ -80,7 +80,14 @@ th[aria-sort="ascending"],th[aria-sort="descending"]{color:var(--accent)}
 .mini button{border:1px solid var(--line);background:var(--surface);color:var(--fg-dim);border-radius:calc(var(--radius) - 4px);padding:4px 9px;font-size:11.5px;font-family:var(--font-mono);cursor:pointer}
 .mini button:hover{border-color:var(--line-strong);color:var(--fg)}
 
-.wrap{max-width:1180px;margin:0 auto;padding-inline:20px;padding-block:26px 72px}
+/* 1560, not 1180. Measured with the seven controls of step 1 at the width
+   their own longest option needs: 1427 px of control plus six 13 px gaps,
+   which is 1505 inside the panel and 1560 with the page padding. Below that
+   the grid wraps by itself, which is the right behaviour and the reason the
+   number is a ceiling rather than a fixed width - on a 1200 px laptop
+   nothing changes. Raising it also stops the tables being the narrowest
+   thing on a wide screen. */
+.wrap{max-width:1560px;margin:0 auto;padding-inline:20px;padding-block:26px 72px}
 
 /* workflow rail */
 .step{display:grid;grid-template-columns:38px 1fr;gap:18px;margin-bottom:26px}
@@ -107,7 +114,14 @@ th[aria-sort="ascending"],th[aria-sort="descending"]{color:var(--accent)}
 .step.collapsed>.panel>*:not(h2):not(.step-toggle){display:none}
 .step.collapsed>.panel{padding-top:14px;padding-bottom:14px}
 .step.collapsed>.panel>h2{margin-bottom:0}
-.step.off .panel{opacity:.5}
+/* A step not reached yet. It was opacity:.5 on the whole panel, which took
+   its heading to 3.9:1 and its one-line description to 2.3:1 against the
+   page - under the 4.5:1 WCAG AA asks of text, in both themes (axe-core,
+   tools/e2e-a11y.mjs). Those two lines are the reader's only preview of what
+   the step will do, so they stay legible; "not yet" is said by the outline
+   number in the rail, which only fills in once the step is reached, and by a
+   dashed edge with no fill. */
+.step.off .panel{border-style:dashed;background:transparent}
 .panel>h2{font-size:15.5px;margin-bottom:3px}
 .panel>h2+p{margin:0 0 15px;color:var(--fg-dim);font-size:13.5px}
 

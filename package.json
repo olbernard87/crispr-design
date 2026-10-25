@@ -9,6 +9,7 @@
   "version": "1.0.0",
   "type": "module",
   "devDependencies": {
+    "axe-core": "^4.10.2",
     "playwright": "1.56.1"
   },
   "scripts": {
@@ -27,6 +28,8 @@
     "e2e-lang": "node tools/e2e-lang.mjs",
     "e2e:keyboard": "node tools/run-log.mjs e2e-keyboard",
     "e2e-keyboard": "node tools/e2e-keyboard.mjs",
+    "e2e:a11y": "node tools/run-log.mjs e2e-a11y",
+    "e2e-a11y": "node tools/e2e-a11y.mjs",
     "e2e:chromium": "node tools/run-log.mjs e2e chromium",
     "e2e:firefox": "node tools/run-log.mjs e2e firefox",
     "e2e:webkit": "node tools/run-log.mjs e2e webkit",

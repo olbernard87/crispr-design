@@ -310,6 +310,16 @@ export function renderBase(){
        <span class="sorthint">${fr
          ? `${shown.length} affichées sur ${B.hits.length}. Toutes sont analysées et exportées, quel que soit l'affichage.`
          : `${shown.length} of ${B.hits.length} shown. All are analysed and exported regardless of what is displayed.`}</span></div>`:""}
+    <!-- How the "#" column got its order. The table had a rank column and
+         nothing saying what produced it, and a reader asked - fairly - whether
+         a score was behind it. None is: it is the three-key sort at the top of
+         this file, stated here in the same order the code applies it, so a
+         change to one has to move the other. Said in full rather than as "by
+         relevance", because the three keys are the whole argument for the
+         first row being first. -->
+    <div class="sorthint">${fr
+      ?`<b>Ordre du tableau.</b> Aucun score n'est calculé ici : les cibles sont triées, dans cet ordre, par nombre de bystanders croissant, puis par proximité de la base cible au centre de la fenêtre (position ${Math.round((w1+w2)/2)}), puis par le score de l'exon affiché dans l'onglet Design. L'efficacité d'édition n'est pas prédite, et la spécificité n'est pas évaluée — les deux colonnes qui compteraient le plus pour un classement manquent, donc il n'y en a pas.`
+      :`<b>Table order.</b> No score is computed here: targets are sorted, in this order, by fewest bystanders, then by how close the target base sits to the centre of the window (position ${Math.round((w1+w2)/2)}), then by the exon score shown on the Design tab. Editing efficiency is not predicted and specificity is not assessed — the two columns that would matter most for a ranking are missing, so there is no ranking.`}</div>
     <div class="legend">
       <i><b style="color:var(--pass)">X</b> ${fr?"base cible":"target base"}</i>
       <i><span style="color:var(--fail)">X</span> ${fr?"bystander — converti aussi":"bystander — also converted"}</i>
