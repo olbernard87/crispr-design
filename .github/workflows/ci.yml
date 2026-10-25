@@ -5,18 +5,25 @@ name: CI
 # The browser harnesses are what finds defects in this project: the Cas12a
 # reader, the single-exon dead end and the English page with a French box in
 # it were all caught by tools/e2e-*.mjs, and none of them by the unit tests.
-# This workflow used to run only the unit tests and a smoke file, so it would
-# have passed every one of those defects.
 #
-# They are also the slow part - every harness, three engines - and this
-# repository is private, so every minute is counted against the account's
-# Actions allowance. Hence:
+# They are also the slow part, and this repository is private: every minute
+# comes out of an allowance shared by every repository on the account, which
+# runs out before the end of the month. Counted on 25 October 2026: fourteen
+# pushes to main in one day. A full matrix on each push - three
+# browser installs and every harness three times, roughly half an hour of
+# runner time - would have spent a month's allowance in a week, and the
+# workflow would have stopped again exactly the way it stopped on 13 October.
 #
-#   pull request          static checks + smoke on three engines (minutes)
-#   push to main, manual  the same, plus every harness on all three engines
-#   every Monday          the same again, plus the UCSC contract - the one
-#                         check that can fail without anyone pushing anything,
-#                         because it is UCSC that changes, not this code.
+#   push to main, pull request   audit + prose + unit tests (two minutes)
+#   every Monday, or by hand     every harness on three engines, the smoke
+#                                file, validate-eff, and the UCSC contract
+#
+# The full suite runs locally before every push (CLAUDE.md, "The loop"); this
+# workflow is the backstop, and the weekly run is what catches a change made
+# without it - and UCSC changing under the site, which no push can.
+#
+# "Run workflow" on the Actions tab starts the weekly set on demand, after a
+# change worth the minutes.
 
 on:
   push:
@@ -53,11 +60,11 @@ jobs:
         run: npm run prose
       - name: Unit tests
         run: npm test
-      # The published efficiency data, at the commit VALIDATION.md pins. Not
-      # on pull requests: it is a few seconds of computing and most of a
-      # minute of cloning, and nothing in a typical change can move it.
+      # The published efficiency data, at the commit VALIDATION.md pins. Weekly
+      # and on demand only: a few seconds of computing and most of a minute of
+      # cloning, and nothing in a typical change can move it.
       - name: Fetch crisporPaper at the pinned commit
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
           git init -q crisporPaper && cd crisporPaper
           git remote add origin https://github.com/maximilianh/crisporPaper
@@ -66,13 +73,14 @@ jobs:
           git fetch -q --depth 1 --filter=blob:none origin 33a8225c7bc3be7f937786f6b151ffa7d7e29e84
           git checkout -q FETCH_HEAD
       - name: Measured efficiency agrees with what the Method states
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: node tools/validate-eff.mjs
 
   browsers:
     name: browsers (${{ matrix.engine }})
     runs-on: ubuntu-latest
     needs: static
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false        # report all three, not just the first to break
       matrix:
@@ -91,7 +99,6 @@ jobs:
         env:
           ENGINE: ${{ matrix.engine }}
       - name: Every harness
-        if: github.event_name != 'pull_request'
         run: node tools/e2e-all.mjs
         env:
           ENGINE: ${{ matrix.engine }}

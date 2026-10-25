@@ -92,20 +92,23 @@ alone and a missing route is a failure.
 
 ## CI
 
-`.github/workflows/ci.yml` says what runs where, and why. In short: pull
-requests get the static checks and the smoke file; a push to `main` adds every
-harness on all three engines and `validate-eff`; a weekly run adds the UCSC
-contract, the one check that can break without anyone pushing anything. The
-repository is private, so Actions minutes are counted - that is the reason for
-the split, not a judgement on which checks matter.
+`.github/workflows/ci.yml` says what runs where, and why. In short: every push
+and pull request gets the static checks (audit, prose, unit tests - about two
+minutes); every harness on three engines, the smoke file, `validate-eff` and
+the UCSC contract run on Mondays, or on demand with "Run workflow" on the
+Actions tab. The repository is private and the account's Actions minutes run
+out each month, which is the whole reason for the split: a full matrix on
+every push would have spent a month's allowance in about a week.
 
-**It has never run.** Its only run, on 2026-10-13, was refused before
-starting - "recent account payments have failed or your spending limit needs
-to be increased" - and the workflow has been disabled on GitHub since. Until
-the account's Actions billing is sorted out and the workflow re-enabled
-(Actions tab, CI, Enable workflow), nothing above happens on a push, and the
-suite runs only where someone runs it by hand. Check the Actions tab before
-believing a green push.
+So the full suite on your own machine or container before pushing is not
+optional - CI does not do it for you on a push.
+
+**Check the Actions tab before believing a green push.** The workflow was
+disabled by hand after its only run, on 2026-10-13, was refused for billing
+("recent account payments have failed or your spending limit needs to be
+increased"). The allowance comes back at the start of each month, but a
+workflow disabled by hand does not re-enable itself: Actions, CI, "Enable
+workflow".
 
 ## What the suite will refuse
 
