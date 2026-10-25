@@ -63,7 +63,12 @@ npm run serve          # the preview server, port 5500 (Windows PowerShell)
 `serve` is an npm script rather than a sentence telling someone to run
 `serve.ps1`, because the NPM Scripts panel's play button is reachable by an
 assistant that cannot type into a terminal - and a browser check against a
-server nobody started is the commonest reason one gets skipped.
+server nobody started is the commonest reason one gets skipped. For the same
+reason `.vscode/tasks.json` starts it on folder open, which VS Code allows
+only after the one-off "Allow Automatic Tasks in Folder" prompt is answered.
+A server started inside the Linux VM is no substitute: its localhost is a
+different machine from this one's, measured at 200 inside the VM and
+ERR_CONNECTION_REFUSED from the browser on the desktop.
 
 Each writes to `logs/<script>[-<engine>].txt` as it goes, so a run that hangs
 still leaves what it reached. `logs/` is git-ignored. Read the file rather

@@ -1,0 +1,36 @@
+{
+  // The preview server, started when this folder is opened.
+  //
+  // Why it is here rather than in a line of the README: the site uses ES
+  // modules, which browsers refuse over file://, so EVERY browser check needs
+  // a server on port 5500 - and a check against a server nobody started is
+  // the commonest reason one silently does not happen. It also makes the
+  // server reachable to an assistant that can click a play button but cannot
+  // type into a terminal, and that could not start it any other way: a server
+  // in the Linux VM beside the editor is NOT reachable from this machine's
+  // browser (measured: 200 from inside the VM, ERR_CONNECTION_REFUSED from
+  // Chrome), because the two localhosts are different machines.
+  //
+  // VS Code asks once, per folder, whether automatic tasks are allowed
+  // ("Allow Automatic Tasks in Folder"). Until that is answered the task does
+  // not run; afterwards it starts on every open. The command is the same
+  // serve.ps1 the README documents, and nothing else runs from this file.
+  //
+  // It is also in NPM SCRIPTS as "serve", for a one-off start.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "serve",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File ./serve.ps1",
+      "isBackground": true,
+      "runOptions": { "runOn": "folderOpen" },
+      "presentation": {
+        "reveal": "silent",
+        "panel": "dedicated",
+        "showReuseMessage": false
+      },
+      "problemMatcher": []
+    }
+  ]
+}
