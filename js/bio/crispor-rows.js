@@ -16,6 +16,36 @@
    reads differently to a batch being ranked and to a single guide being
    checked. */
 import {RC} from "./seq.js";
+import {NUC} from "./nucleases.js";
+
+/* CRISPOR writes the guide WITH its PAM in one column, and WHICH SIDE the PAM
+   sits on is the enzyme's business, not a constant. Its own writer says so:
+
+     def concatGuideAndPam(guideSeq, pamSeq, pamPlusSeq=""):
+         " return guide+pam or pam+guide, depending on pamIsFirst "
+
+   and pamIsFirst is True for Cpf1 - `elif pamIsCpf1(pam): GUIDELEN = 23;
+   pamIsFirst = True`. Every reader here used to take the first 20 characters,
+   which is the right answer for exactly one family: SpCas9 and its relatives,
+   20 nt with the PAM in 3'. SaCas9 survived by luck - 21 nt with the PAM
+   still in 3', so the first 20 characters are the first 20 of the spacer on
+   both sides of the comparison and they match each other. Cas12a did not: its
+   file carries TTTV + 23 nt, so the first 20 characters are the PAM plus 16
+   nt of spacer, which equals no guide the site ever generated. The site
+   offered the nuclease, told the reader to run CRISPOR with "23bp-TTTV", and
+   then rejected the file it had asked for with "the table contains none of
+   the guides selected here" - blaming the reader for its own arithmetic.
+   js/tabs/primers.js and js/tabs/qpcr.js already carry a note about the same
+   slice(0,20) cutting a Cas12a guide; this is the same defect in the reader.
+
+   Measured in Chrome against a file written each way: PAM-first matched 0 of
+   1, spacer-first and spacer+PAM matched 1 of 1. */
+export const spacerFromTarget=(seq,nucKey)=>{
+  const n=NUC(nucKey);
+  const s=String(seq||"").toUpperCase().replace(/[^ACGT]/g,"");
+  if(s.length<n.spacer) return "";
+  return n.side===5 ? s.slice(s.length-n.spacer) : s.slice(0,n.spacer);
+};
 
 /* Our own workbook, pasted back in by mistake. Reported with
    HMMR_guides_hg38.xlsx loaded and the ranking answering "no column
@@ -99,7 +129,7 @@ export function metaMismatch(meta,want){
 
 /** The Guides file, as a table keyed by the 20 nt spacer. Null if no column
  *  carrying a sequence was recognised. */
-export function guideRows(raw){
+export function guideRows(raw,nucKey){
   const lines=String(raw||"").split(/\r?\n/).filter(l=>l.trim());
   if(!lines.length) return null;
   let hdrIdx=lines.findIndex(l=>/targetseq|guideseq|guideid/i.test(l));
@@ -124,9 +154,8 @@ export function guideRows(raw){
   for(let i=hdrIdx+1;i<lines.length;i++){
     const c=split(lines[i]);
     if(c.length<2) continue;
-    let s=(c[iSeq]||"").toUpperCase().replace(/[^ACGT]/g,"");
-    if(s.length>20) s=s.slice(0,20);
-    if(s.length!==20) continue;
+    const s=spacerFromTarget(c[iSeq],nucKey);
+    if(!s) continue;
     const num=j=>{if(j<0||c[j]==null)return null;
       const v=parseFloat(String(c[j]).replace(",","."));return isFinite(v)?v:null;};
     /* CRISPOR's results page shows a per-mismatch breakdown ("0 - 0 - 1 - 12");
@@ -173,7 +202,7 @@ export const EXON_FLOORS=[0.023,0.1,0];
 
 /** The Off-targets file, aggregated per spacer. Only this file carries the
  *  per-mismatch breakdown and the exonic hits. */
-export function offtargetRows(text){
+export function offtargetRows(text,nucKey){
   const lines=String(text||"").split(/\r?\n/);
   const hi=lines.findIndex(l=>/guideseq/i.test(l)&&/mismatchcount/i.test(l));
   if(hi<0) return null;
@@ -190,11 +219,11 @@ export function offtargetRows(text){
   for(let i=hi+1;i<lines.length;i++){
     const c=lines[i].split("\t");
     if(c.length<3) continue;
-    const seq=String(c[iG]||"").toUpperCase().replace(/[^ACGT]/g,"");
-    if(seq.length<20) continue;
+    const seq=spacerFromTarget(c[iG],nucKey);
+    if(!seq) continue;
     const mm=parseInt(c[iM],10);
     if(!isFinite(mm)) continue;
-    const key=seq.slice(0,20);
+    const key=seq;
     const a=agg[key]||(agg[key]={counts:[0,0,0,0,0],exonAll:[],total:0});
     if(mm<=4) a.counts[mm]++;
     a.total++;
@@ -267,9 +296,13 @@ export function exonView(a,min){
    protospacer as read on the strand it found, which is the reverse complement
    of what a user pasted half the time. This is what lets one pasted spacer be
    looked up in a file built for a whole exon. */
-export const lookupRow=(map,spacer)=>{
+export const lookupRow=(map,spacer,nucKey)=>{
   if(!map||!spacer) return null;
-  const s=String(spacer).toUpperCase().replace(/[^ACGT]/g,"").slice(0,20);
+  /* The caller hands a bare spacer, so there is no PAM to strip - but it may
+     be longer than the enzyme's spacer if a PAM came with it, and taking the
+     first 20 of a 23 nt Cas12a guide was how the pasted side went wrong too. */
+  const s=spacerFromTarget(spacer,nucKey)
+        ||String(spacer).toUpperCase().replace(/[^ACGT]/g,"");
   const get=k=>(map instanceof Map)?map.get(k):map[k];
   return get(s)||get(RC(s))||null;
 };

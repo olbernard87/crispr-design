@@ -77,7 +77,18 @@ function flooredSpec(sp){
 }
 
 function bindSpecFiles(target,specId){
-  const spacer=String(target||"").toUpperCase().replace(/[^ACGT]/g,"").slice(0,20);
+  /* S.rev.spacer, not a slice of `target`. The caller hands spacer+pam in
+     that fixed order whatever the enzyme - it is what the copy button offers
+     - so deriving the spacer back out of it needs the opposite rule from the
+     one a CRISPOR column needs, and a 23 nt Cas12a guide came back shifted by
+     its PAM. The bare spacer is already carried, and it is the only thing
+     here that is the spacer by construction rather than by arithmetic.
+     (A plain slice(0,20) stood here before, which cut 21 nt SaCas9 and 23 nt
+     Cas12a guides down to a sequence no file ever carried - the same defect
+     js/tabs/primers.js and js/tabs/qpcr.js already note.) */
+  const nucKey=(S.rev&&S.rev.nuc)||($("revNuc")&&$("revNuc").value);
+  const spacer=(S.rev&&S.rev.spacer)
+            ||String(target||"").toUpperCase().replace(/[^ACGT]/g,"");
   const want=S.rev?{species:S.rev.species,chrom:S.rev.chrom,
                     from:S.rev.gStart,to:S.rev.gEnd+1}:null;
   const take=async (file,kind)=>{
@@ -111,13 +122,13 @@ function bindSpecFiles(target,specId){
          "unreadable", and both answers were dropped on the floor here, which
          left the zone reading "Loaded" over a verdict computed without it. */
       if(kind==="guides"){
-        const m=guideRows(txt);
+        const m=guideRows(txt,nucKey);
         if(!m||!m.size){ say("stRev",(fr)=>F().noRows,true); return; }
-        sp.row=lookupRow(m,spacer);
+        sp.row=lookupRow(m,spacer,nucKey);
       } else {
-        const agg=offtargetRows(txt);
+        const agg=offtargetRows(txt,nucKey);
         if(!agg||!Object.keys(agg).length){ say("stRev",(fr)=>F().noRows,true); return; }
-        sp.ot=lookupRow(agg,spacer);
+        sp.ot=lookupRow(agg,spacer,nucKey);
       }
       /* WHICH check was possible, not merely that none complained:
          metaMismatch answers null both for a file that matches and for a file

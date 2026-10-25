@@ -6404,6 +6404,62 @@ G("every target base editing found reaches the file, whatever the table shows");
   ok("the workbook is built from every hit",/B\.hits\.map/.test(x)&&!/B\.hits\.slice/.test(x));
 }
 
+G("a CRISPOR file is read for the enzyme it was computed with, not for SpCas9");
+{
+  /* Every CRISPOR assertion in this suite, and every manual test before it,
+     used one export: a human gene, SpCas9, NGG, 20 nt. Seven nucleases are
+     offered and one had ever made the round trip.
+
+     The reader took the first 20 characters of the column CRISPOR writes the
+     guide into. CRISPOR's own writer says which side the PAM is on:
+
+       def concatGuideAndPam(guideSeq, pamSeq, pamPlusSeq=""):
+           " return guide+pam or pam+guide, depending on pamIsFirst "
+
+     with `elif pamIsCpf1(pam): GUIDELEN = 23; pamIsFirst = True`. So SaCas9
+     survived by luck - 21 nt, PAM in 3', first 20 characters are the first 20
+     of the spacer on both sides and they match each other - and Cas12a did
+     not: TTTV + 23 nt gives the PAM plus 16 nt of spacer, which equals no
+     guide the site can generate. Driven in Chrome against a file written each
+     way, PAM-first matched 0 of 1 while the other two matched 1 of 1.
+
+     Asserted per nuclease, built the way CRISPOR builds it, so the next
+     enzyme added cannot quietly inherit 20. */
+  const CR2=await import("../js/bio/crispor-rows.js");
+  const N=await import("../js/bio/nucleases.js");
+  const BASES="ACGT";
+  const pamFor=p=>p.split("").map(c=>c==="N"?"A":c==="R"?"G":c==="V"?"G":c).join("");
+  for(const key of Object.keys(N.NUCLEASES)){
+    const z=N.NUC(key);
+    /* A spacer of the enzyme's own length, distinct per position so a
+       truncation shows up as a different string rather than a near miss. */
+    const spacer=Array.from({length:z.spacer},(_,i)=>BASES[i%4]).join("");
+    const pam=pamFor(z.pam);
+    const target=z.side===5 ? pam+spacer : spacer+pam;
+    ok(`${key}: the spacer is recovered from CRISPOR's ${z.side===5?"PAM-first":"guide-first"} column`,
+       CR2.spacerFromTarget(target,key)===spacer,
+       `${target} -> ${CR2.spacerFromTarget(target,key)} , want ${spacer}`);
+    const file=["# Genome\thg38","# Position\tchr1:1000-2000",
+      "guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount",
+      `g1\t${target}\t80\t90\t0 - 0 - 0 - 5`].join("\n");
+    const m=CR2.guideRows(file,key);
+    ok(`${key}: ...so the Guides file yields a row`,!!m&&m.size===1,m&&[...m.keys()]);
+    ok(`${key}: ...and the site's own spacer finds it`,
+       CR2.lookupRow(m,spacer,key)!==null,[...(m||[]).keys()]);
+    const ot=["guideSeq\tmismatchCount\tlocusDesc",
+      `${target}\t3\texon:FOO`,`${target}\t4\tintergenic`].join("\n");
+    const agg=CR2.offtargetRows(ot,key);
+    ok(`${key}: ...and the Off-targets file aggregates under the same key`,
+       !!agg&&!!agg[spacer]&&agg[spacer].total===2,agg&&Object.keys(agg));
+  }
+  /* The defect itself, named: read as SpCas9, the Cas12a file matches
+     nothing. If this ever passes, the length is hard-coded again. */
+  const c12=N.NUC("cas12a");
+  const sp12=Array.from({length:c12.spacer},(_,i)=>BASES[i%4]).join("");
+  ok("a Cas12a file read as SpCas9 recovers the wrong sequence",
+     CR2.spacerFromTarget("TTTG"+sp12,"wt")!==sp12);
+}
+
 G("the wrong CRISPOR file is refused by the slot, in both tabs");
 {
   /* Found by dropping the Off-targets export on the Guides zone: the

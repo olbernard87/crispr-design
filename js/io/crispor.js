@@ -88,7 +88,7 @@ export async function loadOfftargetFile(file){
        "off-targets file unreadable" sent the reader looking for a corrupt
        download instead of at the two zones. */
     if(guidesExport(txt)){ say("st4",(fr)=>F().slotGuides,true); return; }
-    const agg=offtargetRows(txt);
+    const agg=offtargetRows(txt,S.cfg&&S.cfg.nuc);
     if(!agg){ say("st4",(fr)=>F().offtFail,true); return; }
     S.offt=agg;
     S.fileOfft=file.name;
@@ -119,14 +119,14 @@ export function parseCrispor(rawIn){
   if(bad){say("st4",(fr)=>bad,true);return;}
   const locusNote=meta.position?(meta.genome||S.cfg.species):"";
   S.guidesRaw=raw;
-  const map=guideRows(raw);
+  const map=guideRows(raw,S.cfg&&S.cfg.nuc);
   if(!map){say("st4",(fr)=>F().parseFail,true);return;}
   if(!map.size){say("st4",(fr)=>F().noRows,true);return;}
 
   const pool=S.guides.filter(g=>!g.fails.length);
   let matched=0;
   const out=pool.map(g=>{
-    const r=lookupRow(map,g.spacer);
+    const r=lookupRow(map,g.spacer,S.cfg&&S.cfg.nuc);
     if(r) matched++;
     const cfd=r?r.cfd:null, mit=r?r.mit:null, rs2=r?r.rs2:null;
     /* Always our own out-of-frame score, never the pasted one.
