@@ -71,12 +71,23 @@ than the terminal scrollback - that is what it is for.
 `validate-eff` is skipped unless `crisporPaper` is cloned beside this
 repository. The script says so and continues; that is not a failure.
 
-A page loaded in a container CANNOT reach UCSC even with the domain allowed:
-the response arrives without an `Access-Control-Allow-Origin` header and the
-browser blocks it, where the same call from the development machine returns
-normally. So any check of the real annotation - a gene whose exon count or
-strand the fixtures only imitate - belongs on the development machine, served
-by `npm run serve`.
+Nothing in a container can reach UCSC, even with every domain allowed:
+measured through the egress proxy, node, curl and a browser page all come back
+"upstream request failed". So the one check that calls the real API runs only
+on the development machine:
+
+```
+npm run contract       # does UCSC still send what the site reads?
+```
+
+`tools/contract-ucsc.mjs` exists because every harness mocks `fetch` - the day
+the API renames a field or drops a track, all seventeen stay green and the
+site is broken for everyone. It also asks whether `tools/synth-gene.mjs` still
+imitates a real record, which is what keeps the mocked harnesses meaningful,
+and whether an intronless gene is still annotated as one, which is the only
+real-data check behind the "no exon is recommended" message. `npm run check`
+runs it with `--optional`, so it says why it skipped and continues; run it
+alone and a missing route is a failure.
 
 ## What the suite will refuse
 
