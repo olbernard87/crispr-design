@@ -438,12 +438,16 @@ export function applyLang(){
   renderGateTable();
   if(S.exons.length) renderExons();
   if(S.guides.length) renderGuides();
-  /* Still just S.exon, deliberately. renderCrispor is total now - it draws a
-     line saying the sequence never loaded rather than throwing on it - and
-     adding S.seq to this condition stopped it being called at all, which put
-     the stale panel of the previous exon back on screen in silence. The
-     guard belongs where the fields are read, not here. */
-  if(S.exon) renderCrispor();
+  /* No guard at all. renderCrispor is total - it draws one of four states,
+     including "no gene yet" and "no exon chosen yet", rather than throwing on
+     a missing field - so the condition that used to sit here only ever
+     stopped it from redrawing. The comment above this line already said the
+     guard belongs where the fields are read; the line itself kept guarding on
+     S.exon, and the state that is true on EVERY fresh page - no exon chosen -
+     was therefore frozen in whichever language the page loaded in. Switching
+     to English left "Choisissez un exon ci-dessus" sitting in the English
+     interface, which e2e-lang.mjs now sweeps the whole site for. */
+  renderCrispor();
   if(S.final.length){ renderFinal(); }
   // Every tab that holds a result must redraw it, or switching language leaves
   // the output in the old language while the chrome around it changes.

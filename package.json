@@ -23,10 +23,13 @@
     "e2e-nucleases": "node tools/e2e-nucleases.mjs",
     "e2e:variants": "node tools/run-log.mjs e2e-variants",
     "e2e-variants": "node tools/e2e-variants.mjs",
+    "e2e:lang": "node tools/run-log.mjs e2e-lang",
+    "e2e-lang": "node tools/e2e-lang.mjs",
     "e2e:chromium": "node tools/run-log.mjs e2e chromium",
     "e2e:firefox": "node tools/run-log.mjs e2e firefox",
     "e2e:webkit": "node tools/run-log.mjs e2e webkit",
     "stamp": "node tools/stamp.mjs",
+    "serve": "powershell -ExecutionPolicy Bypass -File ./serve.ps1",
     "prose": "node tools/prose.mjs",
     "validate": "node tools/validate-eff.mjs"
   }
