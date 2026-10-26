@@ -14,6 +14,7 @@
    and the debug handle the test harness reads.
    Layering, enforced by tools/audit.js: app > flow > io > ui > bio|data > core.
 */
+import {fillPrimerConc, wirePrimerConc} from "./ui/primer-conc.js";
 import {$, copy, say, setStep} from "./core/dom.js";
 import {F, toTsv} from "./core/i18n.js";
 import {S} from "./core/state.js";
@@ -169,6 +170,12 @@ $("goExc").onclick=designExcision;
 $("goBase").onclick=designBase;
 $("goPrime").onclick=designPrime;
 $("goQpcr").onclick=designQpcr;
+/* The primer concentration, one value for the whole site. Filled from S so
+   the two controls can never disagree, and wired once: a form field takes
+   effect when the design button is pressed, like every other field here. */
+for(const id of ["pConc","qConc"]){ fillPrimerConc(id); wirePrimerConc(id,()=>{
+  for(const other of ["pConc","qConc"]) if(other!==id) fillPrimerConc(other);
+}); }
 $("goVerify").onclick=verifyPrimers;
 $("goPrimers").onclick=designPrimers;
 $("goRev").onclick=revLookup;

@@ -1,3 +1,4 @@
+import {primerNmNow} from "../ui/primer-conc.js";
 import {LOCUS_PAD, bestExon, buildExonModel} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {NUC, dedupeSites, gates, scanPAM} from "../bio/nucleases.js";
@@ -240,7 +241,7 @@ export async function designExcision(){
      * AT-rich flank once the nearest-neighbour set was corrected.
      */
     const memo=new Map();
-    const stats=s=>{ let v=memo.get(s); if(v===undefined){ v=primerStats(s); memo.set(s,v); } return v; };
+    const stats=s=>{ let v=memo.get(s); if(v===undefined){ v=primerStats(s,primerNmNow()); memo.set(s,v); } return v; };
     const fwdAt=end=>{
       const out=[];
       for(let e=end;e>end-260;e--) for(let Ln=18;Ln<=26;Ln++){

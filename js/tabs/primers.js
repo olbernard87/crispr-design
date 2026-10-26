@@ -1,3 +1,4 @@
+import {primerNmNow} from "../ui/primer-conc.js";
 import {END_RUN_MIN, dimer3, endPenalty, primerStats, taBoost} from "../bio/primers.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {RC} from "../bio/seq.js";
@@ -66,7 +67,7 @@ export async function designPrimers(){
         const st=e-L+1;
         if(st<0) continue;
         if(!(e<gA||st>gB)) continue;
-        const p=primerStats(dna.slice(st,e+1));
+        const p=primerStats(dna.slice(st,e+1),primerNmNow());
         if(p.ok){ p.start=st; p.end=e; cands.push(p); }
       }
     }
@@ -77,7 +78,7 @@ export async function designPrimers(){
         const b=a+L-1;
         if(b>=dna.length) continue;
         if(!(b<gA||a>gB)) continue;
-        const p=primerStats(RC(dna.slice(a,b+1)));
+        const p=primerStats(RC(dna.slice(a,b+1)),primerNmNow());
         if(p.ok){ p.start=a; p.end=b; revs.push(p); }
       }
     }
@@ -332,8 +333,8 @@ export function renderPrimers(){
          SantaLucia 1998 with its own entropy salt term. A tool that states
          which method produced a number must state the one it used. -->
     <div class="sorthint">${fr
-      ?"Tm calculée avec les paramètres plus proches voisins de SantaLucia 1998 (équivalent de Primer3 PRIMER_TM_FORMULA=1 avec PRIMER_SALT_CORRECTIONS=1), à 50 mM de sel monovalent et 50 nM d'oligo."
-      :"Tm computed with the SantaLucia 1998 nearest-neighbour parameters (equivalent to Primer3's PRIMER_TM_FORMULA=1 with PRIMER_SALT_CORRECTIONS=1), at 50 mM monovalent salt and 50 nM oligo."}</div>
+      ?`Tm calculée avec les paramètres plus proches voisins de SantaLucia 1998 (équivalent de Primer3 PRIMER_TM_FORMULA=1 avec PRIMER_SALT_CORRECTIONS=1), à 50 mM de sel monovalent et ${primerNmNow()} nM d'oligo.`
+      :`Tm computed with the SantaLucia 1998 nearest-neighbour parameters (equivalent to Primer3's PRIMER_TM_FORMULA=1 with PRIMER_SALT_CORRECTIONS=1), at 50 mM monovalent salt and ${primerNmNow()} nM oligo.`}</div>
     ${xlRow("primers",fr)}
     <div class="row" style="margin-top:-6px"><span class="sorthint" id="pPickHint"></span></div>`;
   /* Which pairs leave in the file. The tab used to export all of them with no

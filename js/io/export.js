@@ -8,6 +8,7 @@ import {END_RUN_MIN, taBoost} from "../bio/primers.js";
 import {XL_LEVEL, legend} from "../core/glossary.js";
 import {refHowLabel} from "../bio/model.js";
 import {exonMinWords} from "../ui/exon-floor.js";
+import {primerNmWords} from "../ui/primer-conc.js";
 
 export function tableRows(){
   const fr=S.lang==="fr";
@@ -227,6 +228,12 @@ function excision(fr){
        this tool have already changed once; a workbook that does not say
        which build it came from cannot be reproduced. */
     [fr?"Version du site":"Site version",versionLabel()],
+    /* The Tm column below is meaningless without it: Tm depends on how much
+       primer is in the tube, and the reader can change that. A workbook that
+       prints 61.5 C without saying at which concentration cannot be checked
+       against anyone else's calculator - which is exactly how the 2 C error
+       that created this control went unnoticed. */
+    [fr?"Concentration d'amorce":"Primer concentration",primerNmWords(fr)],
     [fr?"Date d'export":"Exported on",today()],[]
   ];
   const hdr=fr

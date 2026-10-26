@@ -37,10 +37,29 @@ const NN2=(()=>{
   for(const k of Object.keys(NN)){ t[k]=NN[k]; const r=RC(k); if(!(r in t)) t[r]=NN[k]; }
   return t;
 })();
-const GAS_R=1.987, NA_M=0.05, OLIGO_M=50e-9;
+const GAS_R=1.987, NA_M=0.05;
 
-/** Duplex melting temperature in C, for a non-self-complementary oligo. */
-export function primerTm(s){
+/* Primer concentration, in nM, and why it is a parameter rather than the
+   constant it used to be.
+ *
+ * Tm depends on how much primer is in the tube - the term is R*ln(C/4) - and
+ * the file was pinned at 50 nM. That is Primer3's default, written for
+ * endpoint PCR; an RT-qPCR master mix runs at 200-500 nM, where the same
+ * oligo melts about 2 C higher. The consequence was not cosmetic: every Tm
+ * was reported ~2 C low, so reaching the 60 C target took longer primers, and
+ * the tab handed out 25-mers where 20-22 would do. Reported by a user who
+ * noticed his primers were long and cross-checked the Tm elsewhere.
+ *
+ * 250 nM is the default because it is the middle of the range the qPCR mixes
+ * are written for. The others are offered because a protocol that specifies
+ * its concentration should be able to say so and get the Tm that goes with
+ * it, rather than a number computed for someone else's tube. */
+export const PRIMER_NM=250;
+export const PRIMER_NM_CHOICES=[50,100,250,500,1000];
+
+/** Duplex melting temperature in C, for a non-self-complementary oligo.
+ *  `nM` is the primer concentration; omitted, it is PRIMER_NM. */
+export function primerTm(s,nM){
   if(!s||s.length<2) return NaN;
   let dH=0,dS=0;
   for(let i=0;i<s.length-1;i++){
@@ -57,7 +76,8 @@ export function primerTm(s){
      the entropy rather than as a flat offset on Tm, which is why it scales
      with length instead of shifting every oligo by the same amount. */
   dS += 0.368*(s.length-1)*Math.log(NA_M);
-  return (1000*dH)/(dS+GAS_R*Math.log(OLIGO_M/4))-273.15;
+  const oligo=(isFinite(+nM)&&+nM>0?+nM:PRIMER_NM)*1e-9;
+  return (1000*dH)/(dS+GAS_R*Math.log(oligo/4))-273.15;
 }
 
 const maxRun=s=>{let m=1,c=1;for(let i=1;i<s.length;i++){c=s[i]===s[i-1]?c+1:1;if(c>m)m=c;}return m;};
@@ -123,8 +143,8 @@ export function endPenalty(a,b){
 export const TA_BOOST={q5:3, taq:1};
 export const taBoost=pol=>TA_BOOST[pol==="q5"?"q5":"taq"];
 
-export function primerStats(s){
-  const tm=primerTm(s), gc=GC(s), run=maxRun(s);
+export function primerStats(s,nM){
+  const tm=primerTm(s,nM), gc=GC(s), run=maxRun(s);
   const tmPref = tm>=TM_PREF[0] && tm<=TM_PREF[1];
   const ok = s.length>=18 && s.length<=27 && tm>=TM_OK[0] && tm<=TM_OK[1]
              && gc>=PRIMER_GC[0] && gc<=PRIMER_GC[1] && run<=5 && !/N/.test(s);

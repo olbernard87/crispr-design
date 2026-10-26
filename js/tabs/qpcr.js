@@ -1,3 +1,4 @@
+import {primerNmNow} from "../ui/primer-conc.js";
 import {SITE} from "../core/site.js";
 import {buildExonModel, CATALOGUE, LOCUS_PAD} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
@@ -158,11 +159,11 @@ export function verifyPair(T,F,R,dna){
     return loc;
   }
   const {fs,fEnd,rs,re,amp}=loc;
-  const G=gdnaCall(T.junc,fs,fEnd,rs,re,amp,T.mrna);
+  const G=gdnaCall(T.junc,fs,fEnd,rs,re,amp,T.mrna,primerNmNow());
   /* No junction anywhere between or under the primers: the pair sits inside a
      single exon, so genomic DNA gives a product of the SAME length. gWords
      reaches that conclusion from gSize === amp on its own. */
-  return {F:primerStats(F),R:primerStats(R),amp,fs,re,
+  return {F:primerStats(F,primerNmNow()),R:primerStats(R,primerNmNow()),amp,fs,re,
           noJunction:!G,
           J:G?G.J:null, spanning:G?G.spanning:false,
           arm3:G?G.arm3:null, run3:G?G.run3:null, tmRun:G?G.tmRun:null,
@@ -316,7 +317,7 @@ export async function designQpcr(){
     const mr=T.mrna;
     say("stQ",(fr)=>fr?"Calcul des amorces…":"Computing primers…");
 
-    const mk=(s)=>primerStats(s);
+    const mk=(s)=>primerStats(s,primerNmNow());
     /* A reverse primer depends only on where it ends and how long it is, not
      * on the forward primer it is being paired with - yet it was being rebuilt
      * and re-measured inside the innermost loop, so the same few thousand
@@ -377,7 +378,7 @@ export async function designQpcr(){
                therefore the coolest one in the 58-63 window - a systematic bias
                against the term this ranking weights most heavily. */
             if(best&&Math.abs(F2.tm-R2.tm)>=Math.abs(F2.tm-best.R.tm)) continue;
-            const G=gdnaCall(T.junc,fs,fs+fl-1,rs,re,amp,mr);
+            const G=gdnaCall(T.junc,fs,fs+fl-1,rs,re,amp,mr,primerNmNow());
             if(!G){ gate.junction++; continue; }
             const J=G.J, gSize=G.gSize;
             const dCut=cutM>=0?(fs-cutM):null;

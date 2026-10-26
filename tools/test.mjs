@@ -1228,19 +1228,42 @@ ok("the Breslauer values are gone",!/-9\.1,\s*-24\.0/.test(primSrc));
      /PRIMER_TM_FORMULA=1/.test(foot)&&!/PRIMER_TM_FORMULA=0/.test(foot));
   ok("the salt concentration quoted matches the constant in the code",
      /50 mM/.test(foot)&&/NA_M\s*=\s*0\.05/.test(primSrc));
-  ok("the oligo concentration quoted matches the constant in the code",
-     /50 nM/.test(foot)&&/OLIGO_M\s*=\s*50e-9/.test(primSrc));
+  /* The oligo concentration is a control now, not a constant, so the footnote
+     reads it instead of stating a number: a Tm quoted without the
+     concentration it was computed at is not reproducible, and one quoted with
+     the WRONG concentration is worse than silent. */
+  ok("the oligo concentration is read from the control, not typed",
+     /\$\{primerNmNow\(\)\} nM/.test(foot)&&!/\b50 nM\b/.test(foot));
+  ok("...and the default it falls back to is the one in the code",
+     /PRIMER_NM\s*=\s*250/.test(primSrc));
 }
 
 /* Values computed by an independent implementation of the same published
    parameters, to three significant figures. */
 const nearTm=(a,b,tol)=>Math.abs(a-b)<=tol;
-ok("AT-rich 26-mer ~50.6 C",nearTm(PRIM.primerTm("GGCACCATTAAAGAAAATATCATCTT"),50.6,0.2),
-   PRIM.primerTm("GGCACCATTAAAGAAAATATCATCTT"));
-ok("mixed 23-mer ~58.9 C",nearTm(PRIM.primerTm("AGCACATGACGGAGGTTGTGAGG"),58.9,0.2),
-   PRIM.primerTm("AGCACATGACGGAGGTTGTGAGG"));
-ok("M13 -21 primer ~56.5 C",nearTm(PRIM.primerTm("GTAAAACGACGGCCAGTGCC"),56.5,0.2),
-   PRIM.primerTm("GTAAAACGACGGCCAGTGCC"));
+/* The three reference values were computed by an independent implementation
+   at 50 nM, which is what this file used to assume. They are asserted AT 50 nM
+   rather than rewritten for the new default: the published figure is the
+   anchor, and moving it to follow a UI default would be moving the ruler. The
+   default is checked separately, just below. */
+ok("AT-rich 26-mer ~50.6 C at 50 nM",nearTm(PRIM.primerTm("GGCACCATTAAAGAAAATATCATCTT",50),50.6,0.2),
+   PRIM.primerTm("GGCACCATTAAAGAAAATATCATCTT",50));
+ok("mixed 23-mer ~58.9 C at 50 nM",nearTm(PRIM.primerTm("AGCACATGACGGAGGTTGTGAGG",50),58.9,0.2),
+   PRIM.primerTm("AGCACATGACGGAGGTTGTGAGG",50));
+ok("M13 -21 primer ~56.5 C at 50 nM",nearTm(PRIM.primerTm("GTAAAACGACGGCCAGTGCC",50),56.5,0.2),
+   PRIM.primerTm("GTAAAACGACGGCCAGTGCC",50));
+/* The parameter, and the direction it moves Tm. More primer in the tube melts
+   the duplex higher - R*ln(C/4) - so a default of 250 nM must read ABOVE the
+   50 nM figure, by about 2 C. A control wired to nothing would pass the three
+   assertions above and fail these two. */
+ok("the default concentration is 250 nM",PRIM.PRIMER_NM===250,PRIM.PRIMER_NM);
+ok("...and raising the concentration raises Tm, by about 2 C",
+   PRIM.primerTm("AGCACATGACGGAGGTTGTGAGG")>PRIM.primerTm("AGCACATGACGGAGGTTGTGAGG",50)
+   && nearTm(PRIM.primerTm("AGCACATGACGGAGGTTGTGAGG")-PRIM.primerTm("AGCACATGACGGAGGTTGTGAGG",50),1.95,0.3),
+   PRIM.primerTm("AGCACATGACGGAGGTTGTGAGG")-PRIM.primerTm("AGCACATGACGGAGGTTGTGAGG",50));
+ok("...and every offered choice is a positive concentration",
+   PRIM.PRIMER_NM_CHOICES.length>=3 && PRIM.PRIMER_NM_CHOICES.every(v=>v>0)
+   && PRIM.PRIMER_NM_CHOICES.includes(PRIM.PRIMER_NM),PRIM.PRIMER_NM_CHOICES);
 ok("Tm rises with GC at fixed length",
    PRIM.primerTm("GCGCGCGCGCGCGCGCGCGC")>PRIM.primerTm("ACGTACGTACGTACGTACGT")
    && PRIM.primerTm("ACGTACGTACGTACGTACGT")>PRIM.primerTm("ATATATATATATATATATAT"));
@@ -5368,10 +5391,14 @@ ok("no tooltip has an empty English string",
   /* Two witnesses, recorded from the implementation BEFORE the expansion. A
      change that moves either of these is a change to the thermodynamics, not
      a speed-up. */
+  /* At 50 nM, the concentration both witnesses were recorded at. The default
+     moved to 250 nM when the concentration became a control; the witnesses
+     did not, because they witness the nearest-neighbour expansion, not the
+     default. */
   ok("the reference Tm values are unchanged by the expansion",
-     Math.abs(primerTm("GACCTGAGCCTGGACCTGAG")-55.744096386)<1e-9
-     &&Math.abs(primerTm("TTTTTTTTTTTTTTTTTTTT")-35.961020918)<1e-9,
-     JSON.stringify([primerTm("GACCTGAGCCTGGACCTGAG"),primerTm("TTTTTTTTTTTTTTTTTTTT")]));
+     Math.abs(primerTm("GACCTGAGCCTGGACCTGAG",50)-55.744096386)<1e-9
+     &&Math.abs(primerTm("TTTTTTTTTTTTTTTTTTTT",50)-35.961020918)<1e-9,
+     JSON.stringify([primerTm("GACCTGAGCCTGGACCTGAG",50),primerTm("TTTTTTTTTTTTTTTTTTTT",50)]));
   /* And the loop must not be reaching for RC() again. */
   ok("primerTm does not call RC inside its per-base loop",
      !/for\(let i=0;i<s\.length-1;i\+\+\)\{[\s\S]{0,120}RC\(/

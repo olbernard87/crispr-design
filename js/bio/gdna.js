@@ -115,7 +115,10 @@ function run3Rev(J,mr,rs,re){
   return n;
 }
 
-export function gdnaCall(junc,fs,fEnd,rs,re,amp,mr){
+/* nM: the primer concentration the reader chose, threaded in rather than
+   read from state - js/bio reaches nobody. Omitted, primerTm uses its own
+   default, which is what every caller did before the control existed. */
+export function gdnaCall(junc,fs,fEnd,rs,re,amp,mr,nM){
   /* A primer short enough to cover two junctions is disrupted twice, and the
      stretch it could still prime on is bounded by the junction CLOSEST to its
      3' end - so keep the SMALLEST arm, not the first junction found. */
@@ -156,7 +159,7 @@ export function gdnaCall(junc,fs,fEnd,rs,re,amp,mr){
   let runSeq="", tmRun=null;
   if(gov&&mr){
     runSeq=(gov===sf)?mr.slice(fEnd-gov.run3+1,fEnd+1):RC(mr.slice(rs,rs+gov.run3));
-    if(runSeq.length===gov.run3&&!/N/.test(runSeq)) tmRun=primerTm(runSeq);
+    if(runSeq.length===gov.run3&&!/N/.test(runSeq)) tmRun=primerTm(runSeq,nM);
   }
   /* A GC-rich short run can be as stable as a long one, so stability overrides
      the length bands - never the reverse. */
