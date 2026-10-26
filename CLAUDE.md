@@ -154,6 +154,28 @@ module that consumes the value. A button means "do it with what the form says
 now"; an event emitted programmatically must leave the caller's own state
 alone, because the harnesses emit those events themselves.
 
+## Who runs the commands
+
+Run them. The folder is connected to this session, so editing, installing,
+testing, committing and pushing all happen from here - the owner does not want
+commands handed to him to paste, and said so twice.
+
+Give a PowerShell command ONLY when there is no other way: the session is
+linked to a different machine from the one holding the files, and the work has
+to happen on that other machine. That is the whole exception, and it is a last
+resort rather than a shortcut - it cost an afternoon the day it was used,
+because a divergent checkout had to be diagnosed one pasted command at a time
+instead of in one pass.
+
+When it is unavoidable: PowerShell 5.1, explicit paths, one command per line,
+and say what each one does before it runs. Two traps measured there:
+`{` and `}` are PowerShell syntax, so a git revision needs quoting
+(`git diff "stash@{0}"`, not `git diff stash@{0}`); and `>` writes UTF-16,
+which corrupts a patch - redirect through `cmd /c "... > file"` instead.
+If `npm` fails with "l'exécution de scripts est désactivée", that machine's
+execution policy blocks `npm.ps1`: call `npm.cmd` rather than changing a
+security setting on someone's computer.
+
 ## Git
 
 A fine-grained token lives in `.git/vm-credentials`, outside version control,
