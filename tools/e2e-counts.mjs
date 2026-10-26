@@ -378,14 +378,25 @@ await pg.waitForFunction(()=>{
       +`\ngb\t${pair.lo}AGG\tAAAA\t....\t4\t0.4\t0.100\tchr9\t940\t960\t+\texon:MILDER`
       +`\ngc\t${pair.tail}AGG\tAAAA\t....\t4\t0.4\t0.050\tchr9\t980\t999\t+\texon:FAINT`
       +`\ngd\t${rejected}AGG\tAAAA\t....\t4\t0.4\t0.950\tchr9\t1100\t1120\t+\texon:OFFTABLE`)});
+  /* 30 s, and the outcome is RECORDED rather than only swallowed. At 8 s this
+     timed out on webkit inside a full e2e-all run - never alone, where the
+     same harness passes - and the ranking was then read before the file had
+     been parsed. The six assertions below all failed at once with an order
+     that looked wrong and two identical scores, which sends the reader after
+     a tie-break bug that does not exist. Swallowing stays, for the reason the
+     next comment gives; what changes is that the harness now says which of
+     the two happened. */
+  let parsed=true;
   await pg.waitForFunction(()=>{
     const S=window.__crisprDesign.S;
     return S.offt&&Object.values(S.offt).some(a=>(a.exonAll||[]).some(x=>x.g==="MILDER"));
-  },null,{timeout:8000})
+  },null,{timeout:30000})
   /* Swallowed on purpose: if the parse stops reading four-mismatch exonic
      sites, the right report is the ordering assertion below saying what the
      ranking did, not a timeout from the harness's own wait. */
-  .catch(()=>{});
+  .catch(()=>{parsed=false;});
+  add("the off-target file was parsed before the ranking was read",parsed,
+      "the wait timed out - every assertion below is reading a half-finished run");
   await paste(flat);
   const got=await pg.evaluate(hi=>{
     const f=(window.__crisprDesign.S.final||[]).filter(g=>g.finalRank)
