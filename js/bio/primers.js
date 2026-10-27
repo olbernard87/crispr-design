@@ -54,6 +54,16 @@ const GAS_R=1.987, NA_M=0.05;
  * are written for. The others are offered because a protocol that specifies
  * its concentration should be able to say so and get the Tm that goes with
  * it, rather than a number computed for someone else's tube. */
+/* How many pairs the two tabs will hand back, and the ceiling on the control.
+   The cap was the literal 5, written in pickPairs, in the Sanger designer and
+   a third time as the last <option> of two selects - four copies of one
+   number, which is the drift this file keeps constants for. Raised to 10 on
+   a locus where the first three pairs all looked disqualified and the reader
+   wanted more to choose from. Past the independent set the extras are
+   variants of the same amplicon, which the page already labels as such, so a
+   higher ceiling costs nothing but offers a way out of an awkward window. */
+export const PAIRS_MAX=10, PAIRS_DEFAULT=3;
+
 export const PRIMER_NM=250;
 export const PRIMER_NM_CHOICES=[50,100,250,500,1000];
 

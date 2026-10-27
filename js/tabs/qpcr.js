@@ -2,7 +2,7 @@ import {primerNmNow} from "../ui/primer-conc.js";
 import {SITE} from "../core/site.js";
 import {buildExonModel, CATALOGUE, LOCUS_PAD} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
-import {dimer3, endPenalty, PRIMER_GC, primerStats} from "../bio/primers.js";
+import {dimer3, endPenalty, PRIMER_GC, primerStats, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
 import {ARM_5P_MIN, ARM_BLOCK, ARM_PRIMES, TA_QPCR, TM_MARGIN,
         badGdna, gClass, gVerdict, gWords, gdnaCall} from "../bio/gdna.js";
 /* Re-exported so the suite and the other tabs keep one import path, while the
@@ -198,7 +198,7 @@ export function pickDropped(cands,picked,cap){
    the tab passes the reader's choice. Independence is still settled first: two
    genuinely independent pairs beat three variants of one amplicon. */
 export function pickPairs(cands,want){
-  want=Math.max(1,Math.min(5,+want||3));
+  want=Math.max(1,Math.min(PAIRS_MAX,+want||PAIRS_DEFAULT));
   const picked=[];
   for(const p of cands){ if(picked.every(q=>Math.abs(q.fs-p.fs)>=FS_SEP)) picked.push(p); if(picked.length===want) break; }
   const nIndependent=picked.length;

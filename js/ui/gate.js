@@ -46,14 +46,20 @@ export function askCheck(kind,fr){
          GENE in the list, or a second product on the genome; and for a primer
          that spans a junction the genome is EXPECTED to give nothing at all,
          which also is not a failure. The two targets are therefore spelled
-         out separately. -->
+         out separately.
+         The genome half gained a second trap the day a reader hit it: all
+         three pairs offered for one gene returned TWO products, and both were
+         the same amplicon - one on the main chromosome, one on an _alt
+         contig, an alternative haplotype of the same region. Nothing was
+         wrong with the primers, but "expect a single product" says they
+         were. -->
     <div style="margin-top:6px">${fr
       ? `Le site contrôle la géométrie et les Tm, pas le fait qu'une paire n'amplifie qu'un seul endroit : ce contrôle ne peut pas être automatisé depuis le navigateur. Ouvrez <b>In-Silico PCR</b> depuis la paire qui vous intéresse ci-dessus, puis lisez le résultat ainsi.<br>
          <b>Sur les transcrits</b> — plusieurs lignes sont normales : il y en a une par isoforme du gène, et toutes donnent la même bande sur un gel. Ce qui disqualifie une paire, c'est le nom d'un <i>autre gène</i> dans la liste, ou une taille qui ne correspond pas à l'amplicon annoncé.<br>
-         <b>Sur le génome</b> — attendez un seul produit à la taille annoncée. Pour une amorce à cheval sur une jonction, l'absence de tout produit est le résultat recherché, pas un échec.`
+         <b>Sur le génome</b> — attendez un seul produit à la taille annoncée, <b>sur les chromosomes principaux</b>. Un second produit identique sur un contig dont le nom finit par <code>_alt</code> ou <code>_fix</code> n'est pas un second site : hg38 représente certaines régions deux fois, en haplotypes alternatifs, et c'est la même séquence — donc une seule bande sur un gel. Pour une amorce à cheval sur une jonction, l'absence de tout produit est le résultat recherché, pas un échec.`
       : `The site controls geometry and Tm, not whether a pair amplifies a single place: that check cannot be automated from the browser. Open <b>In-Silico PCR</b> from whichever pair interests you above, then read the result like this.<br>
          <b>Against transcripts</b> — several lines are normal: there is one per isoform of the gene, and they all give the same band on a gel. What disqualifies a pair is <i>another gene</i>'s name in the list, or a size that does not match the amplicon stated above.<br>
-         <b>Against the genome</b> — expect a single product at the stated size. For a primer that spans a junction, no product at all is the intended result, not a failure.`}</div>
+         <b>Against the genome</b> — expect a single product at the stated size, <b>on the main chromosomes</b>. A second, identical product on a contig whose name ends in <code>_alt</code> or <code>_fix</code> is not a second site: hg38 represents some regions twice, as alternative haplotypes, and it is the same sequence — one band on a gel. For a primer that spans a junction, no product at all is the intended result, not a failure.`}</div>
     <div class="row" style="margin-top:10px">
       <button type="button" class="btn" data-gateans="ok">${fr?"J'ai vérifié — continuer":"I've checked — continue"}</button>
       <button type="button" class="btn ghost" data-gateans="skip">${fr

@@ -3056,6 +3056,47 @@ G("The address is written once");
      && /SITE/.test(readFileSync("js/io/project.js","utf8")));
 }
 
+G("The pair count has one ceiling, and the specificity gate names the alt trap");
+/* Two rules, both of the kind this suite exists for: a number written in
+   several places, and a sentence that sends the reader to a wrong verdict.
+   The cap on how many pairs a tab returns was the literal 5 in pickPairs, in
+   the Sanger designer and in the last <option> of two selects. And "expect a
+   single product on the genome" disqualified three perfectly good pairs,
+   because hg38 carries alternative haplotypes: the second product was the
+   same amplicon on an _alt contig. */
+{
+  const htmlSrc=readFileSync("index.html","utf8");
+  const primSrc2=readFileSync("js/bio/primers.js","utf8");
+  ok("the pair ceiling is a constant, not a literal",
+     /PAIRS_MAX\s*=\s*\d+/.test(primSrc2));
+  for(const f of ["js/tabs/primers.js","js/tabs/qpcr.js"]){
+    const t=readFileSync(f,"utf8");
+    ok(`${f} clamps the count with PAIRS_MAX, not a number`,
+       /Math\.min\(PAIRS_MAX/.test(t)&&!/Math\.min\(\d+,\s*\+(want|\$)/.test(t));
+  }
+  /* The selects are static markup, so the only thing keeping them in step is
+     this assertion: an <option> list that stops below the ceiling hides pairs
+     the designer would have returned. */
+  for(const id of ["pCount","qCount"]){
+    const sel=(htmlSrc.match(new RegExp(`<select id="${id}">([\\s\\S]*?)</select>`))||[])[1]||"";
+    const vals=[...sel.matchAll(/value="(\d+)"/g)].map(m=>+m[1]);
+    ok(`#${id} offers every count up to the ceiling`,
+       vals.length>0&&Math.max(...vals)===PRIM.PAIRS_MAX
+       &&vals.join(",")===Array.from({length:PRIM.PAIRS_MAX},(_,i)=>i+1).join(","),vals.join(","));
+    ok(`#${id} preselects the default`,
+       new RegExp(`value="${PRIM.PAIRS_DEFAULT}" selected`).test(sel));
+  }
+  /* The alt-contig sentence, in both languages, wherever the site tells a
+     reader what a single product means. Stated as a rule: whichever file
+     carries that instruction has to carry the exception with it. */
+  for(const f of ["js/ui/gate.js","js/tabs/primers.js"]){
+    const t=readFileSync(f,"utf8").replace(/\/\*[\s\S]*?\*\//g,"");
+    ok(`${f} warns that an _alt contig is the same locus`,
+       (t.match(/_alt/g)||[]).length>=2&&/_fix/.test(t),
+       (t.match(/_alt/g)||[]).length);
+  }
+}
+
 G("The repository does not publish a target list by accident");
 /* Companion to the byline check above, and the harder half. Every bug here
    was found on a real gene, and the comments named it: MAPK15, IFT88, CASP4,
