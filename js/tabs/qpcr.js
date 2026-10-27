@@ -541,11 +541,11 @@ export function renderQpcr(){
            measured - inventing the mouse and rat ones would be a guess. -->
       <div class="row" style="margin-top:10px">
         ${Q.species==="hg38"?`<a class="btn ghost mini-btn" target="_blank" rel="noopener"
-           data-ucscq="${i}" href="${pcrLink(Q.species,p.F.seq,p.R.seq,"hg38KgSeqV50")}">${fr
+           data-ucscq="${i}" data-tipkey="q.ucscTx" href="${pcrLink(Q.species,p.F.seq,p.R.seq,"hg38KgSeqV50")}">${fr
           ?"Vérifier cette paire — In-Silico PCR (transcrits)"
           :"Check this pair — In-Silico PCR (transcripts)"}</a>`:""}
         <a class="btn ghost mini-btn" target="_blank" rel="noopener"
-           data-ucscq="${i}" href="${pcrLink(Q.species,p.F.seq,p.R.seq,"genome")}">${fr
+           data-ucscq="${i}" data-tipkey="q.ucscGen" href="${pcrLink(Q.species,p.F.seq,p.R.seq,"genome")}">${fr
           ?"…et sur le génome":"…and on the genome"}</a>
       </div>
     </div>`;
@@ -843,8 +843,8 @@ export function renderVerify(){
       ?`Elle ne regarde que ${Vs.gene} : elle ne dit rien d'un appariement ailleurs dans le génome ou sur un autre transcrit. Aucun navigateur ne peut poser cette question — le CGI d'UCSC refuse les requêtes venues d'un autre site. Les deux liens ci-dessous la posent pour vous, amorces déjà remplies. Elle ne vérifie pas non plus que l'amplicon tombe en aval de votre coupure : c'est le formulaire du haut qui s'en occupe, sgRNA à l'appui.`
       :`It looks only at ${Vs.gene}: it says nothing about annealing elsewhere in the genome or on another transcript. No browser can ask that question — UCSC's CGI refuses cross-site requests. The two links below ask it for you, primers already filled in. It also does not check that the amplicon falls downstream of your cut: the form above does that, given an sgRNA.`}</div>
     <div class="row" style="margin-top:4px">
-      <a class="btn ghost" target="_blank" rel="noopener" href="${pcrLink(Vs.species,Vs.F,Vs.R,"genome")}">${fr?"In-Silico PCR — génome entier":"In-Silico PCR — whole genome"}</a>
-      ${Vs.species==="hg38"?`<a class="btn ghost" target="_blank" rel="noopener" href="${pcrLink(Vs.species,Vs.F,Vs.R,"hg38KgSeqV50")}">${fr?"In-Silico PCR — transcrits GENCODE":"In-Silico PCR — GENCODE transcripts"}</a>`:""}
+      <a class="btn ghost" target="_blank" rel="noopener" data-tipkey="q.ucscGen" href="${pcrLink(Vs.species,Vs.F,Vs.R,"genome")}">${fr?"In-Silico PCR — génome entier":"In-Silico PCR — whole genome"}</a>
+      ${Vs.species==="hg38"?`<a class="btn ghost" target="_blank" rel="noopener" data-tipkey="q.ucscTx" href="${pcrLink(Vs.species,Vs.F,Vs.R,"hg38KgSeqV50")}">${fr?"In-Silico PCR — transcrits GENCODE":"In-Silico PCR — GENCODE transcripts"}</a>`:""}
       <a class="btn ghost" target="_blank" rel="noopener" href="https://www.ncbi.nlm.nih.gov/tools/primer-blast/">${fr?"Primer-BLAST (à remplir à la main)":"Primer-BLAST (fill in by hand)"}</a>
     </div>`;
 }
