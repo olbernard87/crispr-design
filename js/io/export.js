@@ -153,6 +153,7 @@ function sanger(fr){
     [fr?"Nucléase déduite":"Nuclease inferred",P.site?siteGeom(P.site,fr):""],
     [fr?"Nucléases compatibles":"Compatible nucleases",P.site?P.site.labels.join(", "):""],
     [fr?"Polymérase":"Polymerase",P.pol==="q5"?"Q5 / haute-fidélité":"Taq"],
+    [fr?"Concentration d'amorce":"Primer concentration",primerNmWords(fr)],
     [fr?"Paires exportées":"Pairs exported",
      (Array.isArray(P.chosen)?P.chosen:P.picked.map((_,i)=>i)).map(i=>i+1).join(", ")],
     [fr?"Écart entre sites d'hybridation":"Annealing-site separation",P.sep==null?"":P.sep+" "+bp()],

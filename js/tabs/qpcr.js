@@ -1,4 +1,4 @@
-import {primerNmNow} from "../ui/primer-conc.js";
+import {primerNmNow, primerNmWords} from "../ui/primer-conc.js";
 import {SITE} from "../core/site.js";
 import {buildExonModel, CATALOGUE, LOCUS_PAD} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
@@ -648,7 +648,13 @@ export function renderQpcr(){
       [fr?"sgRNA utilisé":"sgRNA used",Q.spacer||$("qSeq").value],
       [fr?"Nucléase déduite":"Nuclease inferred",Q.site?siteGeom(Q.site,fr):""],
       [fr?"Nucléases compatibles":"Compatible nucleases",Q.site?Q.site.labels.join(", "):""],
-      [fr?"Chimie":"Chemistry",Q.chem==="probe"?"TaqMan":"SYBR Green"],
+      /* Spelled out rather than just named: "SYBR Green" alone reads as the
+         menu setting that was active, not as a property of the oligos in the
+         sheet. They are designed for an intercalating dye - no probe binds
+         between them - and that is what a reader needs six months later. */
+      [fr?"Chimie":"Chemistry",Q.chem==="probe"?"TaqMan"
+        :(fr?"SYBR Green — amorces conçues pour cette chimie":"SYBR Green — primers designed for this chemistry")],
+      [fr?"Concentration d'amorce":"Primer concentration",primerNmWords(fr)],
       [fr?"Source":"Source",SITE],
       [fr?"Date":"Date",today()]];
     const wb=XLSX.utils.book_new();

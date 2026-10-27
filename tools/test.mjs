@@ -3056,6 +3056,43 @@ G("The address is written once");
      && /SITE/.test(readFileSync("js/io/project.js","utf8")));
 }
 
+G("A workbook that prints a Tm says what it was computed at, and a qPCR sheet names its chemistry");
+/* Two rules, both about a number that cannot be checked without the condition
+   beside it.
+   Tm moves about 2 C between 50 and 250 nM of primer - that is why the
+   concentration became a control - so a sheet carrying a Tm column and not
+   the concentration cannot be reproduced against anyone else's calculator.
+   The line was added to one workbook of four the day the control landed; this
+   assertion is what stops the other three being forgotten again.
+   And the RT-qPCR primers are for an intercalating dye. "SYBR Green" was in
+   the per-tab export only, as the menu setting; the project workbook said
+   nothing at all, so a reader six months later could not tell whether the
+   pair was meant to be read with a probe. */
+{
+  const SRC={ "js/io/export.js":readFileSync("js/io/export.js","utf8"),
+              "js/io/project.js":readFileSync("js/io/project.js","utf8"),
+              "js/tabs/qpcr.js":readFileSync("js/tabs/qpcr.js","utf8") };
+  for(const [f,t] of Object.entries(SRC)){
+    /* Only files that actually print a Tm are held to it. */
+    if(!/\btm\.toFixed|"Tm/.test(t)) continue;
+    ok(`${f} states the primer concentration beside its Tm`,
+       /primerNmWords\(fr\)/.test(t),
+       (t.match(/Concentration d'amorce[^\]]*/)||["absent"])[0].slice(0,80));
+  }
+  const qp=SRC["js/tabs/qpcr.js"], pj=SRC["js/io/project.js"];
+  for(const [f,t] of [["js/tabs/qpcr.js",qp],["js/io/project.js",pj]]){
+    ok(`${f} names SYBR Green in the workbook, in both languages`,
+       /SYBR Green — amorces conçues pour cette chimie/.test(t)
+       &&/SYBR Green — primers designed for this chemistry/.test(t),"");
+  }
+  /* And it must not claim it for a run the tab refused to design: under the
+     probe setting no primer is drawn here at all. */
+  ok("the project workbook skips the qPCR sheet entirely under a probe assay",
+     /chem!=="probe"/.test(pj));
+  ok("...and the per-tab export says TaqMan instead of SYBR when it is one",
+     /Q\.chem==="probe"\?"TaqMan"/.test(qp));
+}
+
 G("The pair count has one ceiling, and the specificity gate names the alt trap");
 /* Two rules, both of the kind this suite exists for: a number written in
    several places, and a sentence that sends the reader to a wrong verdict.

@@ -3,6 +3,7 @@
    most dangerous pair type - a genomic product the same length as the cDNA -
    with the single word "none", dropping the DNase instruction the screen gave.
    io/ may import bio/, which is why the shared decision lives there. */
+import {primerNmWords} from "../ui/primer-conc.js";
 import {SITE} from "../core/site.js";
 import {gShort} from "../bio/gdna.js";
 import {NUC} from "../bio/nucleases.js";
@@ -156,6 +157,11 @@ export function projectSheets(){
      only in the order of the tabs. Above the header rather than as a column,
      because it is one fact about the whole sheet, not a value per row. */
   const forGuide=sp=>sp?[[fr?"Guide validé":"Guide validated",sp]]:[];
+  /* A Tm column is not reproducible without the concentration it was computed
+     at: the number moves about 2 C between 50 and 250 nM, which is the whole
+     reason that became a control. Every sheet here that prints a Tm carries
+     this line. */
+  const tmCond=()=>[[fr?"Concentration d'amorce":"Primer concentration",primerNmWords(fr)]];
 
   /* This workbook builds its own, shorter Sanger sheet rather than calling the
      sanger() builder, because the builder honours the pair ticks and a project
@@ -166,7 +172,7 @@ export function projectSheets(){
     const P=S.primers, term=(k,a)=>glLegend([k],fr,a?{[k]:a}:null)[0].term;
     const used=[], note=k=>{ if(used.indexOf(k)<0) used.push(k); return k; };
     const head=[fr?"Paire":"Pair",fr?"Statut":"Status",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Extrémité 3'":"3' end",fr?"Plus longue répétition":"Longest run",fr?"Amplicon":"Amplicon",fr?"Coupure depuis F":"Cut from F",fr?"Hybridation":"Annealing"];
-    const lead=forGuide(P.spacer), body=[], paint=[];
+    const lead=forGuide(P.spacer).concat(tmCond()), body=[], paint=[];
     let r=lead.length+1;
     P.picked.forEach((p,i)=>{
       const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
@@ -205,7 +211,15 @@ export function projectSheets(){
       fr?"Franchissement":"How it is crossed",fr?"Appariement 3′ nt":"3′ match nt",
       fr?"Produit ADNg pb":"gDNA product bp",fr?"Discrimination ADNg":"gDNA discrimination",
       fr?"En aval de la coupure nt":"Downstream of cut nt"];
-    const lead=forGuide(Q.spacer), body=[], paint=[];
+    /* SYBR Green, said in the file. These primers are designed for an
+       intercalating dye and for nothing else: an assay read with a hydrolysis
+       probe needs a probe designed with them, and a reader opening this sheet
+       six months later has no other way to know which it was. The tab refuses
+       to design at all under "probe", so the value is not a guess. */
+    const lead=forGuide(Q.spacer)
+      .concat([[fr?"Chimie":"Chemistry",fr?"SYBR Green — amorces conçues pour cette chimie"
+                                          :"SYBR Green — primers designed for this chemistry"]])
+      .concat(tmCond()), body=[], paint=[];
     let r=lead.length+1;
     Q.picked.forEach((p,i)=>{
       const sk=i===0?"reco":(p.independent?"fallback":"variant");
