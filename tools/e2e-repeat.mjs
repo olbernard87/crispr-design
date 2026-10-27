@@ -99,17 +99,25 @@ await pg.addInitScript(()=>{
     try{ window.__rejSink(s); }
     catch(_){ (window.__rejFallback=window.__rejFallback||[]).push(s); } }); });
 
-await pg.addInitScript(({CHR,T,lo,hi})=>{
+await pg.addInitScript(({CHR,T,SPACER,lo,hi})=>{
   /* The ranges to lower-case, read from the URL this document was opened
      with: "?m=3200-3210,4000-4100" in CHR coordinates. The strand comes the
      same way, because the mask's one chance to be lost is the exon flip. */
   const qp=new URLSearchParams(location.search);
   if(qp.get("s")==="-") T={...T,strand:"-"};
+  let seq=CHR;
+  /* "?at=1" replaces the whole locus with AT, keeping only the 23 nt of
+     spacer and PAM so the cut is still found. Nothing is masked, and no
+     length reaches the Tm range: the OTHER branch of the failure message. */
+  if(qp.get("at")){
+    const i=CHR.indexOf(SPACER);
+    seq="AT".repeat(Math.ceil(CHR.length/2)).slice(0,CHR.length);
+    seq=seq.slice(0,i)+CHR.slice(i,i+23)+seq.slice(i+23);
+  }
   const ranges=(qp.get("m")||"")
     .split(",").filter(Boolean).map(s=>s.split("-").map(Number));
-  let seq=CHR;
   if(ranges.length){
-    const a=CHR.split("");
+    const a=seq.split("");
     ranges.forEach(([s,e])=>{ for(let i=s;i<e&&i<a.length;i++) a[i]=a[i].toLowerCase(); });
     seq=a.join("");
   }
@@ -123,13 +131,14 @@ await pg.addInitScript(({CHR,T,lo,hi})=>{
     else return {ok:false,status:404,json:async()=>({})};
     return {ok:true,status:200,json:async()=>body};
   };
-},{CHR,T,lo:EX[0][0],hi:EX[2][1]});
+},{CHR,T,SPACER,lo:EX[0][0],hi:EX[2][1]});
 
 /* One design run on a freshly loaded document. Reloading is not tidiness: the
    JSON cache is keyed on the request URL, so the second run over the same
    coordinates would be handed the first run's answer, masked or not. */
-async function design(mask,strand){
+async function design(mask,strand,atOnly){
   const qp=[]; if(mask) qp.push("m="+mask); if(strand) qp.push("s="+encodeURIComponent(strand));
+  if(atOnly) qp.push("at=1");
   const qs=qp.length?"?"+qp.join("&"):"";
   await pg.goto(`http://127.0.0.1:${PORT}/index.html${qs}`,{waitUntil:"networkidle"});
   return pg.evaluate(async({sp})=>{
@@ -189,8 +198,27 @@ add("...and the replacement is itself below the refusal threshold",
 /* ---- 4. the whole window masked: a sentence, not an empty panel ---- */
 const allRep=await design(`0-${CHR.length}`);
 add("a wholly repeated window yields no pair",allRep.pairs===0,allRep.pairs);
-add("...and says so, rather than leaving the panel empty",
-    /répétitive|repetitive/.test(allRep.note),allRep.note.slice(0,120));
+/* And names the rule that emptied it. Measured on a real locus: on 9 of one
+   gene's 15 usable guides the forward band lost EVERY candidate to the repeat
+   rule, and all of them were 100 % masked - so "no primer" is now the common
+   outcome there and the old sentence, "probably too repetitive or too
+   AT-rich", was a guess where the site holds the answer. The two causes send
+   the reader to different places: another guide, or a longer amplicon. */
+add("...and names the repeat as the reason, not AT-richness",
+    /répétition génomique|genomic repeat/.test(allRep.note)
+      &&!/trop riche en AT|AT-rich/.test(allRep.note),allRep.note.slice(0,200));
+add("...and says which side of the cut is empty",
+    /en amont|upstream/.test(allRep.note),allRep.note.slice(0,120));
+/* The other half of the same rule: a window that offers nothing on Tm or GC
+   must NOT be blamed on repeats. A fixture with no masked base at all and a
+   cut too close to the end of the window has no forward band to search. */
+{
+  const noRoom=await design(null,null,true);
+  add("a window with no repeat blames Tm and GC, not a repeat that is not there",
+      noRoom.pairs===0&&/riche en AT|AT-rich/.test(noRoom.note)
+        &&!/répétition génomique|genomic repeat/.test(noRoom.note),
+      noRoom.note.slice(0,200));
+}
 
 /* ---- 5. RT-qPCR, where the mask has to survive the exon flip ----
  * The qPCR tabs work on the SPLICED transcript, so the mask is spliced beside

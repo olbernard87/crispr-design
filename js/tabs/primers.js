@@ -1,5 +1,5 @@
 import {primerNmNow} from "../ui/primer-conc.js";
-import {END_RUN_MIN, dimer3, endPenalty, primerStats, taBoost, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
+import {END_RUN_MIN, REPEAT_REFUSE, dimer3, endPenalty, primerStats, taBoost, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {RC} from "../bio/seq.js";
 import {identifySite} from "../bio/nucleases.js";
@@ -61,25 +61,44 @@ export async function designPrimers(){
        These four bounds were written out as digits in the failure message, so
        changing a bound silently made the explanation wrong. */
     const DTM_MAX=2, AMP_MIN=450, AMP_MAX=900, TOCUT_MIN=170, TOCUT_MAX=320, AFTER_MIN=280;
+    /* The primer lengths tried. Named for the same reason as the bounds above:
+       the new "too AT-rich" message quotes them, and tools/prose.mjs refuses a
+       number typed into a sentence next to a loop that could change it. */
+    const LEN_MIN=18, LEN_MAX=27;
     const cands=[];
+    /* How many candidates the repeat rule alone discarded, per side. Measured
+       on this gene with the rule in place: on 9 of its 15 usable guides the
+       forward band went from hundreds of accepted primers to NONE, and every
+       one of those hundreds was 100 % masked - not 51 %, all of them wholly
+       inside the repeat. The clean parts of the band offered nothing on Tm and
+       GC, which is not a coincidence: an Alu is GC-richer and more
+       primer-like than the AT-rich sequence around it, so the only stretches
+       that ever looked like good primers WERE the repeat.
+       That makes "no primer meets the criteria" the commonest outcome on such
+       a cut, and the reader has to be told which rule emptied the window -
+       "probably too repetitive or too AT-rich" was a guess, and the site now
+       knows the answer. */
+    const repOnly={F:0,R:0};
     /* Forward primer: 3' end before the cut. The old upper bound of 350 bp was
        unreachable - toCut (measured from the primer's 5' end) is capped at 320
        below, which with an 18-27 nt primer caps the 3'-end distance near 303.
        A bound that can never bind just makes the rule set look more permissive
        than it is. 310 is the real ceiling; the floor still bites. */
     for(let e=cut-310;e<=cut-150;e++){
-      for(let L=18;L<=27;L++){
+      for(let L=LEN_MIN;L<=LEN_MAX;L++){
         const st=e-L+1;
         if(st<0) continue;
         if(!(e<gA||st>gB)) continue;
         const p=primerStats(dna.slice(st,e+1),primerNmNow(),soft.slice(st,e+1));
         if(p.ok){ p.start=st; p.end=e; cands.push(p); }
+        else if(p.rep>=REPEAT_REFUSE
+                && primerStats(dna.slice(st,e+1),primerNmNow()).ok) repOnly.F++;
       }
     }
     const revs=[];
     // Reverse primer: 3' end 250–550 bp after the cut.
     for(let a=cut+250;a<=cut+550;a++){
-      for(let L=18;L<=27;L++){
+      for(let L=LEN_MIN;L<=LEN_MAX;L++){
         const b=a+L-1;
         if(b>=dna.length) continue;
         if(!(b<gA||a>gB)) continue;
@@ -88,13 +107,30 @@ export async function designPrimers(){
            change nothing but cost a complement table. */
         const p=primerStats(RC(dna.slice(a,b+1)),primerNmNow(),soft.slice(a,b+1));
         if(p.ok){ p.start=a; p.end=b; revs.push(p); }
+        else if(p.rep>=REPEAT_REFUSE
+                && primerStats(RC(dna.slice(a,b+1)),primerNmNow()).ok) repOnly.R++;
       }
     }
     if(!cands.length||!revs.length){
       say("stP","");
+      /* Which side is empty, and whether the repeat rule is why. A side that
+         is empty AND had candidates refused for repeats only is a repeat
+         problem; a side that is empty with none refused is a Tm or GC
+         problem, and saying "repetitive" there would send the reader looking
+         for an Alu that is not the obstacle. */
+      const dead=[], byRep=[];
+      if(!cands.length){ dead.push(fr?"en amont":"upstream"); if(repOnly.F) byRep.push("F"); }
+      if(!revs.length){ dead.push(fr?"en aval":"downstream"); if(repOnly.R) byRep.push("R"); }
+      const nRef=repOnly.F+repOnly.R;
       $("pOut").innerHTML=`<div class="note warn">${fr
-        ?"Aucun primer ne satisfait les critères dans cette fenêtre. La région est probablement trop répétitive ou trop riche en AT."
-        :"No primer meets the criteria in this window. The region is probably too repetitive or too AT-rich."}</div>`;
+        ?`Aucune amorce ne satisfait les critères ${dead.join(" ni ")} de la coupure.`
+        :`No primer meets the criteria ${dead.join(" or ")} of the cut.`} ${byRep.length
+        ? (fr
+          ?`Les ${qty(nRef)} candidates que la fenêtre offrait par ailleurs sont toutes refusées parce qu'elles sont posées dans une répétition génomique : une amorce dans un élément Alu s'apparie à des centaines de milliers d'endroits et la trace Sanger qui en sort est illisible. Prenez un autre guide dans le tableau, ou séquencez depuis une amorce plus lointaine en acceptant un amplicon plus long.`
+          :`The ${qty(nRef)} candidates the window otherwise offered are all refused because they sit in a genomic repeat: a primer inside an Alu element anneals at hundreds of thousands of places and the Sanger trace it yields is unreadable. Pick another guide from the table, or sequence from a more distant primer and accept a longer amplicon.`)
+        : (fr
+          ?`La région est trop riche en AT ou trop déséquilibrée en GC pour cette fenêtre : aucune longueur entre ${LEN_MIN} et ${LEN_MAX} nt n'y atteint la gamme de Tm. Prenez un autre guide dans le tableau.`
+          :`The region is too AT-rich or too GC-skewed for this window: no length between ${LEN_MIN} and ${LEN_MAX} nt reaches the Tm range there. Pick another guide from the table.`)}</div>`;
       return;
     }
     /* Count WHICH constraint discards each combination. "No primers found"
