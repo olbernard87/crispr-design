@@ -2778,7 +2778,16 @@ G("An acronym is spelled out where the reader first meets it");
           out+="\u0000"; continue; }
         out+=t[i++]; }
       return out; };
-    const v=String(CFD_MIN), bare=new RegExp("(?<![\\d.,])"+v+"(?![\\d.,%])");
+    /* A number CARRYING A UNIT is not this threshold and never was: the CFD
+       floor is a bare score. The lookahead therefore excludes one, which it
+       did not - and the day a tooltip described UCSC's own Tm conditions,
+       "50 nM d'amorce, 50 mM de sel", this check reported the CFD threshold
+       typed out twice in a sentence that has nothing to do with it. Numbers
+       with units are tools/prose.mjs's job, and it does hold them to the
+       constants they come from. */
+    const UNIT="(?:\\s*(?:nM|\u00b5M|uM|mM|M|nt|pb|bp|%|\u00b0C|C\\b|kb|s\\b|ms))";
+    const v=String(CFD_MIN),
+          bare=new RegExp("(?<![\\d.,])"+v+"(?![\\d.,%])(?!"+UNIT+")");
     for(const f of ["js/ui/render.js","js/core/tips.js","js/tabs/guide.js","js/core/i18n.js"]){
       const text=strip(readFileSync(f,"utf8").replace(/\/\*[\s\S]*?\*\//g,""));
       const hit=bare.exec(text);
