@@ -351,6 +351,53 @@ for(const strand of ["+","-"]){
       JSON.stringify({widened:clean.widened,toCuts:clean.toCuts,rEnds:clean.rEnds}));
 }
 
+/* ---- 7. the three numbers on the card, explained ----
+ * Asked, in these words: "amplicon 955 pb, is that ok?" - so the card was
+ * printing a number the reader could not judge. tools/test.mjs already
+ * refuses a data-tipkey with no entry and an entry with no tipkey, which
+ * covers the wiring; what it cannot see is whether the span survives into the
+ * rendered card and whether the delegated focusin handler reaches it, since
+ * these cards are built after load and the tooltip listener is bound to the
+ * document. Driven through focus, not hover, because that is also the
+ * keyboard path and the only one a reader without a mouse has. */
+{
+  /* A clean design first: the block above left the page on a failure message,
+     so #pOut holds a note and no cards. Asserting against whatever the last
+     case happened to leave behind is how a passing tooltip test ends up
+     measuring an empty panel. */
+  const shown=await design(null);
+  add("a card is on screen to carry the tooltips",shown.pairs>0,shown.pairs);
+  const tip=await pg.evaluate(async()=>{
+    const keys=["p.amp","p.tocut","p.after"];
+    const out={found:[],opened:[],text:{}};
+    for(const k of keys){
+      const el=document.querySelector(`#pOut [data-tipkey="${k}"]`);
+      if(!el) continue;
+      out.found.push(k);
+      el.focus();
+      await new Promise(r=>setTimeout(r,120));
+      const t=document.querySelector(".tip,#tip,[class*=tip]");
+      const txt=(t&&t.textContent||"").replace(/\s+/g," ").trim();
+      if(txt.length>80){ out.opened.push(k); out.text[k]=txt.slice(0,400); }
+      el.blur();
+      await new Promise(r=>setTimeout(r,80));
+    }
+    return out;
+  });
+  add("the card's three length figures each carry a tooltip",
+      tip.found.length===3,JSON.stringify(tip.found));
+  add("...and each one opens from the keyboard, on a card built after load",
+      tip.opened.length===3,JSON.stringify(tip.opened));
+  /* The substance, not just that something opened: the amplicon tooltip has
+     one job, which is to say that this number is NOT what governs the read. */
+  add("...the amplicon tooltip points at the cut distance instead of itself",
+      /Coupure à|Cut at/.test(tip.text["p.amp"]||""),
+      (tip.text["p.amp"]||"").slice(0,160));
+  add("...and the cut-distance tooltip is the one that claims read quality",
+      /qualité de lecture|read quality/.test(tip.text["p.tocut"]||""),
+      (tip.text["p.tocut"]||"").slice(0,160));
+}
+
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));
 { const stranded=await pg.evaluate(()=>window.__rejFallback||[]);
   const all=rejected.concat(stranded);

@@ -1,5 +1,5 @@
 import {primerNmNow} from "../ui/primer-conc.js";
-import {END_RUN_MIN, FAR_BAND, FAR_REV, REPEAT_REFUSE, REV_BAND, TOCUT_BAND, dimer3, endPenalty, primerStats, taBoost, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
+import {AFTER_MIN, AMP_BAND, END_RUN_MIN, FAR_BAND, FAR_REV, REPEAT_REFUSE, REV_BAND, TOCUT_BAND, dimer3, endPenalty, primerStats, taBoost, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {RC} from "../bio/seq.js";
 import {identifySite} from "../bio/nucleases.js";
@@ -60,7 +60,7 @@ export async function designPrimers(){
     /* Named once, used by both the filter and the sentence that explains it.
        These four bounds were written out as digits in the failure message, so
        changing a bound silently made the explanation wrong. */
-    const DTM_MAX=2, AMP_MIN=450, AMP_MAX=900, AFTER_MIN=280;
+    const DTM_MAX=2, AMP_MIN=AMP_BAND[0], AMP_MAX=AMP_BAND[1];
     const TOCUT_MIN=TOCUT_BAND[0], TOCUT_MAX=TOCUT_BAND[1];
     /* The fallback band, used ONLY when the repeat rule has emptied the one
        above. Measured on CASP3: 9 of its 15 usable guides lost every forward
@@ -386,9 +386,9 @@ export function renderPrimers(){
           ${row("REVERSE",p.R,fr?"brin opposé":"opposite strand")}
         </tbody></table></div>
       <div class="kv" style="margin-top:10px">
-        <div>${fr?"Amplicon":"Amplicon"} <b>${p.amp} ${bp()}</b></div>
-        <div>${fr?"Coupure à":"Cut at"} <b>${p.toCut} ${bp()}</b> ${fr?"du forward":"from the forward"}</div>
-        <div>${fr?"Trace après coupure":"Trace after cut"} <b>${p.after} ${bp()}</b></div>
+        <div><span data-tipkey="p.amp" tabindex="0">${fr?"Amplicon":"Amplicon"}</span> <b>${p.amp} ${bp()}</b></div>
+        <div><span data-tipkey="p.tocut" tabindex="0">${fr?"Coupure à":"Cut at"}</span> <b>${p.toCut} ${bp()}</b> ${fr?"du forward":"from the forward"}</div>
+        <div><span data-tipkey="p.after" tabindex="0">${fr?"Trace après coupure":"Trace after cut"}</span> <b>${p.after} ${bp()}</b></div>
         <div>ΔTm <b>${p.dTm.toFixed(1)} °C</b></div>
         <div>${fr?"Hybridation":"Annealing"} <b>${ta} °C</b></div>
       </div>

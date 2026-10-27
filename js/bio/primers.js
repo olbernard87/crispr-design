@@ -111,6 +111,12 @@ export const FAR_BAND=600;
 export const REV_BAND=[250,550];
 export const FAR_REV=1000;
 
+/* The Sanger amplicon window, and the trace that must remain past the cut for
+   ICE or TIDE to have anything to align either side of it. Here rather than in
+   the tab for the same reason as the bands above: three tooltips quote them. */
+export const AMP_BAND=[450,900];
+export const AFTER_MIN=280;
+
 export const PAIRS_MAX=10, PAIRS_DEFAULT=3;
 
 export const PRIMER_NM=250;
