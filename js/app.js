@@ -26,7 +26,7 @@ import {chooseExon, runGene} from "./flow.js";
 import {loadCrisporFile, loadOfftargetFile, parseCrispor} from "./io/crispor.js";
 import {fitCols, paintSheet, sheetFor, tableRows} from "./io/export.js";
 import {thanks} from "./ui/thanks.js";
-import {buildReport, installErrorCapture} from "./ui/report.js";
+import {capturedErrors, installErrorCapture} from "./ui/report.js";
 import {buildCitation} from "./ui/cite.js";
 import {askScope, setPreparer} from "./io/scope.js";
 import {designBase} from "./tabs/base.js";
@@ -460,16 +460,27 @@ if(window.__bootWarned){
      and the page has since finished loading. */
   const dump=$("bootDump"); if(dump) dump.remove();
 }
-/* The report is copied, never posted: this site has no server and this does
-   not give it one. The reader holds the text and decides. */
+/* A resource that 404s does NOT stop the boot: the Excel library and the two
+   stylesheets load before any module, so the page comes up, the export throws
+   "download blocked" and the styling is simply absent. The problem-report
+   button used to be the only thing that named the file; it was removed, so
+   the page says it itself. Named, because "something failed" sends nobody
+   anywhere, and only for a resource - a thrown exception is already reported
+   where it happened. */
+{
+  const dead=capturedErrors().filter(l=>/^load failed/.test(l))
+    .map(l=>(l.split("@").pop()||"").trim().split("/").pop()).filter(Boolean);
+  if(dead.length){
+    const seen=[...new Set(dead)].slice(0,3).join(", ");
+    say("stFoot",(fr)=>F().resFail(seen),true);
+  }
+}
 /* stFoot, not st1. These two buttons sit in the footer and have nothing to do
    with step 1 - and writing there destroyed the very message the reader
    pressed the button to report: say() replaces the text, drops the "err"
    class, and the gene-not-found line it overwrote cannot be brought back.
    Reproduced: "Gène introuvable…" became "Copié dans le presse-papier."
    Every other copy() call site passes the status of the step it belongs to. */
-{ const b=$("f-report");
-  if(b) b.onclick=e=>copy(buildReport(S.lang==="fr"),"stFoot",e.currentTarget); }
 /* The footer asks to be cited and used to offer only a build hash, which
    names no author, no title and no year. */
 { const c=$("f-cite-copy");

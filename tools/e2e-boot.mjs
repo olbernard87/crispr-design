@@ -4,12 +4,12 @@
  * one failure nobody can describe is the page that did not - a module 404 from
  * a half-finished deploy, a syntax error in a file nobody ran. There is no
  * server behind this site, so a reader who meets that has no way to say so:
- * js/app.js never ran, the footer button has no handler, and the error is
- * gone by the time anyone thinks to look.
+ * js/app.js never ran, nothing on the page can build a report, and the error
+ * is gone by the time anyone thinks to look.
  *
  * index.html therefore carries one inline <script> in <head> - the only
  * non-module code on the page - which captures what happens before the
- * modules exist and, if they never arrive, wires the footer button itself.
+ * modules exist and, if they never arrive, prints it into a textarea itself.
  *
  * Two things this harness measured that reading could not:
  *   1. A module that 404s does NOT fire a bubbling window error. The event is
@@ -112,7 +112,7 @@ async function session(breakPath,slowPath,slowMs,replace){
   await pg.waitForTimeout(DELAY+(slowPath?5000:1500));
   const out=await pg.evaluate(async()=>{
     const sf=document.getElementById("stFoot");
-    const btn=document.getElementById("f-report");
+    const dump=document.getElementById("bootDump");
     /* READ BEFORE CLICKING. Pressing the button writes "Copié dans le
        presse-papier." into this very element and drops the err class, so a
        read taken afterwards can never see the dead-page notice - which is how
@@ -121,15 +121,17 @@ async function session(breakPath,slowPath,slowMs,replace){
        and finding the test unmoved. */
     const foot=sf?sf.textContent.trim():"";
     const footErr=sf?/\berr\b/.test(sf.className):false;
-    let copied=null;
-    if(btn&&btn.onclick){ btn.click(); await new Promise(r=>setTimeout(r,250));
-      copied=(window.__clip||[]).length?window.__clip[window.__clip.length-1]:null; }
+    /* The diagnostic is PRINTED now, not copied: the footer control that
+       copied it was removed, and a notice pointing at a button that is not
+       there would be worse than none. So it is read off the textarea the
+       inline script inserts. */
+    const copied=dump?dump.value:null;
     return {booted:!!window.__booted,
             warned:!!window.__bootWarned,
             citeHidden:!!(document.getElementById("f-cite")||{}).hidden,
             pre:window.__preErr===null?"drained":(window.__preErr||[]).length,
             foot, footErr,
-            handler:!!(btn&&btn.onclick),
+            handler:!!dump,
             copied:copied?String(copied):null};
   });
   await b.close(); srv.close();
@@ -146,12 +148,8 @@ async function session(breakPath,slowPath,slowMs,replace){
      a false alarm on a slow connection is worse than no alarm. */
   add("...the dead-page notice does not fire on a page that works",
       !ok.footErr&&!/n'a pas fini|did not finish/.test(ok.foot),ok);
-  add("...and the real footer button answers",
-      ok.handler&&!!ok.copied&&/rapport de probl|problem report/.test(ok.copied||""),
-      {copied:(ok.copied||"").slice(0,80)});
-  add("...with the tab it was filed from, which was missing from every report",
-      /Onglet\s*:\s*\S/.test(ok.copied||"")||/Tab\s*:\s*\S/.test(ok.copied||""),
-      (ok.copied||"").slice(0,200));
+  add("...and leaves no diagnostic box behind on a page that works",
+      !ok.handler&&!ok.copied,{dump:ok.copied});
 }
 
 /* ---------- a page whose entry module is not there ---------- */
@@ -161,19 +159,21 @@ async function session(breakPath,slowPath,slowMs,replace){
   add("...the page says so, in both languages, since the dictionary never ran",
       dead.footErr&&/met du temps/.test(dead.foot)&&/taking a long time/.test(dead.foot),
       dead.foot.slice(0,160));
-  /* Which button. There are two in that footer and the notice used to say
-     "le bouton ci-dessus", singular. */
-  add("...naming which of the two buttons to press",
-      /Copier un rapport/.test(dead.foot)&&/Copy a problem report/.test(dead.foot),
-      dead.foot.slice(0,200));
+  /* It used to name a button to press. That button was removed, so the
+     notice has to point at the text instead - naming a control that is not
+     on the page is the one wording worse than silence. */
+  add("...pointing at the text below rather than a button that is gone",
+      /copiez le texte/.test(dead.foot)&&/copy the\s+text below/i.test(dead.foot)
+      &&!/bouton|button above/.test(dead.foot),
+      dead.foot.slice(0,220));
   /* The citation promises a version that lives in a module which never ran:
      it would copy a line with a hole in it, under a heading ending in a
      colon with nothing after it. */
   add("...and the citation block is hidden rather than left half-empty",
       dead.citeHidden,{citeHidden:dead.citeHidden});
-  add("...the footer button is wired even though js/app.js never ran",
+  add("...the diagnostic box is on screen even though js/app.js never ran",
       dead.handler,dead);
-  add("...and it copies a report naming the file that failed",
+  add("...and it names the file that failed",
       !!dead.copied&&/load failed/.test(dead.copied)&&/app\.js/.test(dead.copied),
       (dead.copied||"(nothing copied)").slice(0,220));
   /* The measurement that prompted the capture-phase fix. */
@@ -196,7 +196,7 @@ async function session(breakPath,slowPath,slowMs,replace){
  * The sentinel used to test window.__crisprDesign, which js/app.js publishes
  * 38 lines before it finishes wiring the page. A throw in between produced
  * the one state the whole mechanism exists for and could not see: a dead
- * page, a dead "Copy a problem report" button, and no notice at all.
+ * page and no notice at all.
  * Reproduced by serving a js/app.js with a throw injected right after the
  * seam - which is where this commit's own two blocks live. */
 {
@@ -233,10 +233,12 @@ for(const [file,what] of [["/vendor/xlsx.bundle.js","the Excel library"],
   const r=await session(file,null,null);
   add(`a 404 on ${what} does not stop the page booting`,r.booted,
       {booted:r.booted,file});
-  add(`...and the problem report names it instead of saying there were none`,
-      !!r.copied&&/load failed/.test(r.copied)
-        &&r.copied.indexOf(file.split("/").pop())>0,
-      (r.copied||"(nothing copied)").slice(-220));
+  /* The page says so itself now. It used to take pressing a button nobody
+     presses on a page that looks fine - and before that, the report claimed
+     there had been no errors at all. */
+  add(`...and the page names the file that failed, without being asked`,
+      r.footErr&&r.foot.includes(file.split("/").pop()),
+      r.foot.slice(0,200)||"(nothing said)");
 }
 
 /* ---------- a page that is merely SLOW ---------- */

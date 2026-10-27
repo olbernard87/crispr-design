@@ -3151,89 +3151,32 @@ G("The repository does not publish a target list by accident");
      needle("ACGCGCACCCAC","AAGCGGGA"),STAY.GSDMD);
 }
 
-G("A problem report a stranger can produce, and this author can reproduce from");
-/* The Contact link in the footer predates this and is the right channel. What
-   it was missing is content: "it does not work" cannot be reproduced, and
-   with no server there is no second chance to ask. */
+G("The boot-failure notice, now that the report button is gone");
+/* The footer control that copied a problem report was removed at the
+   owner's request, and js/ui/report.js kept only the error ring buffer the
+   boot notice feeds on. What has to survive is the dead-page path: a page
+   whose modules never ran must still show what failed, and it can no
+   longer do it behind a button that does not exist. index.html therefore
+   prints the diagnostic into a textarea instead of copying it on click. */
 {
-  const R=await import("../js/ui/report.js");
-  const BUILD=storedVersion().build;
-  const keep={lang:ST.lang,cfg:ST.cfg,exon:ST.exon,ref:ST.ref,src:ST.src,
-              fetched:ST.fetched,guides:ST.guides,final:ST.final,
-              fileGuides:ST.fileGuides,fileOfft:ST.fileOfft,offt:ST.offt};
-  R.resetErrorCapture();
-
-  /* A session that has done nothing still produces a report. The first thing
-     a stranger does when something breaks is press the button, and that is
-     usually before any design has run. */
-  ST.cfg=null; ST.exon=null; ST.guides=[]; ST.final=[]; ST.offt=null;
-  ST.fileGuides=null; ST.fileOfft=null; ST.lang="fr";
-  const cold=R.buildReport(true);
-  ok("an empty session still produces a report",cold.length>40,cold.slice(0,60));
-  ok("...which names the build, so a result can be pinned to the code",
-     cold.includes(BUILD),cold.slice(0,200));
-  /* Blank fields are LEFT OUT, not printed empty: a report that is mostly
-     colons reads as a broken tool and buries the two lines that matter. */
-  ok("...and leaves out what the session never set, rather than printing blanks",
-     !/:\s*$/m.test(cold.split("Erreurs")[0].replace(/\n\n+/g,"\n")),
-     cold.split("Erreurs")[0]);
-  ok("...and says plainly that no error was seen",/aucune/.test(cold),cold.slice(-200));
-
-  /* A full session puts the inputs in, because those are what a reproduction
-     needs: the gene, the assembly, the catalogue, the nuclease. */
-  ST.lang="fr";
-  ST.cfg={gene:"RHO",species:"hg38",annot:"gencode",nuc:"spcas9",deliv:"rnp",n:3};
-  ST.src="GENCODE"; ST.ref={chrom:"chr3",name:"ENST00000296271.5"};
-  ST.exon={n:3}; ST.fetched="2026-10-23";
-  ST.guides=[{},{},{}]; ST.final=[{finalRank:1},{finalRank:2},{gateFail:"G1"}];
-  ST.fileGuides="guides_hg38.xls"; ST.fileOfft="offtargets_hg38.xls";
-  ST.offt={AAA:{}};
-  const full=R.buildReport(true);
-  for(const [what,needle] of [["the gene","RHO"],["the assembly","hg38"],
-      ["the catalogue","GENCODE"],["the nuclease","spcas9"],
-      ["the reference transcript","ENST00000296271.5"],
-      ["the day UCSC was read","2026-10-23"],
-      ["the exonic floor in force","0,023"],
-      ["both CRISPOR file names","offtargets_hg38.xls"]])
-    ok(`...a full session carries ${what}`,full.includes(needle),full);
-  ok("...and how many guides were found and ranked",
-     /3 trouvés, 2 classés/.test(full),full);
-
-  /* The errors are the half nobody can reconstruct afterwards. Captured as
-     they happen, through the same listeners the browser fires. */
-  const bus={fns:{},addEventListener(k,f){(this.fns[k]=this.fns[k]||[]).push(f);},
-             fire(k,e){(this.fns[k]||[]).forEach(f=>f(e));}};
-  R.installErrorCapture(bus);
-  bus.fire("error",{message:"boom",filename:"https://x/js/ui/render.js",lineno:42});
-  bus.fire("unhandledrejection",{reason:new Error("fetch failed")});
-  const withErr=R.buildReport(true);
-  ok("a thrown error reaches the report, with where it came from",
-     /boom/.test(withErr)&&/render\.js:42/.test(withErr),R.capturedErrors());
-  ok("...and so does a rejected promise, which throws nothing at all",
-     /fetch failed/.test(withErr),R.capturedErrors());
-  /* The same error firing in a loop must not push the two useful lines out
-     of a six-deep buffer. */
-  R.resetErrorCapture(); R.installErrorCapture(bus);
-  for(let i=0;i<20;i++) bus.fire("error",{message:"same",filename:"a.js",lineno:1});
-  ok("...a repeating error is recorded once, not twenty times",
-     R.capturedErrors().length===1,R.capturedErrors());
-  R.resetErrorCapture(); R.installErrorCapture(bus);
-  for(let i=0;i<20;i++) bus.fire("error",{message:"e"+i,filename:"a.js",lineno:i});
-  ok("...and the buffer keeps the LAST few, not the first",
-     R.capturedErrors().length===6&&/e19/.test(R.capturedErrors().join()),
-     R.capturedErrors());
-
-  /* Both languages, since the footer button is translated. */
-  ST.lang="en";
-  const en=R.buildReport(false);
-  ok("the report is written in the reader's language",
-     /problem report/.test(en)&&/What happened instead/.test(en)
-     &&!/rapport de probl/.test(en),en.slice(0,120));
-  ok("...and still carries the same facts",
-     en.includes("RHO")&&en.includes(BUILD),en.slice(0,200));
-
-  R.resetErrorCapture();
-  Object.assign(ST,keep);
+  const html=readFileSync("index.html","utf8");
+  ok("no control claims to copy a problem report any more",
+     !/f-report/.test(html)&&!/rapport de probl/.test(html));
+  /* Scoped to the inline head script: "bouton" also appears in the Dons tab,
+     about GitHub Sponsors, which has nothing to do with this. */
+  ok("...and the boot notice no longer points at a button",
+     !/bouton/.test(html.slice(0,html.indexOf("</head>")))
+     &&!/button above/.test(html));
+  ok("...while the dead-page diagnostic is still built and shown",
+     /the page did not finish loading/.test(html)
+     &&/bootDump/.test(html)&&/ta\.value=t/.test(html));
+  ok("...and js/app.js still removes it if the page recovers",
+     /bootDump/.test(readFileSync("js/app.js","utf8")));
+  /* The capture itself stays: the notice has nothing to print without it. */
+  const rep=readFileSync("js/ui/report.js","utf8");
+  ok("the error capture survives the removal",
+     /export function installErrorCapture/.test(rep)
+     &&!/export function buildReport/.test(rep));
 }
 
 G("Something to cite, and nothing pretending to be a DOI");
@@ -5796,11 +5739,13 @@ G("the problem report, and the status it writes into");
      !/say\(statusId,\s*F\(\)/.test(dom)&&/say\(statusId,\s*\(fr\)=>/.test(dom),
      (dom.match(/say\(statusId,[^;]*/g)||[]).join(" | "));
 
-  /* The footer buttons wrote into the step-1 status, erasing the very error
-     the reader had pressed them to report. */
-  const foot=(app.match(/\$\("f-(?:report|cite-copy)"\)[\s\S]{0,200}?copy\([^;]*/g)||[]);
-  ok("the two footer buttons have a status of their own",
-     foot.length===2&&foot.every(x=>/"stFoot"/.test(x)),foot.join(" | "));
+  /* The footer button wrote into the step-1 status, erasing the very error
+     the reader was looking at. One button left since the problem-report
+     control was removed; the rule is the same and is stated per button, not
+     per count, so removing another one cannot quietly empty this check. */
+  const foot=(app.match(/\$\("f-cite-copy"\)[\s\S]{0,200}?copy\([^;]*/g)||[]);
+  ok("the footer button has a status of its own",
+     foot.length===1&&foot.every(x=>/"stFoot"/.test(x)),foot.join(" | "));
   ok("...which exists in the markup",/id="stFoot"/.test(html),"");
   /* The applyLang trap: a dictionary key named after an element id overwrites
      that element's content, so a status id must never be one. */
@@ -5812,34 +5757,13 @@ G("the problem report, and the status it writes into");
   ok("the label flash() will restore follows the dictionary",
      /dataset\.orig!=null\)\s*e\.dataset\.orig=d\[k\]/.test(tipsSrc),"");
 
-  /* aria-pressed is on the language buttons; the tabs carry aria-selected.
-     A selector that matches nothing fails exactly like a field the session
-     never set, which is how this field went missing from every report. */
-  const sel=(rep.match(/querySelector\('([^']*role="tab"[^']*)'\)/)||[])[1]||"";
-  const attr=(sel.match(/\[(aria-[a-z]+)="true"\]/)||[])[1]||"";
-  ok("the report looks for the active tab by the attribute the page sets",
-     attr==="aria-selected"
-       &&new RegExp('role="tab"[^>]*'+attr+'="true"').test(html),sel+" / "+attr);
-  ok("...and the tab switch keeps that attribute up to date",
-     new RegExp('setAttribute\\("'+attr+'"').test(app),"");
-
-  /* Every other field describes the Design flow: a reader whose RT-qPCR run
-     misbehaved filed a report that did not mention RT-qPCR. */
-  const other=(rep.match(/const OTHER=\[[\s\S]*?\];/)||[""])[0];
-  const tabsInOther=[...other.matchAll(/,"([a-z]+)"\]/g)].map(m=>m[1]);
-  const tabsInPage=[...html.matchAll(/data-tab="([a-z]+)"/g)].map(m=>m[1]);
-  ok("the other-tabs line names tabs that exist in the page",
-     tabsInOther.length>0&&tabsInOther.every(t=>tabsInPage.includes(t)),
-     tabsInOther.filter(t=>!tabsInPage.includes(t)).join(", "));
-  /* Each tab parks its result on its own key of S. A key listed here that no
-     tab ever sets is a line that can never appear. */
-  const keysInOther=[...other.matchAll(/\["([A-Za-z]+)",/g)].map(m=>m[1]);
-  const tabSrc=readdirSync("js/tabs").filter(f=>/\.js$/.test(f))
-    .map(f=>readFileSync("js/tabs/"+f,"utf8")).join("\n");
-  const unset=keysInOther.filter(k=>!new RegExp("S\\."+k+"\\s*=").test(tabSrc));
-  ok("...and keys some tab actually sets",unset.length===0,unset.join(", "));
-  ok("...with the label taken from the tab's own button, not a new dictionary entry",
-     /\[role="tab"\]\[data-tab="\$\{tab\}"\]/.test(rep)&&/textContent\.trim\(\)/.test(rep),"");
+  /* The tabs carry aria-selected, and the switch has to keep it current:
+     every reader of "which tab is open" - the exports, the status lines -
+     reads that attribute. The report that used to read it is gone; the rule
+     it depended on is not, so it is asserted on its own terms. */
+  ok("the tab switch keeps aria-selected up to date",
+     /setAttribute\("aria-selected"/.test(app)
+     &&/role="tab"[^>]*aria-selected="true"/.test(html),"");
 
   /* The location was capped nowhere: for a data: URI, split("/").pop() keeps
      the whole payload, and it lands in text the reader is invited to paste. */
@@ -5889,23 +5813,6 @@ G("the problem report, and the status it writes into");
      /addEventListener\("error",function\(e\)\{[\s\S]*?\},true\)/.test(headSrc),"");
   R.resetErrorCapture();
 
-  /* The hint under the button is a consent notice: it has to name what the
-     text actually carries, and the gene and the file names are the two parts
-     a reader working on an unpublished target needs told. */
-  const hints=[...dict.matchAll(/"f-report-h":"((?:[^"\\]|\\.)*)"/g)].map(m=>m[1]);
-  ok("the hint exists in both languages",hints.length===2,String(hints.length));
-  const unesc=t=>t.replace(/\\u00([0-9a-f]{2})/g,(m,h)=>String.fromCharCode(parseInt(h,16)))
-                  .replace(/\\'/g,"'").replace(/\\"/g,'"');
-  const frH=unesc(hints[0]), enH=unesc(hints[1]);
-  ok("...and says the report carries the gene",
-     /gène/.test(frH)&&/gene/.test(enH),frH.slice(0,60));
-  ok("...and the names of the files that were loaded",
-     /fichiers CRISPOR/.test(frH)&&/CRISPOR files/.test(enH),"");
-  ok("...and the tab it was filed from",
-     /onglet/.test(frH)&&/\btab\b/.test(enH),"");
-  ok("...and the markup opens on the sentence the dictionary holds",
-     html.includes(frH),frH.slice(0,40));
-
   /* The inline script is the only code here that can survive a boot failure,
      so the dead-page fallback has to live in index.html, not in a module. */
   const head=html.slice(0,html.indexOf("</head>"));
@@ -5915,8 +5822,8 @@ G("the problem report, and the status it writes into");
      which is a debug seam published 38 lines before the page is wired: a
      throw in between gave a dead page, a dead button and no notice, because
      the sentinel believed the application was up. */
-  ok("...and gives the footer button a handler when the modules never run",
-     /__booted\) return/.test(head)&&/f-report/.test(head),"");
+  ok("...and shows the diagnostic itself when the modules never run",
+     /__booted\) return/.test(head)&&/bootDump/.test(head)&&!/f-report/.test(head),"");
   const appSrc=readFileSync("js/app.js","utf8").trimEnd();
   ok("...keyed on a flag set after everything else in js/app.js",
      /window\.__booted=1;$/.test(appSrc),appSrc.slice(-120));
@@ -5941,22 +5848,16 @@ G("the problem report, and the status it writes into");
   /* navigator.clipboard does not exist on an insecure origin or in an old
      browser, and this script must not throw while reporting that the page
      is broken. */
-  /* The property, not one spelling of it: navigator.clipboard does not exist
-     on an insecure origin or in an old browser, and this script must not
-     throw while reporting that the page is broken. Either shape of guard is
-     fine; writeText reached with neither is not. */
-  const clipLines=(inline.match(/[^\n]*navigator\.clipboard[^\n]*/g)||[]);
-  ok("the inline script mentions the clipboard at all",clipLines.length>0,"");
-  ok("...and never reaches writeText without testing for it first",
-     clipLines.some(l=>/if\s*\(\s*!?\s*navigator\.clipboard\s*\)/.test(l))
-       &&inline.indexOf("if(!navigator.clipboard")<inline.indexOf("clipboard.writeText"),
-     clipLines.join(" | "));
-  /* And it must say whether the copy worked. A button that silently does
-     nothing is worse than no button: the reader pastes whatever was in the
-     clipboard before and believes it is the report. */
-  ok("...and reports whether the copy succeeded",
-     /writeText\([\s\S]{0,80}\)\.then\(/.test(inline)&&/Copy failed|chou\\u00e9/.test(inline),
-     (inline.match(/writeText[\s\S]{0,120}/)||[])[0]);
+  /* The clipboard is gone from this script, and that is the point: it used to
+     copy the diagnostic on a click, which needed a guard for the insecure
+     origin, a success branch and a failure branch - three ways to be wrong
+     while reporting that the page is broken. The text is now simply put on
+     screen, so none of them exists. */
+  ok("the inline script no longer touches the clipboard",
+     !/navigator\.clipboard/.test(inline)&&!/writeText/.test(inline),
+     (inline.match(/[^\n]*clipboard[^\n]*/g)||[]).join(" | "));
+  ok("...and shows the diagnostic in a textarea instead",
+     /bootDump/.test(inline)&&/ta\.value=t/.test(inline),"");
   ok("...and js/app.js no longer claims to be installed first",
      !/FIRST, before anything else can throw/.test(app),"");
 }

@@ -51,55 +51,46 @@ setTimeout(function(){
      left this sentinel believing the application was up. */
   if(window.__booted) return;
   window.__bootWarned=true;
-  var b=document.getElementById("f-report"), st=document.getElementById("stFoot");
+  /* No button to point at any more: the footer's "copy a problem report"
+     control was removed, and a notice telling the reader to press something
+     that is not there is worse than no notice. The diagnostic is therefore
+     PUT ON SCREEN directly, in a textarea they can select, instead of being
+     copied by a click. Same text as before, same reason for it: on a page
+     whose modules never ran there is no other record of what failed, and no
+     server to ask. */
+  var st=document.getElementById("stFoot");
+  var q=window.__preErr||[];
+  /* origin+pathname, not href: the query string and the fragment are not
+     part of the address of a broken deploy, and js/ui/report.js strips them
+     from every other location for the same reason - this text is meant to
+     be pasted into an email. */
+  var t="crispr-design - the page did not finish loading\n"
+    +"url: "+location.origin+location.pathname+"\nbrowser: "+navigator.userAgent
+    +"\n\nErrors seen:\n"
+    +(q.length?q.map(function(x){return "  "+x[0]+": "+x[1]
+        +(x[2]?"  @ "+String(x[2]).split("?")[0].slice(0,120):"");}).join("\n")
+              :"  none captured");
   if(st){ st.className="status err";
-    st.textContent="Le site met du temps \u00e0 charger. S'il ne s'affiche pas, le bouton "
-      +"\u00ab Copier un rapport de probl\u00e8me \u00bb ci-dessus copie ce que l'on en sait."
-      +" / The site is taking a long time to load. If it does not appear, the "
-      +"\u201cCopy a problem report\u201d button above copies what is known about it."; }
+    st.textContent="Le site met du temps \u00e0 charger. S'il ne s'affiche pas, copiez le texte "
+      +"ci-dessous et joignez-le \u00e0 votre message."
+      +" / The site is taking a long time to load. If it does not appear, copy the "
+      +"text below and attach it to your message."; }
   /* The citation promises a version that lives in a module which has not run,
      so it would copy a line with a hole in it, under a heading ending in a
      colon with nothing after it. */
   var hide=["f-cite","f-build","f-cite-copy"];
   for(var i=0;i<hide.length;i++){ var h=document.getElementById(hide[i]);
     if(h) h.hidden=true; }
-  if(!b||b.onclick) return;
-  b.onclick=function(){
-    var q=window.__preErr||[];
-    /* origin+pathname, not href: the query string and the fragment are not
-       part of the address of a broken deploy, and js/ui/report.js strips them
-       from every other location for the same reason - this text is meant to
-       be pasted into an email. */
-    var t="crispr-design - the page did not finish loading\n"
-      +"url: "+location.origin+location.pathname+"\nbrowser: "+navigator.userAgent
-      +"\n\nErrors seen:\n"
-      +(q.length?q.map(function(x){return "  "+x[0]+": "+x[1]
-          +(x[2]?"  @ "+String(x[2]).split("?")[0].slice(0,120):"");}).join("\n")
-                :"  none captured");
-    /* A rejected write is the normal case on a browser where the document is
-       not focused or the origin is not secure. Saying "copied" over an empty
-       clipboard is what js/core/dom.js was fixed for; this must not repeat it. */
-    if(!navigator.clipboard){ show(false); return; }
-    navigator.clipboard.writeText(t).then(function(){ show(true); },
-                                         function(){ show(false); });
-    function show(ok){ if(!st) return;
-      st.className=ok?"status":"status err";
-      st.textContent=ok
-        ? "Copi\u00e9 dans le presse-papier. / Copied to clipboard."
-        : "La copie a \u00e9chou\u00e9. S\u00e9lectionnez le texte ci-dessous et faites Ctrl+C."
-          +" / Copy failed. Select the text below and press Ctrl+C.";
-      /* ONE textarea, reused. Two clicks used to insert two, and js/app.js
-         clearing stFoot afterwards left both behind on a page that had since
-         recovered. It carries an id so the take-back can remove it. */
-      var ta=document.getElementById("bootDump");
-      if(!ok){
-        if(!ta){ ta=document.createElement("textarea"); ta.id="bootDump";
-          ta.readOnly=true; ta.rows=8;
-          ta.style.cssText="width:100%;margin-top:8px;font:13px monospace";
-          st.parentNode.insertBefore(ta,st.nextSibling); }
-        ta.value=t; ta.select();
-      }else if(ta){ ta.remove(); } }
-  };
+  /* ONE textarea, reused and carrying an id, so js/app.js can remove it if
+     the page recovers after all. */
+  if(st){
+    var ta=document.getElementById("bootDump");
+    if(!ta){ ta=document.createElement("textarea"); ta.id="bootDump";
+      ta.readOnly=true; ta.rows=8;
+      ta.style.cssText="width:100%;margin-top:8px;font:13px monospace";
+      st.parentNode.insertBefore(ta,st.nextSibling); }
+    ta.value=t;
+  }
 },15000);
 </script>
 
@@ -678,8 +669,6 @@ setTimeout(function(){
   <button id="f-cite-copy" class="btn ghost" type="button" style="margin-top:8px;align-self:flex-start">Copier la citation</button>
   <span id="f-contact-lead" class="credit">Pour toute remarque, n'hésitez pas à me contacter :</span>
   <a id="f-contact" class="credit" href="#">Contact</a>
-  <button id="f-report" class="btn ghost" type="button" style="margin-top:8px;align-self:flex-start">Copier un rapport de problème</button>
-  <span id="f-report-h" class="credit">Le rapport contient la version du site, votre navigateur, la langue, l'onglet ouvert, les réglages et le résultat de la recherche en cours (dont le gène saisi, l'exon retenu et sa position sur le génome), le gène de chaque autre onglet ayant un résultat, le nom des fichiers CRISPOR chargés et les erreurs rencontrées. Rien n'est envoyé : il est copié dans votre presse-papiers, à vous de le relire, d'en retirer ce que vous souhaitez, et de le joindre à votre message.</span>
   <!-- The footer's own status. The two buttons above used to write into the
        step-1 status, which destroyed the error the reader pressed them to
        report. -->
