@@ -4,7 +4,7 @@ import {today} from "../core/dom.js";
 import {bp, siteGeom} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {VERSION} from "../version.js";
-import {END_RUN_MIN, taBoost} from "../bio/primers.js";
+import {END_RUN_MIN, TOCUT_BAND, taBoost} from "../bio/primers.js";
 import {XL_LEVEL, legend} from "../core/glossary.js";
 import {refHowLabel} from "../bio/model.js";
 import {exonMinWords} from "../ui/exon-floor.js";
@@ -160,6 +160,13 @@ function sanger(fr){
     [fr?"Paires indépendantes":"Independent pairs",
      P.sep==null?"":(P.independent?(fr?"oui":"yes"):(fr?"non — variantes du même amplicon":"no — variants of one amplicon"))],
     [fr?"Lecture":"Read out","ICE / TIDE (Synthego / Desktop Genetics)"],
+    /* Stated in the file because it changes how the oligos must be USED: a
+       forward primer past the normal band needs a long read, and six months
+       later nothing else in the workbook would say why it sits out there. */
+    [fr?"Recherche élargie":"Search widened",P.widened
+      ? (fr?`oui — la bande ${TOCUT_BAND[0]}–${P.toCutMax} pb était entièrement répétée, recherche jusqu'à ${P.farMax} pb`
+           :`yes — the ${TOCUT_BAND[0]}–${P.toCutMax} bp band was wholly repeated, searched out to ${P.farMax} bp`)
+      : (fr?"non":"no")],
     [fr?"Outil":"Tool",SITE],
     /* Which code produced these numbers, and when. The Tm parameters of
        this tool have already changed once; a workbook that does not say
@@ -196,18 +203,23 @@ function sanger(fr){
          an Alu is the commonest reason a pair with perfect Tm never gives one
          band, and a workbook that dropped it could not explain the failure. */
       const rp=Math.round((pr.rep||0)*100), inRep=rp>0;
+      /* The cut-distance cell carries the term when the pair is out in the
+         fallback band, the same way the run cell carries its own. */
+      const far=lab==="FORWARD"&&p.toCut>TOCUT_BAND[1];
       rows.push([i+1,term(note(sk)),lab,pr.seq,pr.seq.length,d1(pr.tm),n1(pr.gc),
                  term(note(ck)),hot?term(note("run"),pr.run):pr.run,
-                 inRep?term(note("repeat"),rp):rp,p.amp,cut,ta]);
+                 inRep?term(note("repeat"),rp):rp,p.amp,
+                 far?term(note("far"),p.toCut):cut,ta]);
       paint.push({r,c:1,level:sk==="reco"?"pass":(sk==="fallback"?"mut":"warn")},
                  {r,c:7,level:pr.clamp?"pass":"mut"});
       if(hot) paint.push({r,c:8,level:"warn"});
       if(inRep) paint.push({r,c:9,level:"warn"});
+      if(far) paint.push({r,c:11,level:"warn"});
       r++;
     });
   });
   const aoa=ctx.concat([hdr],rows);
-  const gl=glossaryBlock(used,fr,aoa.length,{run:null,repeat:null});
+  const gl=glossaryBlock(used,fr,aoa.length,{run:null,repeat:null,far:null});
   return {aoa:aoa.concat(gl.rows), paint:paint.concat(gl.paint),
           sheet:fr?"Primers Sanger":"Sanger primers",
           file:`${P.gene}_sanger_primers_${P.species}.xlsx`, status:"stP"};

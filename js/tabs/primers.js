@@ -1,5 +1,5 @@
 import {primerNmNow} from "../ui/primer-conc.js";
-import {END_RUN_MIN, REPEAT_REFUSE, dimer3, endPenalty, primerStats, taBoost, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
+import {END_RUN_MIN, FAR_BAND, REPEAT_REFUSE, TOCUT_BAND, dimer3, endPenalty, primerStats, taBoost, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {RC} from "../bio/seq.js";
 import {identifySite} from "../bio/nucleases.js";
@@ -60,7 +60,22 @@ export async function designPrimers(){
     /* Named once, used by both the filter and the sentence that explains it.
        These four bounds were written out as digits in the failure message, so
        changing a bound silently made the explanation wrong. */
-    const DTM_MAX=2, AMP_MIN=450, AMP_MAX=900, TOCUT_MIN=170, TOCUT_MAX=320, AFTER_MIN=280;
+    const DTM_MAX=2, AMP_MIN=450, AMP_MAX=900, AFTER_MIN=280;
+    const TOCUT_MIN=TOCUT_BAND[0], TOCUT_MAX=TOCUT_BAND[1];
+    /* The fallback band, used ONLY when the repeat rule has emptied the one
+       above. Measured on CASP3: 9 of its 15 usable guides lost every forward
+       candidate to that rule, and all of them were 100 % masked - the only
+       stretches in the near band that ever looked like primers were the Alu
+       itself. Without somewhere else to look, those nine guides simply have
+       no Sanger assay.
+       Sequencing from further away costs read quality at the cut rather than
+       specificity: a clean reaction is reliable to roughly 700-900 bases, so a
+       primer 600 bp before the cut still reads it, but with less margin than
+       one at 230. That is a trade the reader has to see, so a pair found out
+       here carries the distance on a chip. The band is not widened when the
+       near one is empty for Tm or GC: those primers would be no better out
+       here, and moving the goalposts would hide a hard locus. */
+    const FAR_MAX=FAR_BAND, FAR_TOCUT_MAX=FAR_MAX+10, FAR_AMP_MAX=1200;
     /* The primer lengths tried. Named for the same reason as the bounds above:
        the new "too AT-rich" message quotes them, and tools/prose.mjs refuses a
        number typed into a sentence next to a loop that could change it. */
@@ -84,17 +99,26 @@ export async function designPrimers(){
        below, which with an 18-27 nt primer caps the 3'-end distance near 303.
        A bound that can never bind just makes the rule set look more permissive
        than it is. 310 is the real ceiling; the floor still bites. */
-    for(let e=cut-310;e<=cut-150;e++){
-      for(let L=LEN_MIN;L<=LEN_MAX;L++){
-        const st=e-L+1;
-        if(st<0) continue;
-        if(!(e<gA||st>gB)) continue;
-        const p=primerStats(dna.slice(st,e+1),primerNmNow(),soft.slice(st,e+1));
-        if(p.ok){ p.start=st; p.end=e; cands.push(p); }
-        else if(p.rep>=REPEAT_REFUSE
-                && primerStats(dna.slice(st,e+1),primerNmNow()).ok) repOnly.F++;
+    const fwdFrom=far=>{
+      for(let e=cut-far;e<=cut-150;e++){
+        for(let L=LEN_MIN;L<=LEN_MAX;L++){
+          const st=e-L+1;
+          if(st<0) continue;
+          if(!(e<gA||st>gB)) continue;
+          const p=primerStats(dna.slice(st,e+1),primerNmNow(),soft.slice(st,e+1));
+          if(p.ok){ p.start=st; p.end=e; cands.push(p); }
+          else if(far===310 && p.rep>=REPEAT_REFUSE
+                  && primerStats(dna.slice(st,e+1),primerNmNow()).ok) repOnly.F++;
+        }
       }
-    }
+    };
+    fwdFrom(310);
+    /* Only repeats open the far band. repOnly.F is what says so: it counts the
+       candidates this band offered that nothing but the repeat rule refused. */
+    const widened = !cands.length && repOnly.F>0;
+    if(widened) fwdFrom(FAR_MAX);
+    const TOCUT_HI = widened?FAR_TOCUT_MAX:TOCUT_MAX;
+    const AMP_HI   = widened?FAR_AMP_MAX:AMP_MAX;
     const revs=[];
     // Reverse primer: 3' end 250–550 bp after the cut.
     for(let a=cut+250;a<=cut+550;a++){
@@ -143,11 +167,11 @@ export async function designPrimers(){
       const dTm=Math.abs(F2.tm-R2.tm);
       if(dTm>DTM_MAX){ killed.dTm++; continue; }
       const amp=R2.end-F2.start+1;
-      if(amp<AMP_MIN||amp>AMP_MAX){ killed.amp++; continue; }
+      if(amp<AMP_MIN||amp>AMP_HI){ killed.amp++; continue; }
       if(dimer3(F2.seq,R2.seq)){ killed.dimer++; continue; }
       const toCut=cut-F2.start;                      // Sanger read reaches the cut here
       const after=amp-toCut;
-      if(toCut<TOCUT_MIN||toCut>TOCUT_MAX){ killed.toCut++; continue; }
+      if(toCut<TOCUT_MIN||toCut>TOCUT_HI){ killed.toCut++; continue; }
       if(after<AFTER_MIN){ killed.after++; continue; }
       const pen = dTm*3
         + Math.abs((F2.tm+R2.tm)/2-61)*2
@@ -163,9 +187,9 @@ export async function designPrimers(){
       say("stP","");
       const LBL={
         dTm:  [`l'écart de Tm maximal de ${DTM_MAX} °C`,`the ${DTM_MAX} °C maximum Tm difference`],
-        amp:  [`la taille d'amplicon ${AMP_MIN}–${AMP_MAX} pb`,`the ${AMP_MIN}–${AMP_MAX} bp amplicon size`],
+        amp:  [`la taille d'amplicon ${AMP_MIN}–${AMP_HI} pb`,`the ${AMP_MIN}–${AMP_HI} bp amplicon size`],
         dimer:[`le test de dimère en 3′`,`the 3′ dimer test`],
-        toCut:[`la coupure à ${TOCUT_MIN}–${TOCUT_MAX} pb du forward`,`the cut ${TOCUT_MIN}–${TOCUT_MAX} bp from the forward primer`],
+        toCut:[`la coupure à ${TOCUT_MIN}–${TOCUT_HI} pb du forward`,`the cut ${TOCUT_MIN}–${TOCUT_HI} bp from the forward primer`],
         after:[`les ${AFTER_MIN} pb de trace exigées après la coupure`,`the ${AFTER_MIN} bp of trace required after the cut`]};
       const worst=Object.keys(killed).sort((a,b)=>killed[b]-killed[a])[0];
       const tot=Object.values(killed).reduce((a,b)=>a+b,0);
@@ -220,7 +244,8 @@ export async function designPrimers(){
     // same risk. Those are variants of one amplicon, not independent options.
     const independent=sepReal!=null&&sepReal>=45;
 
-    S.primers={gene,species,chrom:loc.chrom,winA,cut,plus,spacer,pol,picked,sep:sepReal,independent,site};
+    S.primers={gene,species,chrom:loc.chrom,winA,cut,plus,spacer,pol,picked,sep:sepReal,independent,site,
+                widened,farMax:FAR_MAX,toCutMax:TOCUT_MAX,nRepRefused:repOnly.F};
     say("stP","");
     renderPrimers();
   }catch(e){ say("stP",(fr)=>F().net+" ("+e.message+")",true); }
@@ -274,6 +299,11 @@ export function renderPrimers(){
     if(V(i)==="")      return chip("tocheck",fr);
     return P.picked.length>1?chip(P.independent?"fallback":"variant",fr):"";
   };
+  /* The distance chip, on the pairs that are actually out in the far band.
+     Keyed on the measured toCut rather than on P.widened: a widened search
+     can still return a pair inside the normal band, and calling that one
+     distant would be a label the measurement does not support. */
+  const farChip=(p,fr)=>p.toCut>(P.toCutMax||Infinity)?chip("far",fr,p.toCut):"";
 
   /* Declared ABOVE `blocks`: the cards are built eagerly by that map, so a
      const declared further down is still in its temporal dead zone when the
@@ -300,7 +330,7 @@ export function renderPrimers(){
                every pair and export what the reader had just excluded. */
             !P.chosen||P.chosen.indexOf(i)>=0?" checked":""} style="width:auto;margin:0">
           ${fr?`Paire n° ${i+1}`:`Pair #${i+1}`}</label>
-        ${standing(i,fr)}</h3>
+        ${standing(i,fr)} ${farChip(p,fr)}</h3>
       ${merits(p,i)}
       <div class="well" style="margin-top:0"><table>
         <thead><tr><th></th><th>${fr?"Séquence 5′→3′":"Sequence 5′→3′"}</th><th class="num-c">nt</th><th class="num-c">Tm °C</th><th class="num-c">GC %</th><th></th></tr></thead>
@@ -357,6 +387,9 @@ export function renderPrimers(){
            :`<b>Independent pairs.</b> The annealing sites are at least <b>${P.sep} bp</b> apart, so pairs 2 and 3 do not rest on the same sequence as pair 1. If the first fails because of a SNP, a repeat or a GC block under a primer, the others are genuine fallbacks.`)
       : (fr?`<b>Ce sont des variantes, pas des solutions de repli.</b> La fenêtre de lecture Sanger impose la position des amorces, et il n'y reste que <b>${P.sep} pb</b> d'écart entre les sites d'hybridation : les trois paires couvrent presque le même amplicon. Si la n° 1 échoue pour une raison liée à la région — répétition, bloc GC, SNP du donneur — les deux autres échoueront probablement aussi. Pour un vrai repli, visez une autre coupure ou passez par une amorce externe.`
            :`<b>These are variants, not fallbacks.</b> The Sanger read window fixes where the primers can sit, and only <b>${P.sep} bp</b> separate the annealing sites: all three pairs cover nearly the same amplicon. If pair 1 fails for a reason tied to the region — a repeat, a GC block, a donor SNP — the other two will very likely fail too. For a real fallback, target another cut site or move to an external primer.`)}</div>`}
+    ${P.widened?`<div class="note warn" style="margin-top:12px">${fr
+      ?`<b>La recherche a été élargie.</b> Entre ${TOCUT_BAND[0]} et ${P.toCutMax} pb en amont de la coupure — la bande où ce site place normalement le forward — les ${qty(P.nRepRefused)} amorces qui passaient les critères de Tm et de GC étaient toutes posées dans une répétition génomique, donc aucune n'était utilisable. La recherche est allée jusqu'à <b>${P.farMax} pb</b> en amont, et l'amplicon est d'autant plus long. La trace Sanger doit parcourir cette distance avant d'atteindre la coupure : demandez une lecture longue, et contrôlez la qualité de la trace avant de conclure sur un indel.`
+      :`<b>The search was widened.</b> Between ${TOCUT_BAND[0]} and ${P.toCutMax} bp upstream of the cut — the band where this site normally places the forward primer — the ${qty(P.nRepRefused)} primers that passed the Tm and GC criteria all sat in a genomic repeat, so none was usable. The search went out to <b>${P.farMax} bp</b> upstream, and the amplicon is longer to match. The Sanger trace must cross that distance before it reaches the cut: ask for a long read, and check the trace quality before calling an indel.`}</div>`:""}
     <h3 style="font-size:15px;margin:18px 0 0">${fr
       ?"Étape 1 — Conception":"Step 1 — Design"}</h3>
     ${blocks}

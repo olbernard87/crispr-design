@@ -1285,6 +1285,20 @@ const good=PRIM.primerStats("AGCACATGACGGAGGTTGTGAGG");
 ok("a primer inside the preferred window is marked preferred",good.ok&&good.tmPref,
    {tm:good.tm,tmPref:good.tmPref});
 
+/* The Sanger forward band, and the fallback the repeat rule opens. These are
+ * quoted by the "distant primer" tooltip, by the widened-search note and by
+ * the failure message, so they live in bio/primers.js rather than in the tab:
+ * a number with two homes is a number that will disagree with itself. */
+ok("the forward band is a range, narrow to wide",
+   PRIM.TOCUT_BAND[0]<PRIM.TOCUT_BAND[1],JSON.stringify(PRIM.TOCUT_BAND));
+ok("...and the fallback band reaches further than it, or it would be no fallback",
+   PRIM.FAR_BAND>PRIM.TOCUT_BAND[1],
+   JSON.stringify({far:PRIM.FAR_BAND,band:PRIM.TOCUT_BAND}));
+/* A Sanger read is reliable to roughly 700-900 bases. A fallback band beyond
+   that would offer a primer whose trace never reaches the cut, which is worse
+   than offering nothing - the reader would order it. */
+ok("...and stays inside what a Sanger read can cross",PRIM.FAR_BAND<=700,PRIM.FAR_BAND);
+
 /* ---------- REPEAT MASKING ----------
  * Reported: on MAPK15, not one of the three Sanger pairs returned a single
  * band, and on CASP3 UCSC In-Silico PCR returned nothing at all. Both pairs
@@ -5835,7 +5849,7 @@ ok("no tooltip has an empty English string",
              &&t.long&&t.long.fr&&t.long.en);});
   ok("every term is written in both languages, label, legend line and tooltip",
      miss.length===0,miss.join(", "));
-  const O={runMin:4,last5Max:3,repRefuse:50};
+  const O={runMin:4,last5Max:3,repRefuse:50,toCutMin:170,toCutMax:320,farMax:600};
   const same=keys.filter(k=>{const t=GTERMS[k];
     return t.short.fr===t.short.en||String(t.long.fr(O))===String(t.long.en(O));});
   ok("...and none is simply the same text twice, left untranslated",
@@ -5887,6 +5901,14 @@ ok("no tooltip has an empty English string",
      glegend(["repeat"],true,{repeat:23})[0].term==="répétée 23 %"
        &&glegend(["repeat"],false,{repeat:23})[0].term==="repeat 23%",
      glegend(["repeat"],true,{repeat:23})[0].term);
+  ok("the far term degrades to a generic label when no distance is given",
+     /amorce éloignée/.test(glegend(["far"],true)[0].term)
+       &&/distant primer/.test(glegend(["far"],false)[0].term),
+     glegend(["far"],true)[0].term);
+  ok("...and names the measured distance when there is one",
+     glegend(["far"],true,{far:480})[0].term==="amorce à 480 pb"
+       &&glegend(["far"],false,{far:480})[0].term==="primer 480 bp away",
+     glegend(["far"],true,{far:480})[0].term);
   ok("...and its tooltip quotes the refusal threshold the code applies",
      String(GTERMS.repeat.long.fr({repRefuse:Math.round(PRIM.REPEAT_REFUSE*100)}))
        .indexOf(String(Math.round(PRIM.REPEAT_REFUSE*100)))>=0,"");

@@ -41,7 +41,7 @@
  * Run:  node tools/e2e-repeat.mjs         (ENGINE=chromium|firefox|webkit)
  */
 import http from "http"; import fs from "fs"; import path from "path";
-import {REPEAT_REFUSE} from "../js/bio/primers.js";
+import {FAR_BAND, REPEAT_REFUSE, TOCUT_BAND} from "../js/bio/primers.js";
 
 async function loadPlaywright(){
   for(const spec of ["playwright","/opt/npm-tools/node_modules/playwright/index.js"]){
@@ -158,6 +158,13 @@ async function design(mask,strand,atOnly){
             F:S&&S.picked&&S.picked[0]?S.picked[0].F.seq:null,
             rep:S&&S.picked&&S.picked[0]?S.picked[0].F.rep:null,
             inRepeat:S&&S.picked&&S.picked[0]?S.picked[0].F.inRepeat:null,
+            widened:S?!!S.widened:null,
+            cut:S?S.cut:null, winA:S?S.winA:null,
+            toCuts:S&&S.picked?S.picked.map(p=>p.toCut):null,
+            farChips:[...out.querySelectorAll('[data-tipkey="g.far"]')]
+              .map(c=>c.textContent.replace(/\s+/g," ").trim()),
+            notes:[...out.querySelectorAll(".note.warn")]
+              .map(d=>d.textContent.replace(/\s+/g," ").trim()),
             chips, note:(out.querySelector(".note.warn")||{}).textContent||""};
   },{sp:SPACER});
 }
@@ -259,6 +266,51 @@ for(const strand of ["+","-"]){
   add(`...and reports no repeat on a clean window (${strand})`,q0.chips===0,q0.chips);
   add(`...while a wholly repeated transcript yields no pair (${strand})`,
       q1.pairs===0,JSON.stringify({pairs:q1.pairs,msg:q1.msg}));
+}
+
+/* ---- 6. the fallback band the repeat rule opens ----
+ * Measured on a real locus: on 9 of one gene's 15 usable guides the whole
+ * forward band was refused, and all of its candidates were 100 % masked - the
+ * only stretches that looked like primers WERE the Alu. Those nine guides had
+ * no Sanger assay at all until the search could go further out.
+ * The cost is read quality at the cut, not specificity, so it is a fallback
+ * and not the default: the band widens ONLY when repeats emptied the near
+ * one. A window emptied by Tm or GC must not widen - those primers would be
+ * no better out there, and moving the goalposts would hide a hard locus.
+ * The near band is cut-310..cut-150 and candidates reach back to cut-336, so
+ * masking cut-360..cut-140 refuses every one of them and leaves the far band
+ * clean. */
+{
+  /* The cut in CHR coordinates, from the page rather than re-derived: the
+     window origin is the tab's own, and recomputing it here would be a second
+     home for a number this harness does not own. */
+  const cutAbs=clean.winA+clean.cut;
+  const near=await design(`${cutAbs-360}-${cutAbs-140}`);
+  add("a wholly repeated forward band does not end the design, it widens it",
+      near.pairs>0&&near.widened===true,
+      JSON.stringify({pairs:near.pairs,widened:near.widened,note:near.notes[0]&&near.notes[0].slice(0,90)}));
+  add("...and the forward primer really is out past the normal band",
+      (near.toCuts||[]).every(t=>t>TOCUT_BAND[1])
+        &&(near.toCuts||[]).every(t=>t<=FAR_BAND+10),
+      JSON.stringify(near.toCuts));
+  add("...the pair carries the measured distance on a chip",
+      near.farChips.length>0&&near.farChips.some(t=>/\d/.test(t)),
+      JSON.stringify(near.farChips));
+  add("...and the page says why it went further, not just that it did",
+      near.notes.some(t=>/élargie|widened/.test(t))
+        &&near.notes.some(t=>/répétition|repeat/.test(t)),
+      JSON.stringify(near.notes.map(t=>t.slice(0,70))));
+  /* The negative: emptied by Tm and GC, so no widening and no distant pair. */
+  const atOnly=await design(null,null,true);
+  add("a band emptied by Tm and GC is NOT widened",
+      atOnly.pairs===0&&!atOnly.widened&&atOnly.farChips.length===0,
+      JSON.stringify({pairs:atOnly.pairs,widened:atOnly.widened}));
+  /* And a clean locus is untouched: the widening must not change a design
+     that already worked, which is the whole reason it is conditional. */
+  add("a clean window is designed from the normal band, unwidened",
+      clean.widened===false&&(clean.toCuts||[]).every(t=>t<=TOCUT_BAND[1])
+        &&clean.farChips.length===0,
+      JSON.stringify({widened:clean.widened,toCuts:clean.toCuts}));
 }
 
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));

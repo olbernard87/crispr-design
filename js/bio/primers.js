@@ -91,6 +91,14 @@ export function repeatFrac(masked){
   return (s.match(/[acgtn]/g)||[]).length/s.length;
 }
 
+/* Where a Sanger forward primer sits, in bp from its 5' end to the cut, and
+   how far the search goes when the repeat rule has emptied that band.
+   They live here rather than in the tab because the tooltip quotes all three,
+   and js/core/tips.js may import from bio/ while the reverse would close a
+   cycle. A number with two homes is a number that will disagree with itself. */
+export const TOCUT_BAND=[170,320];
+export const FAR_BAND=600;
+
 export const PAIRS_MAX=10, PAIRS_DEFAULT=3;
 
 export const PRIMER_NM=250;
