@@ -41,7 +41,7 @@
  * Run:  node tools/e2e-repeat.mjs         (ENGINE=chromium|firefox|webkit)
  */
 import http from "http"; import fs from "fs"; import path from "path";
-import {FAR_BAND, REPEAT_REFUSE, TOCUT_BAND} from "../js/bio/primers.js";
+import {FAR_BAND, FAR_REV, REPEAT_REFUSE, REV_BAND, TOCUT_BAND} from "../js/bio/primers.js";
 
 async function loadPlaywright(){
   for(const spec of ["playwright","/opt/npm-tools/node_modules/playwright/index.js"]){
@@ -158,13 +158,18 @@ async function design(mask,strand,atOnly){
             F:S&&S.picked&&S.picked[0]?S.picked[0].F.seq:null,
             rep:S&&S.picked&&S.picked[0]?S.picked[0].F.rep:null,
             inRepeat:S&&S.picked&&S.picked[0]?S.picked[0].F.inRepeat:null,
-            widened:S?!!S.widened:null,
+            widened:S&&S.widened?{F:!!S.widened.F,R:!!S.widened.R}:null,
+            amps:S&&S.picked?S.picked.map(p=>p.amp):null,
+            rEnds:S&&S.picked?S.picked.map(p=>p.R.end-S.cut):null,
             cut:S?S.cut:null, winA:S?S.winA:null,
             toCuts:S&&S.picked?S.picked.map(p=>p.toCut):null,
             farChips:[...out.querySelectorAll('[data-tipkey="g.far"]')]
               .map(c=>c.textContent.replace(/\s+/g," ").trim()),
             notes:[...out.querySelectorAll(".note.warn")]
               .map(d=>d.textContent.replace(/\s+/g," ").trim()),
+            widenNote:(()=>{const d=out.querySelector("[data-widen]");
+              return d?{sides:d.dataset.widen,
+                        text:d.textContent.replace(/\s+/g," ").trim()}:null;})(),
             chips, note:(out.querySelector(".note.warn")||{}).textContent||""};
   },{sp:SPACER});
 }
@@ -287,7 +292,7 @@ for(const strand of ["+","-"]){
   const cutAbs=clean.winA+clean.cut;
   const near=await design(`${cutAbs-360}-${cutAbs-140}`);
   add("a wholly repeated forward band does not end the design, it widens it",
-      near.pairs>0&&near.widened===true,
+      near.pairs>0&&near.widened&&near.widened.F===true&&near.widened.R===false,
       JSON.stringify({pairs:near.pairs,widened:near.widened,note:near.notes[0]&&near.notes[0].slice(0,90)}));
   add("...and the forward primer really is out past the normal band",
       (near.toCuts||[]).every(t=>t>TOCUT_BAND[1])
@@ -297,20 +302,53 @@ for(const strand of ["+","-"]){
       near.farChips.length>0&&near.farChips.some(t=>/\d/.test(t)),
       JSON.stringify(near.farChips));
   add("...and the page says why it went further, not just that it did",
-      near.notes.some(t=>/élargie|widened/.test(t))
-        &&near.notes.some(t=>/répétition|repeat/.test(t)),
-      JSON.stringify(near.notes.map(t=>t.slice(0,70))));
+      near.widenNote&&near.widenNote.sides==="F"
+        &&/élargie|widened/.test(near.widenNote.text)
+        &&/répétition|repeat/.test(near.widenNote.text)
+        &&/amont|[Uu]pstream/.test(near.widenNote.text),
+      JSON.stringify(near.widenNote&&near.widenNote.text.slice(0,140)));
+  /* The OTHER side, and the reason this exists: the first version of the
+     fallback widened the forward band only, and the gene that prompted it was
+     blocked downstream - an Alu filling cut+250..cut+550 on all 15 of that
+     exon's cut sites. The design still returned nothing, having searched the
+     one side that was fine. So the reverse band gets the same fallback, and a
+     harness that only ever masks upstream would not have noticed.
+     Masked from cut+240 to cut+580, which covers every reverse candidate in
+     the near band and leaves the far band clean. */
+  const down=await design(`${cutAbs+REV_BAND[0]-10}-${cutAbs+REV_BAND[1]+30}`);
+  add("a wholly repeated reverse band widens downstream, not upstream",
+      down.pairs>0&&down.widened&&down.widened.R===true&&down.widened.F===false,
+      JSON.stringify({pairs:down.pairs,widened:down.widened}));
+  add("...the reverse primer really is out past the normal band",
+      (down.rEnds||[]).every(d=>d>REV_BAND[1])&&(down.rEnds||[]).every(d=>d<=FAR_REV),
+      JSON.stringify(down.rEnds));
+  add("...the forward primer stays where it was, so no read margin is spent",
+      (down.toCuts||[]).every(t=>t<=TOCUT_BAND[1])&&down.farChips.length===0,
+      JSON.stringify({toCuts:down.toCuts,farChips:down.farChips}));
+  /* The two sides cost different things and the note must not blur them:
+     upstream costs read margin, downstream only amplicon length. */
+  add("...and the note says downstream, names the amplicon as the cost, and "
+      +"does not claim read margin was spent",
+      down.widenNote&&down.widenNote.sides==="R"
+        &&/aval|[Dd]ownstream/.test(down.widenNote.text)
+        &&/amplicon/.test(down.widenNote.text)
+        &&!/amont|[Uu]pstream/.test(down.widenNote.text)
+        &&!/lecture longue|long read/.test(down.widenNote.text),
+      JSON.stringify(down.widenNote&&down.widenNote.text.slice(0,160)));
   /* The negative: emptied by Tm and GC, so no widening and no distant pair. */
   const atOnly=await design(null,null,true);
   add("a band emptied by Tm and GC is NOT widened",
-      atOnly.pairs===0&&!atOnly.widened&&atOnly.farChips.length===0,
+      atOnly.pairs===0&&(!atOnly.widened||(!atOnly.widened.F&&!atOnly.widened.R))
+        &&atOnly.farChips.length===0,
       JSON.stringify({pairs:atOnly.pairs,widened:atOnly.widened}));
   /* And a clean locus is untouched: the widening must not change a design
      that already worked, which is the whole reason it is conditional. */
-  add("a clean window is designed from the normal band, unwidened",
-      clean.widened===false&&(clean.toCuts||[]).every(t=>t<=TOCUT_BAND[1])
+  add("a clean window is designed from the normal bands, unwidened",
+      clean.widened&&!clean.widened.F&&!clean.widened.R
+        &&(clean.toCuts||[]).every(t=>t<=TOCUT_BAND[1])
+        &&(clean.rEnds||[]).every(d=>d<=REV_BAND[1])
         &&clean.farChips.length===0,
-      JSON.stringify({widened:clean.widened,toCuts:clean.toCuts}));
+      JSON.stringify({widened:clean.widened,toCuts:clean.toCuts,rEnds:clean.rEnds}));
 }
 
 add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3));

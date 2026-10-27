@@ -1,5 +1,5 @@
 import {primerNmNow} from "../ui/primer-conc.js";
-import {END_RUN_MIN, FAR_BAND, REPEAT_REFUSE, TOCUT_BAND, dimer3, endPenalty, primerStats, taBoost, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
+import {END_RUN_MIN, FAR_BAND, FAR_REV, REPEAT_REFUSE, REV_BAND, TOCUT_BAND, dimer3, endPenalty, primerStats, taBoost, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {RC} from "../bio/seq.js";
 import {identifySite} from "../bio/nucleases.js";
@@ -75,7 +75,7 @@ export async function designPrimers(){
        here carries the distance on a chip. The band is not widened when the
        near one is empty for Tm or GC: those primers would be no better out
        here, and moving the goalposts would hide a hard locus. */
-    const FAR_MAX=FAR_BAND, FAR_TOCUT_MAX=FAR_MAX+10, FAR_AMP_MAX=1200;
+    const FAR_MAX=FAR_BAND, FAR_TOCUT_MAX=FAR_MAX+10, FAR_AMP_MAX=1800;
     /* The primer lengths tried. Named for the same reason as the bounds above:
        the new "too AT-rich" message quotes them, and tools/prose.mjs refuses a
        number typed into a sentence next to a loop that could change it. */
@@ -113,28 +113,42 @@ export async function designPrimers(){
       }
     };
     fwdFrom(310);
-    /* Only repeats open the far band. repOnly.F is what says so: it counts the
-       candidates this band offered that nothing but the repeat rule refused. */
-    const widened = !cands.length && repOnly.F>0;
-    if(widened) fwdFrom(FAR_MAX);
-    const TOCUT_HI = widened?FAR_TOCUT_MAX:TOCUT_MAX;
-    const AMP_HI   = widened?FAR_AMP_MAX:AMP_MAX;
     const revs=[];
-    // Reverse primer: 3' end 250–550 bp after the cut.
-    for(let a=cut+250;a<=cut+550;a++){
-      for(let L=LEN_MIN;L<=LEN_MAX;L++){
-        const b=a+L-1;
-        if(b>=dna.length) continue;
-        if(!(b<gA||a>gB)) continue;
-        /* RC() of the uppercase stretch for the sequence, the masked
-           stretch unreversed for the repeat fraction: reversing it would
-           change nothing but cost a complement table. */
-        const p=primerStats(RC(dna.slice(a,b+1)),primerNmNow(),soft.slice(a,b+1));
-        if(p.ok){ p.start=a; p.end=b; revs.push(p); }
-        else if(p.rep>=REPEAT_REFUSE
-                && primerStats(RC(dna.slice(a,b+1)),primerNmNow()).ok) repOnly.R++;
+    /* Reverse primer: 3' end REV_BAND bp after the cut, with the same fallback
+       as the forward one. Both loops are written as functions of their far
+       bound so the fallback runs the SAME filter, not a second copy of it.
+       Which side is blocked is not a detail: the first version of this
+       fallback widened only the forward band, and the gene that prompted it
+       was blocked downstream - so the design still returned nothing and the
+       page still said so, having just searched the one side that was fine. */
+    const revFrom=far=>{
+      for(let a=cut+REV_BAND[0];a<=cut+far;a++){
+        for(let L=LEN_MIN;L<=LEN_MAX;L++){
+          const b=a+L-1;
+          if(b>=dna.length) continue;
+          if(!(b<gA||a>gB)) continue;
+          /* RC() of the uppercase stretch for the sequence, the masked
+             stretch unreversed for the repeat fraction: reversing it would
+             change nothing but cost a complement table. */
+          const p=primerStats(RC(dna.slice(a,b+1)),primerNmNow(),soft.slice(a,b+1));
+          if(p.ok){ p.start=a; p.end=b; revs.push(p); }
+          else if(far===REV_BAND[1] && p.rep>=REPEAT_REFUSE
+                  && primerStats(RC(dna.slice(a,b+1)),primerNmNow()).ok) repOnly.R++;
+        }
       }
-    }
+    };
+    revFrom(REV_BAND[1]);
+    /* Only repeats open a far band, per side. repOnly says so: it counts the
+       candidates the near band offered that nothing BUT the repeat rule
+       refused. A band emptied by Tm or GC is left alone - those primers would
+       be no better further out, and moving the bound would hide a hard
+       locus. */
+    const widened={F: !cands.length && repOnly.F>0,
+                   R: !revs.length  && repOnly.R>0};
+    if(widened.F) fwdFrom(FAR_MAX);
+    if(widened.R) revFrom(FAR_REV);
+    const TOCUT_HI = widened.F?FAR_TOCUT_MAX:TOCUT_MAX;
+    const AMP_HI   = (widened.F||widened.R)?FAR_AMP_MAX:AMP_MAX;
     if(!cands.length||!revs.length){
       say("stP","");
       /* Which side is empty, and whether the repeat rule is why. A side that
@@ -142,16 +156,22 @@ export async function designPrimers(){
          problem; a side that is empty with none refused is a Tm or GC
          problem, and saying "repetitive" there would send the reader looking
          for an Alu that is not the obstacle. */
-      const dead=[], byRep=[];
-      if(!cands.length){ dead.push(fr?"en amont":"upstream"); if(repOnly.F) byRep.push("F"); }
-      if(!revs.length){ dead.push(fr?"en aval":"downstream"); if(repOnly.R) byRep.push("R"); }
+      const dead=[], byRep=[], tried=[];
+      if(!cands.length){ dead.push(fr?"en amont":"upstream"); if(repOnly.F) byRep.push("F");
+                         if(widened.F) tried.push(FAR_MAX); }
+      if(!revs.length){ dead.push(fr?"en aval":"downstream"); if(repOnly.R) byRep.push("R");
+                        if(widened.R) tried.push(FAR_REV); }
       const nRef=repOnly.F+repOnly.R;
       $("pOut").innerHTML=`<div class="note warn">${fr
         ?`Aucune amorce ne satisfait les critères ${dead.join(" ni ")} de la coupure.`
         :`No primer meets the criteria ${dead.join(" or ")} of the cut.`} ${byRep.length
         ? (fr
-          ?`Les ${qty(nRef)} candidates que la fenêtre offrait par ailleurs sont toutes refusées parce qu'elles sont posées dans une répétition génomique : une amorce dans un élément Alu s'apparie à des centaines de milliers d'endroits et la trace Sanger qui en sort est illisible. Prenez un autre guide dans le tableau, ou séquencez depuis une amorce plus lointaine en acceptant un amplicon plus long.`
-          :`The ${qty(nRef)} candidates the window otherwise offered are all refused because they sit in a genomic repeat: a primer inside an Alu element anneals at hundreds of thousands of places and the Sanger trace it yields is unreadable. Pick another guide from the table, or sequence from a more distant primer and accept a longer amplicon.`)
+          ?`Les ${qty(nRef)} candidates que la fenêtre offrait par ailleurs sont toutes refusées parce qu'elles sont posées dans une répétition génomique : une amorce dans un élément Alu s'apparie à des centaines de milliers d'endroits et la trace Sanger qui en sort est illisible.${tried.length
+            ?` La recherche a déjà été élargie jusqu'à ${qty(Math.max(...tried))} pb de la coupure et la répétition s'étend au-delà : ce n'est pas une fenêtre à déplacer de quelques dizaines de bases. Prenez une autre coupure, dans un autre exon si celui-ci est bordé de répétitions.`
+            :` Prenez un autre guide dans le tableau.`}`
+          :`The ${qty(nRef)} candidates the window otherwise offered are all refused because they sit in a genomic repeat: a primer inside an Alu element anneals at hundreds of thousands of places and the Sanger trace it yields is unreadable.${tried.length
+            ?` The search was already widened out to ${qty(Math.max(...tried))} bp from the cut and the repeat runs past it: this is not a window to shift by a few dozen bases. Take another cut site, in another exon if this one is flanked by repeats.`
+            :` Pick another guide from the table.`}`)
         : (fr
           ?`La région est trop riche en AT ou trop déséquilibrée en GC pour cette fenêtre : aucune longueur entre ${LEN_MIN} et ${LEN_MAX} nt n'y atteint la gamme de Tm. Prenez un autre guide dans le tableau.`
           :`The region is too AT-rich or too GC-skewed for this window: no length between ${LEN_MIN} and ${LEN_MAX} nt reaches the Tm range there. Pick another guide from the table.`)}</div>`;
@@ -245,11 +265,38 @@ export async function designPrimers(){
     const independent=sepReal!=null&&sepReal>=45;
 
     S.primers={gene,species,chrom:loc.chrom,winA,cut,plus,spacer,pol,picked,sep:sepReal,independent,site,
-                widened,farMax:FAR_MAX,toCutMax:TOCUT_MAX,nRepRefused:repOnly.F};
+                widened,farMax:FAR_MAX,farRev:FAR_REV,toCutMax:TOCUT_MAX,
+                nRepRefused:repOnly};
     say("stP","");
     renderPrimers();
   }catch(e){ say("stP",(fr)=>F().net+" ("+e.message+")",true); }
   finally{ $("goPrimers").disabled=false; }
+}
+
+/* Why the search left its usual band, per side, and what that costs. The two
+   sides cost different things and must not be explained in one sentence:
+   upstream costs READ MARGIN, because the Sanger trace has to cross the extra
+   distance before it reaches the cut; downstream costs only amplicon LENGTH,
+   since the read is anchored on the forward primer and never travels to the
+   reverse one. Saying "the search was widened" without saying which side, as
+   the first version did, left the reader unable to tell which of the two
+   applied to the oligos in front of him. */
+function widenNote(P,fr){
+  const W=P.widened; if(!W||(!W.F&&!W.R)) return "";
+  const n=P.nRepRefused||{F:0,R:0};
+  const bits=[];
+  if(W.F) bits.push(fr
+    ?`<b>En amont</b>, entre ${TOCUT_BAND[0]} et ${P.toCutMax} pb de la coupure — la bande où ce site place normalement le forward — les ${qty(n.F)} amorces qui passaient les critères de Tm et de GC étaient toutes posées dans une répétition génomique. La recherche est allée jusqu'à <b>${P.farMax} pb</b>. Ce que cela coûte est de la marge de lecture : la trace Sanger doit parcourir cette distance avant d'atteindre la coupure, donc demandez une lecture longue et contrôlez la qualité de la trace avant de conclure sur un indel.`
+    :`<b>Upstream</b>, between ${TOCUT_BAND[0]} and ${P.toCutMax} bp from the cut — the band where this site normally places the forward primer — the ${qty(n.F)} primers that passed the Tm and GC criteria all sat in a genomic repeat. The search went out to <b>${P.farMax} bp</b>. What that costs is read margin: the Sanger trace must cross the extra distance before it reaches the cut, so ask for a long read and check the trace quality before calling an indel.`);
+  if(W.R) bits.push(fr
+    ?`<b>En aval</b>, entre ${REV_BAND[0]} et ${REV_BAND[1]} pb de la coupure, les ${qty(n.R)} amorces acceptables étaient toutes dans une répétition. La recherche est allée jusqu'à <b>${P.farRev} pb</b>. Ce côté ne coûte pas de marge de lecture — la trace part du forward et ne voyage jamais jusqu'au reverse — seulement un amplicon plus long, dont le temps d'élongation ci-dessous tient compte.`
+    :`<b>Downstream</b>, between ${REV_BAND[0]} and ${REV_BAND[1]} bp from the cut, the ${qty(n.R)} acceptable primers all sat in a repeat. The search went out to <b>${P.farRev} bp</b>. This side costs no read margin — the trace starts at the forward primer and never travels to the reverse one — only a longer amplicon, which the extension time below already accounts for.`);
+  /* Marked, so a harness can read THIS note rather than regex over every
+     warning on the page: the specificity warning below also talks about what
+     lies upstream, and an assertion that matched it instead of this one
+     passed for the wrong reason. */
+  return `<div class="note warn" data-widen="${(W.F?"F":"")+(W.R?"R":"")}" style="margin-top:12px"><b>${fr
+    ?"La recherche a été élargie.":"The search was widened."}</b> ${bits.join(" ")}</div>`;
 }
 
 export function renderPrimers(){
@@ -387,9 +434,7 @@ export function renderPrimers(){
            :`<b>Independent pairs.</b> The annealing sites are at least <b>${P.sep} bp</b> apart, so pairs 2 and 3 do not rest on the same sequence as pair 1. If the first fails because of a SNP, a repeat or a GC block under a primer, the others are genuine fallbacks.`)
       : (fr?`<b>Ce sont des variantes, pas des solutions de repli.</b> La fenêtre de lecture Sanger impose la position des amorces, et il n'y reste que <b>${P.sep} pb</b> d'écart entre les sites d'hybridation : les trois paires couvrent presque le même amplicon. Si la n° 1 échoue pour une raison liée à la région — répétition, bloc GC, SNP du donneur — les deux autres échoueront probablement aussi. Pour un vrai repli, visez une autre coupure ou passez par une amorce externe.`
            :`<b>These are variants, not fallbacks.</b> The Sanger read window fixes where the primers can sit, and only <b>${P.sep} bp</b> separate the annealing sites: all three pairs cover nearly the same amplicon. If pair 1 fails for a reason tied to the region — a repeat, a GC block, a donor SNP — the other two will very likely fail too. For a real fallback, target another cut site or move to an external primer.`)}</div>`}
-    ${P.widened?`<div class="note warn" style="margin-top:12px">${fr
-      ?`<b>La recherche a été élargie.</b> Entre ${TOCUT_BAND[0]} et ${P.toCutMax} pb en amont de la coupure — la bande où ce site place normalement le forward — les ${qty(P.nRepRefused)} amorces qui passaient les critères de Tm et de GC étaient toutes posées dans une répétition génomique, donc aucune n'était utilisable. La recherche est allée jusqu'à <b>${P.farMax} pb</b> en amont, et l'amplicon est d'autant plus long. La trace Sanger doit parcourir cette distance avant d'atteindre la coupure : demandez une lecture longue, et contrôlez la qualité de la trace avant de conclure sur un indel.`
-      :`<b>The search was widened.</b> Between ${TOCUT_BAND[0]} and ${P.toCutMax} bp upstream of the cut — the band where this site normally places the forward primer — the ${qty(P.nRepRefused)} primers that passed the Tm and GC criteria all sat in a genomic repeat, so none was usable. The search went out to <b>${P.farMax} bp</b> upstream, and the amplicon is longer to match. The Sanger trace must cross that distance before it reaches the cut: ask for a long read, and check the trace quality before calling an indel.`}</div>`:""}
+    ${widenNote(P,fr)}
     <h3 style="font-size:15px;margin:18px 0 0">${fr
       ?"Étape 1 — Conception":"Step 1 — Design"}</h3>
     ${blocks}

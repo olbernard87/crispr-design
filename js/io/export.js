@@ -4,7 +4,7 @@ import {today} from "../core/dom.js";
 import {bp, siteGeom} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {VERSION} from "../version.js";
-import {END_RUN_MIN, TOCUT_BAND, taBoost} from "../bio/primers.js";
+import {END_RUN_MIN, REV_BAND, TOCUT_BAND, taBoost} from "../bio/primers.js";
 import {XL_LEVEL, legend} from "../core/glossary.js";
 import {refHowLabel} from "../bio/model.js";
 import {exonMinWords} from "../ui/exon-floor.js";
@@ -163,10 +163,14 @@ function sanger(fr){
     /* Stated in the file because it changes how the oligos must be USED: a
        forward primer past the normal band needs a long read, and six months
        later nothing else in the workbook would say why it sits out there. */
-    [fr?"Recherche élargie":"Search widened",P.widened
-      ? (fr?`oui — la bande ${TOCUT_BAND[0]}–${P.toCutMax} pb était entièrement répétée, recherche jusqu'à ${P.farMax} pb`
-           :`yes — the ${TOCUT_BAND[0]}–${P.toCutMax} bp band was wholly repeated, searched out to ${P.farMax} bp`)
-      : (fr?"non":"no")],
+    [fr?"Recherche élargie":"Search widened",(()=>{
+      const W=P.widened||{}, out=[];
+      if(W.F) out.push(fr?`en amont — la bande ${TOCUT_BAND[0]}–${P.toCutMax} pb était entièrement répétée, recherche jusqu'à ${P.farMax} pb`
+                         :`upstream — the ${TOCUT_BAND[0]}–${P.toCutMax} bp band was wholly repeated, searched out to ${P.farMax} bp`);
+      if(W.R) out.push(fr?`en aval — la bande ${REV_BAND[0]}–${REV_BAND[1]} pb était entièrement répétée, recherche jusqu'à ${P.farRev} pb`
+                         :`downstream — the ${REV_BAND[0]}–${REV_BAND[1]} bp band was wholly repeated, searched out to ${P.farRev} bp`);
+      return out.length?out.join(" ; "):(fr?"non":"no");
+    })()],
     [fr?"Outil":"Tool",SITE],
     /* Which code produced these numbers, and when. The Tm parameters of
        this tool have already changed once; a workbook that does not say

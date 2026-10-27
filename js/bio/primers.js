@@ -99,6 +99,18 @@ export function repeatFrac(masked){
 export const TOCUT_BAND=[170,320];
 export const FAR_BAND=600;
 
+/* The same two numbers for the REVERSE primer's 3' end, in bp downstream of
+   the cut. Widening here is the cheaper of the two: the Sanger read is
+   anchored on the FORWARD primer and only has to cross toCut to reach the
+   cut, so where the reverse primer sits does not touch read quality at all -
+   it only lengthens the PCR product, and the tab already scales the extension
+   time from the amplicon. Measured on CASP3 exon 4: an Alu fills the
+   250-550 window on every one of the exon's 15 usable cut sites, 11 of which
+   had NO acceptable reverse primer at all, while reaching to 900 gave every
+   one of the 15 between 904 and 1111. */
+export const REV_BAND=[250,550];
+export const FAR_REV=1000;
+
 export const PAIRS_MAX=10, PAIRS_DEFAULT=3;
 
 export const PRIMER_NM=250;
