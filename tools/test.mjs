@@ -1285,6 +1285,74 @@ const good=PRIM.primerStats("AGCACATGACGGAGGTTGTGAGG");
 ok("a primer inside the preferred window is marked preferred",good.ok&&good.tmPref,
    {tm:good.tm,tmPref:good.tmPref});
 
+/* ---------- REPEAT MASKING ----------
+ * Reported: on MAPK15, not one of the three Sanger pairs returned a single
+ * band, and on CASP3 UCSC In-Silico PCR returned nothing at all. Both pairs
+ * passed every criterion the site checked - length, Tm, GC, homopolymer, N -
+ * because the one that mattered was not checked: the primers sat in Alu
+ * elements. The Alu family runs to about a million copies in the human
+ * genome, so such a primer has not one annealing site but hundreds of
+ * thousands, and the PCR makes a mixture.
+ *
+ * The information was already on the wire and was being thrown away. UCSC
+ * serves the sequence SOFT-MASKED - lower case where RepeatMasker called a
+ * repeat - and every tab did .toUpperCase() on arrival. Measured on a 300 nt
+ * CASP3 window from the live API: 131 of 300 bases lower case.
+ *
+ * So the check costs no extra request, and it covers every repeat class
+ * RepeatMasker knows, not just Alu. */
+ok("repeatFrac counts the lower-case bases UCSC soft-masks, and only those",
+   PRIM.repeatFrac("ACGTacgt")===0.5&&PRIM.repeatFrac("ACGTACGT")===0,
+   PRIM.repeatFrac("ACGTacgt"));
+ok("...reads an empty stretch as 0 rather than dividing by zero",
+   PRIM.repeatFrac("")===0&&PRIM.repeatFrac(null)===0,PRIM.repeatFrac(""));
+ok("...and counts a masked ambiguous base too, lower-case n being masked as well",
+   PRIM.repeatFrac("nnnn")===1,PRIM.repeatFrac("nnnn"));
+
+const REP_SEQ="AGCACATGACGGAGGTTGTGAGG";
+ok("a primer that is wholly inside a repeat is refused",
+   !PRIM.primerStats(REP_SEQ,250,REP_SEQ.toLowerCase()).ok,"");
+ok("...while the SAME primer with no mask given is accepted, so a caller that "
+   +"has no masking changes nothing",
+   PRIM.primerStats(REP_SEQ,250).ok,"");
+{
+  /* Half masked is the boundary, and the boundary is refused: REPEAT_REFUSE is
+     applied as rep<REPEAT_REFUSE, not <=. Built from the real threshold so
+     moving the constant moves the test with it. */
+  const L=REP_SEQ.length, cut=Math.round(L*PRIM.REPEAT_REFUSE);
+  const atThreshold=REP_SEQ.slice(0,cut).toLowerCase()+REP_SEQ.slice(cut);
+  const under=REP_SEQ.slice(0,cut-3).toLowerCase()+REP_SEQ.slice(cut-3);
+  const a=PRIM.primerStats(REP_SEQ,250,atThreshold), u=PRIM.primerStats(REP_SEQ,250,under);
+  ok("...half masked or more is refused",!a.ok&&a.rep>=PRIM.REPEAT_REFUSE,
+     a.rep.toFixed(3));
+  ok("...just under the threshold the primer is kept, because a repeat under "
+     +"the 5' end is not the same defect as a primer sitting in one",
+     u.ok&&u.rep<PRIM.REPEAT_REFUSE,u.rep.toFixed(3));
+  ok("...and a kept primer still SAYS it touches a repeat, so the reader can weigh it",
+     u.inRepeat===true&&PRIM.primerStats(REP_SEQ,250,REP_SEQ).inRepeat===false,
+     JSON.stringify({kept:u.inRepeat,clean:PRIM.primerStats(REP_SEQ,250,REP_SEQ).inRepeat}));
+  ok("...the mask changes nothing else about the primer it measures",
+     u.tm===PRIM.primerStats(REP_SEQ,250).tm&&u.gc===PRIM.primerStats(REP_SEQ,250).gc,
+     JSON.stringify({tm:u.tm,gc:u.gc}));
+}
+
+/* The mask has to survive the trip to the primer, and on a minus-strand gene
+ * that trip goes through a reverse complement. RC() maps every character it
+ * does not know to "N" - lower-case bases included - so the mask would arrive
+ * uppercase, repeatFrac would read 0, and every minus-strand gene would be
+ * silently exempt from the check. That is worse than not checking at all. */
+{
+  const {RC:RCp,RCk:RCpk}=await import("../js/bio/seq.js");
+  ok("RC() flattens soft-masking, which is why the mask cannot ride through it",
+     RCp("acgt")==="NNNN",RCp("acgt"));
+  ok("RCk() complements the same bases and keeps the case",
+     RCpk("acgt")==="acgt"&&RCpk("ACGT")==="ACGT",RCpk("acgt"));
+  ok("...and still answers N for a character that is not a base",
+     RCpk("xACGT")==="ACGTN",RCpk("xACGT"));
+  ok("...so a masked stretch keeps the same masked fraction after RCk()",
+     PRIM.repeatFrac(RCpk("ACGTacgt"))===PRIM.repeatFrac("ACGTacgt"),"");
+}
+
 /* Why the window had to widen, measured rather than asserted. Over the same
    candidate pool, correcting the parameter set WITHOUT widening collapses
    yield on AT-rich flanks - the regime CFTR exon 11 sits in - which in the UI
@@ -5494,6 +5562,45 @@ ok("no tooltip has an empty English string",
   }
 }
 
+/* ---------------- the repeat mask, through the same splice ---------------
+ * The RT-qPCR tabs splice a SECOND copy of the window with UCSC's lower case
+ * kept, so each candidate primer can be measured against the mask it sits on.
+ * That copy goes through the same exon flip, and the flip is where it can be
+ * lost: RC() maps every character it does not know to "N", lower-case bases
+ * included, so on a MINUS-strand gene the mask would arrive uppercase, the
+ * masked fraction would read 0, and every minus-strand gene would be silently
+ * exempt from the check - which is worse than not checking, because the chip's
+ * absence would be read as a clean primer. splice() therefore takes the flip
+ * as an argument and the mask travels through RCk(). */
+{
+  const {splice}=await import("../js/tabs/qpcr.js");
+  const {RC:RCp,RCk:RCpk}=await import("../js/bio/seq.js");
+  /* Lower case over the whole second exon, upper everywhere else, so the
+     spliced mask has a known masked fraction whichever strand it is read on:
+     exon lengths 5 + 30 + 40 + 5, the masked one being the 30. */
+  const up="ACGT".repeat(80);
+  const soft=up.slice(0,10)+up.slice(10,40).toLowerCase()+up.slice(40);
+  const ref={strand:"-",exonStarts:[0,10,200,310],exonEnds:[5,40,240,315],
+             cdsStart:0,cdsEnd:315};
+  const plain=splice({...ref,strand:"+"},up,0).mrna;
+  const want=30/plain.length;
+  for(const strand of ["+","-"]){
+    const r={...ref,strand};
+    const seq=splice(r,up,0).mrna, msk=splice(r,soft,0,RCpk).mrna;
+    ok(`the mask is spliced to the same length as the mRNA (${strand})`,
+       msk.length===seq.length,JSON.stringify({msk:msk.length,seq:seq.length}));
+    ok(`...and carries the masked exon through the flip (${strand})`,
+       Math.abs(PRIM.repeatFrac(msk)-want)<1e-9,
+       JSON.stringify({got:PRIM.repeatFrac(msk),want}));
+    ok(`...while the mRNA itself is untouched by the second splice (${strand})`,
+       seq===splice(r,up,0).mrna&&!/[acgtn]/.test(seq),seq.slice(0,20));
+  }
+  ok("...and the same mask through RC() would have been lost entirely",
+     PRIM.repeatFrac(splice(ref,soft,0,RCp).mrna)===0,"");
+  ok("splice still defaults to RC(), so every existing caller is unchanged",
+     splice(ref,up,0).mrna===splice(ref,up,0,RCp).mrna,"");
+}
+
 /* ---------------- a status line must be able to change language ---------
  * say() writes textContent and used to forget, so none of the 103 call sites
  * could be redrawn: the line telling you WHY a run produced nothing stayed in
@@ -5728,7 +5835,7 @@ ok("no tooltip has an empty English string",
              &&t.long&&t.long.fr&&t.long.en);});
   ok("every term is written in both languages, label, legend line and tooltip",
      miss.length===0,miss.join(", "));
-  const O={runMin:4,last5Max:3};
+  const O={runMin:4,last5Max:3,repRefuse:50};
   const same=keys.filter(k=>{const t=GTERMS[k];
     return t.short.fr===t.short.en||String(t.long.fr(O))===String(t.long.en(O));});
   ok("...and none is simply the same text twice, left untranslated",
@@ -5765,6 +5872,24 @@ ok("no tooltip has an empty English string",
      glegend(["run"],true,{run:7})[0].term);
   ok("an unknown key yields no chip rather than an empty coloured box",
      gchip("nope",true)==="",gchip("nope",true));
+  /* The repeat term carries a threshold into its tooltip, like the run term.
+     A threshold the caller forgot to pass prints "undefined" on screen, in
+     both languages, and no parity rule would catch it - they compare the two
+     texts against each other. */
+  const undef=keys.filter(k=>/undefined/.test(String(GTERMS[k].long.fr(O)))
+                           ||/undefined/.test(String(GTERMS[k].long.en(O))));
+  ok("no tooltip prints an undefined threshold",undef.length===0,undef.join(", "));
+  ok("the repeat term degrades to a generic label when no measurement is given",
+     /séquence répétée/.test(glegend(["repeat"],true)[0].term)
+       &&/repeat sequence/.test(glegend(["repeat"],false)[0].term),
+     glegend(["repeat"],true)[0].term);
+  ok("...and names the measured percentage when there is one",
+     glegend(["repeat"],true,{repeat:23})[0].term==="répétée 23 %"
+       &&glegend(["repeat"],false,{repeat:23})[0].term==="repeat 23%",
+     glegend(["repeat"],true,{repeat:23})[0].term);
+  ok("...and its tooltip quotes the refusal threshold the code applies",
+     String(GTERMS.repeat.long.fr({repRefuse:Math.round(PRIM.REPEAT_REFUSE*100)}))
+       .indexOf(String(Math.round(PRIM.REPEAT_REFUSE*100)))>=0,"");
 }
 
 

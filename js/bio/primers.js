@@ -62,6 +62,35 @@ const GAS_R=1.987, NA_M=0.05;
    wanted more to choose from. Past the independent set the extras are
    variants of the same amplicon, which the page already labels as such, so a
    higher ceiling costs nothing but offers a way out of an awkward window. */
+/* Repeat-masked bases, and why this file now counts them.
+ *
+ * UCSC serves soft-masked sequence: a base inside a RepeatMasker annotation
+ * comes back in lowercase. Measured on one 300 bp window of a human intron:
+ * 131 of 300. Every caller here used to do .toUpperCase() on arrival, so the
+ * annotation was downloaded on every search and thrown away one line later.
+ *
+ * What it cost: the Sanger tab offered a reverse primer whose twenty bases
+ * are an Alu - thirteen of them the consensus exactly - and an earlier run
+ * offered one matching the Alu consensus over all nineteen. An Alu is in the
+ * human genome about a million times, so such a primer has no annealing site,
+ * it has hundreds of thousands. That is precisely the mixed Sanger trace the
+ * tab's own warning describes, and nothing checked for it: the gates were
+ * length, Tm, GC, homopolymer and N.
+ *
+ * Two levels, because a repeat under the 5' end is not the same defect as a
+ * primer sitting inside one. HALF or more masked and the primer is refused;
+ * anything masked at all is reported, so the reader can weigh it.
+ */
+export const REPEAT_REFUSE=0.5;
+
+/** How much of this stretch RepeatMasker called repeat, as a fraction. Takes
+ *  the sequence WITH its original case - the whole point is the case. */
+export function repeatFrac(masked){
+  const s=String(masked||"");
+  if(!s.length) return 0;
+  return (s.match(/[acgtn]/g)||[]).length/s.length;
+}
+
 export const PAIRS_MAX=10, PAIRS_DEFAULT=3;
 
 export const PRIMER_NM=250;
@@ -153,10 +182,17 @@ export function endPenalty(a,b){
 export const TA_BOOST={q5:3, taq:1};
 export const taBoost=pol=>TA_BOOST[pol==="q5"?"q5":"taq"];
 
-export function primerStats(s,nM){
-  const tm=primerTm(s,nM), gc=GC(s), run=maxRun(s);
+/** `masked` is the same stretch with UCSC's case kept, when the caller has it.
+ *  Omitted, the repeat terms read 0 and nothing changes - which is what every
+ *  caller did before the masking was noticed. */
+export function primerStats(s,nM,masked){
+  const seq=String(s||"").toUpperCase();
+  const tm=primerTm(seq,nM), gc=GC(seq), run=maxRun(seq);
   const tmPref = tm>=TM_PREF[0] && tm<=TM_PREF[1];
-  const ok = s.length>=18 && s.length<=27 && tm>=TM_OK[0] && tm<=TM_OK[1]
-             && gc>=PRIMER_GC[0] && gc<=PRIMER_GC[1] && run<=5 && !/N/.test(s);
-  return {seq:s,tm,gc,run,clamp:gcClamp(s),last5:gcLast5(s),ok,tmPref};
+  const rep=masked==null?0:repeatFrac(masked);
+  const ok = seq.length>=18 && seq.length<=27 && tm>=TM_OK[0] && tm<=TM_OK[1]
+             && gc>=PRIMER_GC[0] && gc<=PRIMER_GC[1] && run<=5 && !/N/.test(seq)
+             && rep<REPEAT_REFUSE;
+  return {seq,tm,gc,run,clamp:gcClamp(seq),last5:gcLast5(seq),ok,tmPref,
+          rep,inRepeat:rep>0};
 }

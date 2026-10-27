@@ -2,7 +2,7 @@ import {$, relabelSay} from "./dom.js";
 import {L, qty, qtyEn} from "./i18n.js";
 import {G_POSSIBLE, G_TOO_LONG, TA_QPCR, TM_MARGIN} from "../bio/gdna.js";
 import {CATALOGUE, EXON_PAD, NMD_PENULT_NT, POS_FLAT} from "../bio/model.js";
-import {END_LAST5_MAX, END_RUN_MIN, PRIMER_GC, TA_BOOST, PRIMER_NM} from "../bio/primers.js";
+import {END_LAST5_MAX, END_RUN_MIN, PRIMER_GC, REPEAT_REFUSE, TA_BOOST, PRIMER_NM} from "../bio/primers.js";
 import {tipEntries} from "./glossary.js";
 import {GC_COMFORT, GC_SEVERE, NUC, T_RUN_FAIL, T_RUN_WARN} from "../bio/nucleases.js";
 import {CFD_MIN, VALIDATION, WEIGHTS} from "../bio/score.js";
@@ -244,7 +244,8 @@ const TIP={
    a term cannot mean one thing on the chip and another in the workbook. The
    thresholds travel from bio/primers.js through this call - glossary.js is in
    core/ and must not import from bio/. */
-Object.assign(TIP, tipEntries({runMin:END_RUN_MIN, last5Max:END_LAST5_MAX}));
+Object.assign(TIP, tipEntries({runMin:END_RUN_MIN, last5Max:END_LAST5_MAX,
+                              repRefuse:Math.round(REPEAT_REFUSE*100)}));
 
 export const tipEl=document.createElement("div");
 

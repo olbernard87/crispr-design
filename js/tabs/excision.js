@@ -123,7 +123,13 @@ export async function designExcision(){
     say("stE",(fr)=>fr?"Récupération des séquences introniques…":"Fetching intron sequences…");
     const winA=Math.max(0,target.start-1100), winB=target.end+1100;
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:winA,end:winB});
-    const dna=String(j.dna||"").toUpperCase();
+    /* UCSC serves the sequence soft-masked - lower case where RepeatMasker
+       called a repeat. The case is kept so a screening primer sitting inside
+       an Alu can be refused: the intronic flanks this tab prospects are far
+       richer in repeats than coding exons, so it matters more here than
+       anywhere else on the site. */
+    const soft=String(j.dna||"");
+    const dna=soft.toUpperCase();
 
     // Leave at least 80 nt of each intron so the hybrid intron still splices.
     const upLo=Math.max(prev.end+INTRON_KEEP, target.start-280), upHi=target.start-EXON_CLEAR;
@@ -241,12 +247,18 @@ export async function designExcision(){
      * AT-rich flank once the nearest-neighbour set was corrected.
      */
     const memo=new Map();
-    const stats=s=>{ let v=memo.get(s); if(v===undefined){ v=primerStats(s,primerNmNow()); memo.set(s,v); } return v; };
+    /* Keyed on the direction and the SOFT slice, not on the primer sequence:
+       the verdict now depends on the mask as well as on the bases, and the
+       mask slice read for a reverse primer is the same forward stretch as for
+       a forward one - so a key without the direction would hand a reverse
+       primer the forward primer's stats. */
+    const stats=(key,s,m)=>{ let v=memo.get(key); if(v===undefined){ v=primerStats(s,primerNmNow(),m); memo.set(key,v); } return v; };
     const fwdAt=end=>{
       const out=[];
       for(let e=end;e>end-260;e--) for(let Ln=18;Ln<=26;Ln++){
         const st=e-Ln+1; if(st-winA<0) continue;
-        const P=stats(dna.slice(st-winA,e-winA+1)); if(P.ok) out.push({P,st});
+        const m=soft.slice(st-winA,e-winA+1);
+        const P=stats("+"+m,dna.slice(st-winA,e-winA+1),m); if(P.ok) out.push({P,st});
       }
       return out;
     };
@@ -254,7 +266,8 @@ export async function designExcision(){
       const out=[];
       for(let s2=start;s2<start+260;s2++) for(let L2=18;L2<=26;L2++){
         const e2=s2+L2-1; if(e2-winA>=dna.length) continue;
-        const P=stats(RC(dna.slice(s2-winA,e2-winA+1))); if(P.ok) out.push({P,e2});
+        const m=soft.slice(s2-winA,e2-winA+1);
+        const P=stats("-"+m,RC(dna.slice(s2-winA,e2-winA+1)),m); if(P.ok) out.push({P,e2});
       }
       return out;
     };

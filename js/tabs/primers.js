@@ -37,7 +37,12 @@ export async function designPrimers(){
     clearNear("pGene");
     const winA=Math.max(0,loc.start-SANGER_PAD), winB=loc.end+SANGER_PAD;
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:winA,end:winB});
-    const dna=String(j.dna||"").toUpperCase();
+    /* The case is kept, not thrown away: UCSC soft-masks repeats, and a
+       primer sitting in one has hundreds of thousands of annealing sites
+       rather than one. `dna` stays uppercase for everything that reads bases;
+       `soft` is the same string with RepeatMasker's verdict still in it. */
+    const soft=String(j.dna||"");
+    const dna=soft.toUpperCase();
     /* The nuclease is not asked for on this tab: it is read off the pasted
        spacer's length and the PAM in its flank. Refuses rather than falling
        back on SpCas9 - a wrong enzyme would place the cut, and this tab
@@ -67,7 +72,7 @@ export async function designPrimers(){
         const st=e-L+1;
         if(st<0) continue;
         if(!(e<gA||st>gB)) continue;
-        const p=primerStats(dna.slice(st,e+1),primerNmNow());
+        const p=primerStats(dna.slice(st,e+1),primerNmNow(),soft.slice(st,e+1));
         if(p.ok){ p.start=st; p.end=e; cands.push(p); }
       }
     }
@@ -78,7 +83,10 @@ export async function designPrimers(){
         const b=a+L-1;
         if(b>=dna.length) continue;
         if(!(b<gA||a>gB)) continue;
-        const p=primerStats(RC(dna.slice(a,b+1)),primerNmNow());
+        /* RC() of the uppercase stretch for the sequence, the masked
+           stretch unreversed for the repeat fraction: reversing it would
+           change nothing but cost a complement table. */
+        const p=primerStats(RC(dna.slice(a,b+1)),primerNmNow(),soft.slice(a,b+1));
         if(p.ok){ p.start=a; p.end=b; revs.push(p); }
       }
     }
@@ -245,7 +253,8 @@ export function renderPrimers(){
       <td class="num-c">${pr.tm.toFixed(1)}</td>
       <td class="num-c">${pr.gc.toFixed(0)}</td>
       <td>${chip(pr.clamp?"clamp":"noclamp",fr)}
-          ${pr.run>=END_RUN_MIN?chip("run",fr,pr.run):""}</td></tr>`;
+          ${pr.run>=END_RUN_MIN?chip("run",fr,pr.run):""}
+          ${pr.inRepeat?chip("repeat",fr,Math.round(pr.rep*100)):""}</td></tr>`;
     return `<div class="panel" style="margin-top:14px;background:var(--bg)">
       <h3 style="font-size:14px;margin-bottom:9px">
         <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font:inherit">

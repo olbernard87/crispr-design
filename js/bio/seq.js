@@ -1,5 +1,15 @@
 export const RC=s=>s.split("").reverse().map(c=>({A:"T",T:"A",G:"C",C:"G",N:"N"}[c]||"N")).join("");
 
+/* The same, with UCSC's soft-masking kept. RC() normalises case away - every
+   character it does not know becomes "N", lower-case bases included - which
+   is exactly what the repeat check needs to survive. A mask track therefore
+   cannot ride through RC(); it rides through this. Only the case matters to
+   repeatFrac, but complementing properly costs nothing and keeps the string a
+   real sequence. */
+export const RCk=s=>s.split("").reverse()
+  .map(c=>({A:"T",T:"A",G:"C",C:"G",N:"N",
+            a:"t",t:"a",g:"c",c:"g",n:"n"}[c]||"N")).join("");
+
 export const GC=s=>100*((s.match(/[GC]/g)||[]).length)/s.length;
 
 /* Bae 2014 microhomology out-of-frame score, Supplementary File 1.

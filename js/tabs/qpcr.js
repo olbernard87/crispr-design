@@ -10,7 +10,7 @@ import {ARM_5P_MIN, ARM_BLOCK, ARM_PRIMES, TA_QPCR, TM_MARGIN,
    without closing a cycle. */
 export {ARM_5P_MIN, ARM_BLOCK, ARM_PRIMES, TA_QPCR, TM_MARGIN,
         badGdna, gVerdict, gWords, gdnaCall};
-import {RC} from "../bio/seq.js";
+import {RC, RCk} from "../bio/seq.js";
 import {chip, legend as glLegend} from "../core/glossary.js";
 import {END_RUN_MIN} from "../bio/primers.js";
 import {identifySite} from "../bio/nucleases.js";
@@ -25,7 +25,11 @@ import {fitCols, glossaryBlock, paintSheet} from "../io/export.js";
    tools/synth-gene.mjs carries a spliceMine() that reproduces this function,
    and a test against that copy proves only the copy - which is how the
    minus-strand placeholder bug above survived unseen. */
-export function splice(ref,dna,winA){
+/* `rc` is how a minus-strand exon is flipped. It defaults to RC(), which is
+   what the real mRNA wants; the repeat mask is spliced through the same
+   function with RCk() so UCSC's lower case is not flattened on the way. */
+export function splice(ref,dna,winA,rc){
+  const RCx=rc||RC;
   const es=String(ref.exonStarts).split(",").filter(x=>x!=="").map(Number);
   const ee=String(ref.exonEnds).split(",").filter(x=>x!=="").map(Number);
   const minus=ref.strand==="-";
@@ -33,7 +37,7 @@ export function splice(ref,dna,winA){
   let mrna="", junc=[], blocks=[], acc=0;
   idx.forEach((k,n)=>{
     let seg=dna.slice(es[k]-winA,ee[k]-winA);
-    if(minus) seg=RC(seg);
+    if(minus) seg=RCx(seg);
     blocks.push({exon:n+1,gStart:es[k],gEnd:ee[k],mStart:acc,mEnd:acc+seg.length-1,len:seg.length});
     acc+=seg.length; mrna+=seg;
     if(n<idx.length-1){
@@ -67,8 +71,8 @@ export function splice(ref,dna,winA){
       const at=i=>dna.charAt(i)||"N";          // one placeholder, both strands
       let contL="", contR="";
       for(let i=0;i<CONT;i++){
-        contL+=minus?RC(at(ee[nx]-winA+i)):at(es[nx]-winA-1-i);
-        contR+=minus?RC(at(es[k]-winA-1-i)):at(ee[k]-winA+i);
+        contL+=minus?RCx(at(ee[nx]-winA+i)):at(es[nx]-winA-1-i);
+        contR+=minus?RCx(at(es[k]-winA-1-i)):at(ee[k]-winA+i);
       }
       junc.push({at:acc,leftExon:n+1,rightExon:n+2,intron,contL,contR});
     }
@@ -147,8 +151,11 @@ export function locatePair(mrna,F,R){
 /* The same measurement the design path makes, on a pair that was handed to us.
  * `dna` is optional and only sharpens the diagnosis: a primer absent from the
  * mRNA but present in the gene's genomic window is intronic, which is a very
- * different problem from a wrong gene. */
-export function verifyPair(T,F,R,dna){
+ * different problem from a wrong gene.
+ * `msk` is the mRNA with UCSC's soft-masking kept, same length and same
+ * coordinates; omitted, the repeat terms read 0, which is what every caller
+ * did before the masking was noticed. */
+export function verifyPair(T,F,R,dna,msk){
   const loc=locatePair(T.mrna,F,R);
   if(loc.error){
     if((loc.error==="fwdMissing"||loc.error==="revMissing")&&dna){
@@ -163,7 +170,9 @@ export function verifyPair(T,F,R,dna){
   /* No junction anywhere between or under the primers: the pair sits inside a
      single exon, so genomic DNA gives a product of the SAME length. gWords
      reaches that conclusion from gSize === amp on its own. */
-  return {F:primerStats(F,primerNmNow()),R:primerStats(R,primerNmNow()),amp,fs,re,
+  const mF=msk?String(msk).slice(fs,fEnd+1):null;
+  const mR=msk?String(msk).slice(rs,re+1):null;
+  return {F:primerStats(F,primerNmNow(),mF),R:primerStats(R,primerNmNow(),mR),amp,fs,re,
           noJunction:!G,
           J:G?G.J:null, spanning:G?G.spanning:false,
           arm3:G?G.arm3:null, run3:G?G.run3:null, tmRun:G?G.tmRun:null,
@@ -303,8 +312,15 @@ export async function designQpcr(){
     clearNear("qGene");
     const m=buildExonModel(tx), ref=m.ref;
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:a,end:b});
-    const dna=String(j.dna||"").toUpperCase();
+    /* UCSC serves the sequence SOFT-MASKED: lower case where RepeatMasker
+       called a repeat. The site used to uppercase it on arrival and throw that
+       away, so a primer sitting inside an Alu looked like any other. The case
+       is kept here and spliced alongside the mRNA, so each candidate can be
+       measured against the mask it actually sits on. */
+    const soft=String(j.dna||"");
+    const dna=soft.toUpperCase();
     const T=splice(ref,dna,a);
+    const msk=splice(ref,soft,a,RCk).mrna;
     /* Nuclease inferred from the spacer itself, as on the Sanger tab. */
     const site=identifySite(dna,spacer);
     if(!site.ok){
@@ -317,7 +333,7 @@ export async function designQpcr(){
     const mr=T.mrna;
     say("stQ",(fr)=>fr?"Calcul des amorces…":"Computing primers…");
 
-    const mk=(s)=>primerStats(s,primerNmNow());
+    const mk=(s,m)=>primerStats(s,primerNmNow(),m);
     /* A reverse primer depends only on where it ends and how long it is, not
      * on the forward primer it is being paired with - yet it was being rebuilt
      * and re-measured inside the innermost loop, so the same few thousand
@@ -332,7 +348,7 @@ export async function designQpcr(){
         v=[];
         for(let rl=Q_LEN_MIN;rl<=Q_LEN_MAX;rl++){
           const rs=re-rl+1; if(rs<0) continue;
-          const P=mk(RC(mr.slice(rs,re+1)));
+          const P=mk(RC(mr.slice(rs,re+1)),msk.slice(rs,re+1));
           if(P.ok&&P.tm>=Q_TM_MIN&&P.tm<=Q_TM_MAX) v.push({P,rs});
         }
         revCache[re]=v;
@@ -358,7 +374,7 @@ export async function designQpcr(){
     for(let fs=lo;fs<mr.length-Q_ROOM;fs++){
       for(let fl=Q_LEN_MIN;fl<=Q_LEN_MAX;fl++){
         gate.fwdTried++;
-        const F2=mk(mr.slice(fs,fs+fl));
+        const F2=mk(mr.slice(fs,fs+fl),msk.slice(fs,fs+fl));
         if(!F2.ok||F2.tm<Q_TM_MIN||F2.tm>Q_TM_MAX) continue;
         gate.fwdOk++;
         for(let amp=Q_AMP_MIN;amp<=Q_AMP_MAX;amp++){
@@ -511,7 +527,7 @@ export function renderQpcr(){
        Same measurement, same chips, same tooltips. */
     const row=(lab,pr)=>`<tr><td><b>${lab}</b></td><td class="seq" style="white-space:normal">${pr.seq}</td>
       <td class="num-c">${pr.seq.length}</td><td class="num-c">${pr.tm.toFixed(1)}</td><td class="num-c">${pr.gc.toFixed(0)}</td>
-      <td>${chip(pr.clamp?"clamp":"noclamp",fr)} ${pr.run>=END_RUN_MIN?chip("run",fr,pr.run):""}</td></tr>`;
+      <td>${chip(pr.clamp?"clamp":"noclamp",fr)} ${pr.run>=END_RUN_MIN?chip("run",fr,pr.run):""} ${pr.inRepeat?chip("repeat",fr,Math.round(pr.rep*100)):""}</td></tr>`;
     return `<div class="panel" style="margin-top:14px;background:var(--bg)">
       <h3 style="font-size:14px;margin-bottom:9px;display:flex;align-items:center;gap:8px">
         <label style="display:inline-flex;align-items:center;gap:6px;font-weight:600;cursor:pointer">
@@ -605,11 +621,11 @@ export function renderQpcr(){
        disagree about whether a pair discriminates genomic DNA. */
     const verdict=p=>gWords(p,fr);
     const head=fr
-      ?["Paire","Statut","Amorce","Nom à commander","Séquence 5′→3′","Longueur nt","Tm °C","GC %","Extrémité 3′","Plus longue répétition","ΔTm °C",
+      ?["Paire","Statut","Amorce","Nom à commander","Séquence 5′→3′","Longueur nt","Tm °C","GC %","Extrémité 3′","Plus longue répétition","Séquence répétée (%)","ΔTm °C",
         "Amplicon ADNc pb","Jonction exons","Type de chevauchement","Bras 3′ au-delà de la jonction nt",
         "Appariement 3′ mesuré sur le génome nt","Tm de l'appariement 3′ °C","Produit ADN génomique pb","Verdict ADN génomique",
         "En aval de la coupure nt","Échelle","Purification"]
-      :["Pair","Status","Primer","Name to order","Sequence 5′→3′","Length nt","Tm °C","GC %","3′ end","Longest run","ΔTm °C",
+      :["Pair","Status","Primer","Name to order","Sequence 5′→3′","Length nt","Tm °C","GC %","3′ end","Longest run","Repeat sequence (%)","ΔTm °C",
         "cDNA amplicon bp","Exon junction","Spanning type","3′ arm past the junction nt",
         "measured 3′ match on the genome nt","3′ match Tm °C","gDNA product bp","gDNA verdict",
         "Downstream of cut nt","Scale","Purification"];
@@ -628,15 +644,18 @@ export function renderQpcr(){
       const sk=i===0?"reco":(p.independent?"fallback":"variant");
       [["FORWARD",p.F,"F"],["REVERSE",p.R,"R"]].forEach(([lab,pr,sfx])=>{
         const hot=pr.run>=END_RUN_MIN;
+        const rp=Math.round((pr.rep||0)*100), inRep=rp>0;
         rows.push([i+1,term(note(sk)),lab,`${Q.gene}_qPCR${i+1}_${sfx}`,pr.seq,pr.seq.length,
           +pr.tm.toFixed(1),+pr.gc.toFixed(0),
-          term(note(pr.clamp?"clamp":"noclamp")),hot?term(note("run"),pr.run):pr.run,+dTm,p.amp,
+          term(note(pr.clamp?"clamp":"noclamp")),hot?term(note("run"),pr.run):pr.run,
+          inRep?term(note("repeat"),rp):rp,+dTm,p.amp,
           `${p.J.leftExon}-${p.J.rightExon}`,span,p.arm3==null?"":p.arm3,
           p.run3==null?"":p.run3,p.tmRun==null?"":+p.tmRun.toFixed(1),gp,verdict(p),
           p.dCut==null?"":p.dCut,"25 nmol",fr?"Dessalé standard":"Standard desalting"]);
         paint.push({r,c:1,level:sk==="reco"?"pass":(sk==="fallback"?"mut":"warn")},
                    {r,c:8,level:pr.clamp?"pass":"mut"});
         if(hot) paint.push({r,c:9,level:"warn"});
+        if(inRep) paint.push({r,c:10,level:"warn"});
         r++;
       });
     });
@@ -659,7 +678,7 @@ export function renderQpcr(){
       [fr?"Date":"Date",today()]];
     const wb=XLSX.utils.book_new();
     const body=rows.concat(ctx);
-    const gl=glossaryBlock(used,fr,body.length);
+    const gl=glossaryBlock(used,fr,body.length,{run:null,repeat:null});
     const aoa=body.concat(gl.rows);
     const ws=XLSX.utils.aoa_to_sheet(aoa);
     ws["!cols"]=fitCols(aoa);
@@ -791,9 +810,10 @@ export async function verifyPrimers(){
     clearNear("vGene");
     const m=buildExonModel(tx), ref=m.ref;
     const j=await jget("/getData/sequence",{genome:species,chrom:loc.chrom,start:a,end:b});
-    const dna=String(j.dna||"").toUpperCase();
+    const soft=String(j.dna||"");
+    const dna=soft.toUpperCase();
     const T=splice(ref,dna,a);
-    const V=verifyPair(T,F,R,dna);
+    const V=verifyPair(T,F,R,dna,splice(ref,soft,a,RCk).mrna);
     say("stV","");
     /* The outcome is STORED whether it succeeded or failed, and rendered from
        that store - the error included. Keeping only successes there left the

@@ -174,8 +174,8 @@ function sanger(fr){
      dropped. Each lands beside the primer it describes and is filled in its
      chip colour, with a legend at the foot saying what the words mean. */
   const hdr=fr
-   ?["Paire","Statut","Sens","Séquence 5'->3'","Longueur","Tm (°C)","GC %","Extrémité 3'","Plus longue répétition","Amplicon (pb)","Coupure depuis F (pb)","Hybridation (°C)"]
-   :["Pair","Status","Direction","Sequence 5'->3'","Length","Tm (°C)","GC %","3' end","Longest run","Amplicon (bp)","Cut from F (bp)","Annealing (°C)"];
+   ?["Paire","Statut","Sens","Séquence 5'->3'","Longueur","Tm (°C)","GC %","Extrémité 3'","Plus longue répétition","Séquence répétée (%)","Amplicon (pb)","Coupure depuis F (pb)","Hybridation (°C)"]
+   :["Pair","Status","Direction","Sequence 5'->3'","Length","Tm (°C)","GC %","3' end","Longest run","Repeat sequence (%)","Amplicon (bp)","Cut from F (bp)","Annealing (°C)"];
   /* Only the ticked pairs, and numbered as they are on screen: filtering
      with the loop index would renumber pair 3 as pair 1 in the file, so the
      workbook and the page would disagree about which oligo is which. */
@@ -192,16 +192,22 @@ function sanger(fr){
     const sk=i===0?"reco":(P.independent?"fallback":"variant");
     [["FORWARD",p.F,p.toCut],["REVERSE",p.R,""]].forEach(([lab,pr,cut])=>{
       const ck=pr.clamp?"clamp":"noclamp", hot=pr.run>=END_RUN_MIN;
+      /* RepeatMasker's verdict, in the file as on the screen: a primer inside
+         an Alu is the commonest reason a pair with perfect Tm never gives one
+         band, and a workbook that dropped it could not explain the failure. */
+      const rp=Math.round((pr.rep||0)*100), inRep=rp>0;
       rows.push([i+1,term(note(sk)),lab,pr.seq,pr.seq.length,d1(pr.tm),n1(pr.gc),
-                 term(note(ck)),hot?term(note("run"),pr.run):pr.run,p.amp,cut,ta]);
+                 term(note(ck)),hot?term(note("run"),pr.run):pr.run,
+                 inRep?term(note("repeat"),rp):rp,p.amp,cut,ta]);
       paint.push({r,c:1,level:sk==="reco"?"pass":(sk==="fallback"?"mut":"warn")},
                  {r,c:7,level:pr.clamp?"pass":"mut"});
       if(hot) paint.push({r,c:8,level:"warn"});
+      if(inRep) paint.push({r,c:9,level:"warn"});
       r++;
     });
   });
   const aoa=ctx.concat([hdr],rows);
-  const gl=glossaryBlock(used,fr,aoa.length,{run:null});
+  const gl=glossaryBlock(used,fr,aoa.length,{run:null,repeat:null});
   return {aoa:aoa.concat(gl.rows), paint:paint.concat(gl.paint),
           sheet:fr?"Primers Sanger":"Sanger primers",
           file:`${P.gene}_sanger_primers_${P.species}.xlsx`, status:"stP"};
