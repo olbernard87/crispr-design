@@ -123,6 +123,19 @@ await pg.evaluate(async()=>{
 });
 const spacers=await pg.evaluate(()=>(window.__crisprDesign.S.guides||[]).filter(g=>!g.fails.length).slice(0,8).map(g=>g.spacer+g.pam));
 add("the fixture produced guides to rank",spacers.length>=4,spacers.length);
+{
+  const c=await pg.evaluate(async()=>{
+    const s3=document.getElementById("s3"), b=s3.querySelector(":scope > .panel > .step-toggle");
+    const folded=s3.classList.contains("collapsed")&&b.getAttribute("aria-expanded")==="false"
+                 &&getComputedStyle(document.getElementById("guideWell")).display==="none";
+    b.click(); await new Promise(r=>setTimeout(r,60));
+    const opened=!s3.classList.contains("collapsed")&&getComputedStyle(document.getElementById("guideWell")).display!=="none";
+    b.click();
+    return {folded,opened,s4:!document.getElementById("s4").classList.contains("off")};
+  });
+  add("the candidate guides (step 3) are folded once the exon is chosen, the next step is live",c.folded&&c.s4,c);
+  add("...and one click on its chevron opens the list",c.opened,c);
+}
 
 /* The exact header crispr-design writes, French and English (io/export.js
    tableRows). Both must be refused: the user's language decides which one is
@@ -177,6 +190,105 @@ const good=await rank(REAL);
 add("a genuine CRISPOR table still ranks",good.ranked>0,good);
 add("...and opens the final step",good.step5on,good);
 
+/* STEPS 6-8. Reported: the final table listed every guide although three were
+   asked for, and checking a guide, then designing its Sanger and RT-qPCR
+   primers, meant leaving the page for three tabs. Now the three chosen guides
+   are shown, the others on request, and choosing one opens the guide check,
+   then the two optional primer steps, in the same page. */
+{
+  const ev=(f,...a)=>pg.evaluate(f,...a);
+  const wait=ms=>pg.waitForTimeout(ms);
+  const top=await ev(()=>{
+    const S=window.__crisprDesign.S, rows=[...document.querySelectorAll("#finalWell tbody tr")];
+    const b=document.getElementById("finalBackup");
+    return {rows:rows.length,n:S.cfg.n,ranked:S.final.filter(g=>g.finalRank).length,
+            allTop:rows.every(r=>/Choix|Choice/.test(r.textContent)),btn:b?b.textContent.trim():null,
+            s6:document.getElementById("s6").hidden};
+  });
+  add("only the guides asked for are listed, the other ranked ones on demand",
+      top.ranked>top.n&&top.rows===top.n&&top.allTop&&!!top.btn&&top.btn.includes(String(top.ranked-top.n)),top);
+  add("...and the steps after the ranking are not there until a guide is chosen",top.s6===true,top);
+  const all=await ev(async()=>{
+    document.getElementById("finalBackup").click(); await new Promise(r=>setTimeout(r,120));
+    const n1=document.querySelectorAll("#finalWell tbody tr").length;
+    document.getElementById("finalBackup").click(); await new Promise(r=>setTimeout(r,120));
+    return {open:n1,closed:document.querySelectorAll("#finalWell tbody tr").length};
+  });
+  add("...one click lists every ranked guide, a second folds them again",
+      all.open===top.ranked&&all.closed===top.n,all);
+
+  const pick=async idx=>ev(async idx=>{
+    const b=[...document.querySelectorAll("#finalWell button[data-pick]")][idx];
+    const sp=b.dataset.pick; b.click(); await new Promise(r=>setTimeout(r,700));
+    const S=window.__crisprDesign.S, $=id=>document.getElementById(id);
+    return {sp,sel:S.sel,s6:!$("s6").hidden,s7:!$("s7").hidden,s8:!$("s8").hidden,
+            in6:!!document.querySelector("#vHost6 #revOut"),revSeq:$("revSeq").value,
+            picked:[...document.querySelectorAll("#finalWell tr.picked")].map(r=>r.dataset.pick),
+            home:!!document.querySelector("#viewGuide #revOut"),
+            add7:!$("add7row").hidden,add8:!$("add8row").hidden,warn:$("switchWarn").textContent.trim()};
+  },idx);
+  const p0=await pick(0);
+  add("choosing a guide opens step 6 in the same page, with the guide check inside it",
+      p0.sel===p0.sp&&p0.s6&&p0.in6&&!p0.home,p0);
+  add("...fills the guide in for the analysis, and marks the row",p0.revSeq===p0.sp&&p0.picked.join()===p0.sp,p0);
+  add("...and offers steps 7 and 8 without running them",p0.s7&&p0.s8&&p0.add7&&p0.add8,p0);
+  /* Another guide, nothing designed yet: nothing to lose, so no question. */
+  const p1=await pick(1);
+  add("changing guide while steps 7 and 8 hold nothing switches at once, with no warning",
+      p1.sel===p1.sp&&p1.sp!==p0.sp&&p1.warn==="",p1);
+
+  const made=await ev(async()=>{
+    const S=window.__crisprDesign.S, $=id=>document.getElementById(id);
+    $("add7").click();
+    for(let i=0;i<150&&!(S.primers&&S.primers.picked);i++) await new Promise(r=>setTimeout(r,100));
+    $("add8").click();
+    for(let i=0;i<150&&!(S.qpcr&&(S.qpcr.picked||S.qpcr.okJunc));i++) await new Promise(r=>setTimeout(r,100));
+    await new Promise(r=>setTimeout(r,300));
+    return {p:!!(S.primers&&S.primers.picked&&S.primers.picked.length),q:!!S.qpcr,
+            in7:!!document.querySelector("#vHost7 #pOut"),in8:!!document.querySelector("#vHost8 #qOut"),
+            text7:$("pOut").textContent.length,text8:$("qOut").textContent.length,
+            seq7:$("pSeq").value===S.sel,seq8:$("qSeq").value===S.sel};
+  });
+  add("adding step 7 then step 8 designs both in the page, for the chosen guide",
+      made.p&&made.q&&made.in7&&made.in8&&made.text7>50&&made.text8>50&&made.seq7&&made.seq8,made);
+  const w1=await ev(async()=>{
+    const S=window.__crisprDesign.S, $=id=>document.getElementById(id);
+    const keep=S.sel, other=[...document.querySelectorAll("#finalWell button[data-pick]")].map(b=>b.dataset.pick).find(x=>x!==keep);
+    document.querySelector(`#finalWell tr[data-pick="${other}"]`).children[2].click();
+    await new Promise(r=>setTimeout(r,200));
+    const t=$("switchWarn").textContent;
+    const r1={sel:S.sel===keep,warn:/7/.test(t)&&/8/.test(t),yes:!!$("swYes"),no:!!$("swNo"),primers:!!S.primers};
+    if($("swNo")) $("swNo").click(); await new Promise(r=>setTimeout(r,100));
+    return {...r1,keptSel:S.sel===keep,keptData:!!S.primers&&!!S.qpcr,gone:$("switchWarn").textContent.trim()==="",other};
+  });
+  add("choosing another guide when steps 7 and 8 hold results asks first, and changes nothing yet",
+      w1.sel&&w1.warn&&w1.yes&&w1.no&&w1.primers,w1);
+  add("...'keep' leaves the guide and both results as they were",w1.keptSel&&w1.keptData&&w1.gone,w1);
+  const w2=await ev(async()=>{
+    const S=window.__crisprDesign.S, $=id=>document.getElementById(id);
+    const other=[...document.querySelectorAll("#finalWell button[data-pick]")].map(b=>b.dataset.pick).find(x=>x!==S.sel);
+    document.querySelector(`#finalWell tr[data-pick="${other}"]`).children[2].click();
+    await new Promise(r=>setTimeout(r,150));
+    if($("swYes")) $("swYes").click(); await new Promise(r=>setTimeout(r,700));
+    return {sel:S.sel===other,primers:S.primers,qpcr:S.qpcr,pOut:$("pOut").innerHTML.length,qOut:$("qOut").innerHTML.length,
+            add7:!$("add7row").hidden,add8:!$("add8row").hidden,in6:!!document.querySelector("#vHost6 #revOut"),
+            home7:!!document.querySelector("#viewPrimers #pOut"),revSeq:$("revSeq").value===other};
+  });
+  add("'change guide' erases steps 7 and 8 and runs the check on the new guide",
+      w2.sel&&w2.primers===null&&w2.qpcr===null&&w2.pOut===0&&w2.qOut===0&&w2.add7&&w2.add8&&w2.in6&&w2.home7&&w2.revSeq,w2);
+  /* The panels are the tabs' own: opening a tab must give them back. */
+  const tabs=await ev(async()=>{
+    const $=id=>document.getElementById(id), q=s=>!!document.querySelector(s);
+    document.querySelector('[data-tab="guide"]').click(); await new Promise(r=>setTimeout(r,150));
+    const away={revHome:q("#viewGuide #revOut"),none:document.querySelectorAll(".embedded").length===0,formShown:getComputedStyle($("revSeq").closest("label")).display!=="none"};
+    document.querySelector('[data-tab="design"]').click(); await new Promise(r=>setTimeout(r,150));
+    return {...away,back:q("#vHost6 #revOut")};
+  });
+  add("opening the Guide check tab gives it back its panel, form included; Design takes it again",
+      tabs.revHome&&tabs.none&&tabs.formShown&&tabs.back,tabs);
+  await ev(async()=>{ document.querySelector("#finalWell tr.picked"); });
+}
+
 /* The final table folds its rejected rows away. Reported on HMMR exon 7: three
    ranked guides and twelve written off by the off-target gate, so the answer
    sat in the first three rows under four screens of red. A table where half the
@@ -194,10 +306,11 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
     return {rows:rows.length, dead:rows.filter(t=>t.classList.contains("dead")).length,
             btn:b?b.textContent.trim():null,
             ranked:(window.__crisprDesign.S.final||[]).filter(g=>g.finalRank).length,
+            n:window.__crisprDesign.S.cfg.n,
             out:(window.__crisprDesign.S.final||[]).filter(g=>g.gateFail||g.notScored).length};
   });
   add("rejected guides are not shown by default",folded.dead===0,folded);
-  add("...while every ranked guide still is",folded.rows===folded.ranked,folded);
+  add("...nor are the reserves: only the guides asked for are",folded.rows===Math.min(folded.ranked,folded.n),folded);
   add("...and a button says how many are folded away",
       !!folded.btn&&folded.btn.includes(String(folded.out)),folded);
   const opened=await pg.evaluate(async()=>{

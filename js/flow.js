@@ -10,6 +10,7 @@ import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "./data/ucsc.js
 import {applyDomains, fetchDomains} from "./data/uniprot.js";
 import {annotate, fetchContext} from "./data/variants.js";
 import {renderMap} from "./ui/map.js";
+import {toggleStep} from "./ui/steps.js";
 import {renderCrispor, renderExons, renderFinal, renderGuides} from "./ui/render.js";
 import {SORT} from "./ui/sort.js";
 
@@ -245,6 +246,12 @@ export async function chooseExon(n){
     if(!kept){say("st3",(fr)=>F().noGuide,true);renderGuides();setStep(3);return;}
     renderGuides();say("st3",(fr)=>F().guides(kept,hits.length));
     renderCrispor();setStep(4);
+    /* The candidate list is a working table the reader rarely needs: what
+       matters next is the CRISPOR step, and 14 unranked rows pushed it three
+       screens down. Folded once the guides exist, one click on the chevron
+       opens it. Not folded when there are none: that step then carries the
+       message saying why, which must stay in view. */
+    toggleStep($("s3"),false);
   }catch(err){
     say("st2",(fr)=>F().net+" ("+err.message+")",true);
     /* Redraw step 4. Nothing on the failure path touched it, so it kept the
