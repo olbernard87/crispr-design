@@ -294,6 +294,8 @@ export function parseCrispor(rawIn){
     });
   }
   SORT.final=null;
+  /* A new ranking can drop or reorder the guide chosen from the previous one. */
+  document.dispatchEvent(new CustomEvent("validate:reset"));
   S.final=out;renderFinal();setStep(5);
   /* The ranking changes which guide is "the best one": before the CRISPOR file
      it is the first that passes the local gates, after it the one ranked n° 1.

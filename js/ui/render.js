@@ -580,7 +580,16 @@ export function renderFinal(){
   const sortedF=sortRows("final",S.final);
   const isOut=setAside;          // one predicate, from bio/score.js
   const outRows=sortedF.filter(isOut);
-  const body=(S.finalShowOut?sortedF:sortedF.filter(g=>!isOut(g))).map(g=>{
+  /* Only the guides the reader asked for are shown by default. A final table
+     lists every guide that survived the gate - 14 on HMMR exon 7 - and the 3
+     chosen sat in the first rows with eleven reserves below, which is what the
+     reader scrolled past to get to the next step. The reserves and the
+     rejected ones are folded, each behind its own button, and none of it is
+     removed: the exports read S.final, not the rows drawn here. */
+  const isTopG=g=>!!(g.finalRank&&g.finalRank<=S.cfg.n);
+  const backRows=sortedF.filter(g=>!isOut(g)&&!isTopG(g));
+  const rows=sortedF.filter(g=>isOut(g)?S.finalShowOut:(isTopG(g)||S.finalShowBackup));
+  const body=rows.map(g=>{
     const top=g.finalRank&&g.finalRank<=S.cfg.n;
     const out=setAside(g);
     // The reason rides on the verdict chip itself, keyboard-reachable like the
@@ -607,7 +616,8 @@ export function renderFinal(){
        facts. Nothing is dropped silently: when the chip cannot show them all
        it says how many it is holding back. */
     const ctxc=ctxChips(g,fr);
-    return `<tr class="${out?"dead":(top?"sel":"")}">
+    const picked=!out&&g.spacer===S.sel;
+    return `<tr class="${out?"dead":(top?"sel":"")}${picked?" picked":""}${out?"":" pickable"}"${out?"":` data-pick="${g.spacer}"`}>
       <td class="num-c">${g.finalRank||"—"}${g.tier&&S.tieMax>1?`<span class="chip c-mut" style="margin-left:5px" data-tip="${esc(fr?`Niveau ${g.tier}. Les guides d'un même niveau sont séparés par moins de ${TIER_NOISE} points sur 100, ce qui est en dessous de la résolution des prédicteurs : leur ordre relatif n'est pas une information. Mesuré sur un exon réel (tools/sensitivity.mjs, graine fixe, 4 000 tirages) : en faisant varier d'un quart les pondérations du score, l'ordre de deux guides séparés de moins de deux points s'inverse dans 17 % des tirages, 7 % entre deux et quatre points, 2 % entre quatre et six, et plus aucune inversion au-delà de huit points. L'identité du guide classé premier change dans 52 % des tirages, alors que l'ensemble des guides retenus, lui, ne bouge jamais (0 %). Choisissez à l'intérieur d'un niveau sur un autre critère — position dans l'exon, variants, répétitions, facilité de validation.`:`Tier ${g.tier}. Guides in the same tier are separated by less than ${TIER_NOISE} points out of 100, below the resolution of the predictors: their relative order is not information. Measured on a real exon (tools/sensitivity.mjs, fixed seed, 4,000 draws): varying the score's weights by a quarter flips the order of two guides less than two points apart in 17 % of draws, 7 % between two and four points, 2 % between four and six, and none at all beyond eight points. Which guide ranks first changes in 52 % of draws, while the set of kept guides never moves (0 %). Choose within a tier on another criterion — position in the exon, variants, repeats, ease of validation.`)}" tabindex="0">T${g.tier}</span>`:""}</td>
       <td class="num-c"><b>${g.notScored?"—":g.S.toFixed(1)}</b></td>
       <td class="seq">${g.needG?'<span style="color:var(--warn)">g</span>':''}${g.spacer}</td>
@@ -617,10 +627,8 @@ export function renderFinal(){
       <td class="num-c">${g.fs==null?(g.fsPending?"…":"—"):g.fs.toFixed(0)}</td>
       <td class="num-c">${g.mm?g.mm.join("/"):(g.offTotal!=null?"Σ "+g.offTotal:"—")}</td>
       <td class="wrapv">${v}${ctxc?" "+ctxc:""}</td>
-      <td class="num-c">${out?"":`<button class="mini-btn" data-handoff="sanger" data-seq="${g.spacer}" type="button"
-          title="${fr?"Dessiner les primers Sanger pour ce guide":"Design the Sanger primers for this guide"}">Sanger</button>
-        <button class="mini-btn" data-handoff="qpcr" data-seq="${g.spacer}" type="button"
-          title="${fr?"Dessiner les amorces RT-qPCR pour ce guide":"Design the RT-qPCR primers for this guide"}">qPCR</button>`}</td></tr>`;
+      <td class="num-c">${out?"":`<button class="mini-btn pick${picked?" on":""}" data-pick="${g.spacer}" type="button" aria-pressed="${picked}"
+          title="${fr?"Vérifier ce guide, puis concevoir ses amorces Sanger et RT-qPCR plus bas":"Check this guide, then design its Sanger and RT-qPCR primers below"}">${picked?(fr?"Choisi":"Chosen"):(fr?"Valider":"Validate")}</button>`}</td></tr>`;
   }).join("");
   const hk=["f.rank","f.S","g.spacer","g.pam","g.strand","f.rs2","f.cfd","f.mit","g.oof","f.fs","f.mm","f.verdict","f.handoff"];
   // Verdict is the one column whose width is driven by data (paralogue names).
@@ -635,6 +643,16 @@ export function renderFinal(){
     : (nGate&&nUn ? `${outRows.length} rejected or unassessed guides`
       : nGate ? `${nGate} rejected guide${sE(nGate)}`
       : `${nUn} unassessed guide${sE(nUn)}`);
+  const backBtn = backRows.length
+    ? `<div class="row" style="margin-top:9px"><button class="btn ghost" id="finalBackup" type="button">${
+        S.finalShowBackup ? (fr?`Masquer les ${backRows.length} autre${sF(backRows.length)} guide${sF(backRows.length)} classé${sF(backRows.length)}`
+                                :`Hide the ${backRows.length} other ranked guide${sE(backRows.length)}`)
+                          : (fr?`Afficher les ${backRows.length} autre${sF(backRows.length)} guide${sF(backRows.length)} classé${sF(backRows.length)}`
+                                :`Show the ${backRows.length} other ranked guide${sE(backRows.length)}`)}</button>
+       <span class="sorthint">${fr
+         ? `Les ${S.cfg.n} guides demandés sont affichés ; les autres restent des réserves, classées dans le même ordre.`
+         : `The ${S.cfg.n} guides you asked for are shown; the others stay as backups, ranked in the same order.`}</span></div>`
+    : "";
   const outBtn = outRows.length
     ? `<div class="row" style="margin-top:9px"><button class="btn ghost" id="finalMore" type="button">${
         S.finalShowOut ? (fr?`Masquer les ${outLabel}`:`Hide the ${outLabel}`)
@@ -644,7 +662,7 @@ export function renderFinal(){
          : `They stay in the “whole project” workbook, with their verdict.`}</span></div>`
     : "";
   $("finalWell").innerHTML=`<div class="well"><table><thead><tr>${head.map((h,i)=>th("final",i,h,hcls[i],hk[i])).join("")}</tr></thead><tbody>${body}</tbody></table></div>${sortHint()}
-   ${outBtn}
+   ${backBtn}${outBtn}
    ${(()=>{
      /* What is wrong with the EXON, said where the ordering decision is made.
         These judgements apply identically to every guide inside one exon,
@@ -748,6 +766,8 @@ export function renderFinal(){
    ${nNot?`<div class="note warn">${fr?`<b>${nNot} guide${sF(nNot)} non évalué${sF(nNot)}.</b> ${nNot>1?"Ils ne figurent":"Il ne figure"} pas dans le tableau collé, donc ${nNot>1?"leur":"sa"} spécificité est inconnue — ce n'est pas un rejet. Collez le tableau CRISPOR complet pour ${nNot>1?"les départager":"le classer"}.`:`<b>${nNot} guide${sE(nNot)} not assessed.</b> ${nNot===1?"It is":"They are"} absent from the pasted table, so ${nNot===1?"its":"their"} specificity is unknown — this is not a rejection. Paste the full CRISPOR table to rank ${nNot===1?"it":"them"}.`}</div>`:""}`;
   const fb=$("finalMore");
   if(fb) fb.onclick=()=>{ S.finalShowOut=!S.finalShowOut; renderFinal(); };
+  const bb=$("finalBackup");
+  if(bb) bb.onclick=()=>{ S.finalShowBackup=!S.finalShowBackup; renderFinal(); };
   $("exportRow").hidden=false;
   renderMap();
   forecastShortlist();

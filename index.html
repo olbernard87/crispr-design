@@ -249,11 +249,44 @@ setTimeout(function(){
       <h2 id="t5h">Classement final</h2>
       <p id="t5p">Les critères éliminatoires écartent, le score classe ce qui reste.</p>
       <div id="finalWell"></div>
+      <div id="switchWarn"></div>
       <div class="row" id="exportRow" hidden>
         <button class="btn" id="dlXlsx" type="button">Télécharger le fichier Excel</button>
         <button class="btn ghost" id="cpTsv" type="button">Copier le tableau</button>
       </div>
       <div class="status" id="st5"></div>
+    </div>
+  </div>
+
+  <!-- STEPS 6-8: the chosen guide, checked, then optionally its Sanger and
+       RT-qPCR primers. Hidden until a guide is chosen in step 5. The three
+       hosts receive the Guide-check, Primers and RT-qPCR panels (js/validate.js). -->
+  <div class="step off" id="s6" hidden>
+    <div class="rail"><div class="num">6</div><div class="thread"></div></div>
+    <div class="panel">
+      <h2 id="t6h">Vérification du guide choisi</h2>
+      <p id="t6p"></p>
+      <div id="vHost6"></div>
+    </div>
+  </div>
+
+  <div class="step off" id="s7" hidden>
+    <div class="rail"><div class="num">7</div><div class="thread"></div></div>
+    <div class="panel">
+      <h2 id="t7h">Amorces Sanger (facultatif)</h2>
+      <p id="t7p"></p>
+      <div class="row" id="add7row"><button class="btn ghost" id="add7" type="button"></button></div>
+      <div id="vHost7"></div>
+    </div>
+  </div>
+
+  <div class="step off" id="s8" hidden>
+    <div class="rail"><div class="num">8</div><div class="thread"></div></div>
+    <div class="panel">
+      <h2 id="t8h">Amorces RT-qPCR (facultatif)</h2>
+      <p id="t8p"></p>
+      <div class="row" id="add8row"><button class="btn ghost" id="add8" type="button"></button></div>
+      <div id="vHost8"></div>
     </div>
   </div>
 
@@ -310,15 +343,15 @@ setTimeout(function(){
     <h2 id="tph">Primers PCR pour séquençage Sanger</h2>
     <p id="tpp">Après édition, pour mesurer le pourcentage d'indels par ICE ou TIDE. L'amplicon encadre le site de coupure de façon asymétrique : la lecture Sanger atteint la coupure tôt et garde une longue trace propre ensuite.</p>
     <div class="grid">
-      <label class="f"><span id="l-pgene" data-tipkey="c.gene" tabindex="0">Gène</span>
+      <label class="f embed-hide"><span id="l-pgene" data-tipkey="c.gene" tabindex="0">Gène</span>
         <input id="pGene" placeholder="HPRT1" autocomplete="off" spellcheck="false"></label>
-      <label class="f"><span id="l-psp" data-tipkey="c.species" tabindex="0">Espèce</span>
+      <label class="f embed-hide"><span id="l-psp" data-tipkey="c.species" tabindex="0">Espèce</span>
         <select id="pSpecies">
           <option value="hg38">Homo sapiens — hg38</option>
           <option value="mm39">Mus musculus — mm39</option>
           <option value="rn7">Rattus norvegicus — rn7</option>
         </select></label>
-      <label class="f"><span id="l-pseq" data-tipkey="c.rev" tabindex="0">sgRNA utilisé</span>
+      <label class="f embed-hide"><span id="l-pseq" data-tipkey="c.rev" tabindex="0">sgRNA utilisé</span>
         <input id="pSeq" placeholder="GAACTTGGTCTAATGCCATT" autocomplete="off" spellcheck="false" style="font-family:var(--font-mono);letter-spacing:.05em"></label>
       <label class="f"><span id="l-pconc" data-tipkey="p.conc" tabindex="0">Concentration d'amorce</span>
         <select id="pConc"></select></label>
@@ -467,15 +500,15 @@ setTimeout(function(){
     <h2 id="tqh">Amorces RT-qPCR pour valider l'extinction</h2>
     <p id="tqp">Conçues sur l'ARNm épissé, en aval du codon stop prématuré créé par le sgRNA, et à cheval sur une jonction exon-exon, puis le site mesure ce qu'un reliquat d'ADN génomique ferait de chaque paire.</p>
     <div class="grid">
-      <label class="f"><span id="l-qgene" data-tipkey="c.gene" tabindex="0">Gène</span>
+      <label class="f embed-hide"><span id="l-qgene" data-tipkey="c.gene" tabindex="0">Gène</span>
         <input id="qGene" placeholder="HPRT1" autocomplete="off" spellcheck="false"></label>
-      <label class="f"><span id="l-qsp" data-tipkey="c.species" tabindex="0">Espèce</span>
+      <label class="f embed-hide"><span id="l-qsp" data-tipkey="c.species" tabindex="0">Espèce</span>
         <select id="qSpecies">
           <option value="hg38">Homo sapiens — hg38</option>
           <option value="mm39">Mus musculus — mm39</option>
           <option value="rn7">Rattus norvegicus — rn7</option>
         </select></label>
-      <label class="f"><span id="l-qseq" data-tipkey="c.rev" tabindex="0">sgRNA utilisé</span>
+      <label class="f embed-hide"><span id="l-qseq" data-tipkey="c.rev" tabindex="0">sgRNA utilisé</span>
         <input id="qSeq" placeholder="GAACTTGGTCTAATGCCATT" autocomplete="off" spellcheck="false" style="font-family:var(--font-mono);letter-spacing:.05em"></label>
       <label class="f"><span id="l-qconc" data-tipkey="p.conc" tabindex="0">Concentration d'amorce</span>
         <select id="qConc"></select></label>

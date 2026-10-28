@@ -16,6 +16,9 @@ export function setStep(n){for(let i=1;i<=5;i++){const e=$("s"+i);e.classList.to
      js/ui/steps.js listens and calls expandStep, so there is one
      implementation and it is the one that also fixes the labels. */
   document.dispatchEvent(new CustomEvent("step:activate",{detail:{n}}));
+  /* Going back to an earlier step discards the guide chosen in step 5 and the
+     steps 6-8 built on it: they describe a ranking that no longer exists. */
+  if(n<5) document.dispatchEvent(new CustomEvent("validate:reset"));
 }
 
 /* A status line is the only thing on screen that tells the reader WHY

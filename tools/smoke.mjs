@@ -88,7 +88,7 @@ const s=await pg.evaluate(()=>({
   empty:["gene","revGene","pGene","eGene","bGene","xGene","qGene"]
       .every(i=>document.getElementById(i).value==="")}));
 add("app module graph loaded",s.api===true,s.api);
-add("5 collapsible steps",s.steps===5,s.steps);
+add("8 collapsible steps (the last three appear once a guide is chosen)",s.steps===8,s.steps);
 add("9 tabs",s.tabs===9,s.tabs);
 add("one placeholder gene, HPRT1",s.ph.length===1&&s.ph[0]==="HPRT1",s.ph);
 add("every gene field starts empty",s.empty===true,s.empty);
@@ -358,6 +358,7 @@ const layout=await pg.evaluate(async()=>{
   S.exon={n:3,nTx:10,nTot:15,len:200,pos:0.24}; S.ref={chrom:"chr15"};
   S.lang="fr"; S.tieMax=4;
   // Worst case the code can emit: the longest paralogue list (4 names).
+  S.finalShowBackup=true;   // the 4-name worst case is rank 4, a reserve, folded by default
   S.final=[g(1,1,76,"TGTGGCAATAGTCCGGCCTT","TGG","+",0,[]),
            g(2,2,24,"AGCAAGTTACCTTTATAGGT","TGG","-",0,[]),
            g(3,3,37.7,"TGCAGCCTGTGGCAATAGTC","CGG","+",1,["STAC"]),
@@ -374,7 +375,7 @@ const layout=await pg.evaluate(async()=>{
     await new Promise(r=>requestAnimationFrame(r));
     const tbl=well.querySelector("table");
     const wr=well.getBoundingClientRect();
-    const btns=[...tbl.querySelectorAll("tbody button[data-handoff]")];
+    const btns=[...tbl.querySelectorAll("tbody button[data-pick]")];
     at.push({w,
       needs:tbl.scrollWidth, box:well.clientWidth,
       fits:tbl.scrollWidth<=well.clientWidth+1,
@@ -392,7 +393,7 @@ const layout=await pg.evaluate(async()=>{
 if(layout.error){ add("layout measurable",false,layout.error); }
 else{
   const wide=layout.at.find(x=>x.w===1200), typical=layout.at.find(x=>x.w===1040);
-  add("the final table renders its action buttons",wide.buttons===8,wide.buttons);
+  add("the final table renders its action buttons",wide.buttons===4,wide.buttons);
   add("at 1200 px the table fits with room to spare",wide.fits,wide);
   add("at 1200 px every action button is inside the container",wide.inside,wide);
   add("at the 1040 px reference width it still fits in THIS engine",typical.fits,typical);

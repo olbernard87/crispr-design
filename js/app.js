@@ -19,6 +19,7 @@ import {$, copy, say, setStep} from "./core/dom.js";
 import {F, toTsv} from "./core/i18n.js";
 import {S} from "./core/state.js";
 import {rememberPrefill} from "./ui/handoff.js";
+import {initValidate, remountAll, unmountAll} from "./validate.js";
 import {VERSION} from "./version.js";
 import {wireGeneMemory} from "./ui/genes.js";
 import {METHOD_FR, METHOD_IDS, applyLang, hideTip, showTip, tipEl} from "./core/tips.js";
@@ -142,6 +143,9 @@ document.querySelectorAll('[role="tab"]').forEach(b=>{
     if(cur&&cur.dataset.tab) TAB_Y[cur.dataset.tab]=window.scrollY;
     document.querySelectorAll('[role="tab"]').forEach(x=>x.setAttribute("aria-selected", x===b?"true":"false"));
     const views={design:"viewDesign",guide:"viewGuide",primers:"viewPrimers",excision:"viewExc",base:"viewBase",prime:"viewPrime",qpcr:"viewQpcr",method:"viewMethod",donate:"viewDonate"};
+    /* Steps 6-8 borrow the Guide-check, Primers and RT-qPCR panels while the
+       Design tab shows; another tab gets them back, results included. */
+    if(b.dataset.tab==="design") remountAll(); else unmountAll();
     Object.entries(views).forEach(([k,id])=>{const el=$(id); if(el) el.hidden=b.dataset.tab!==k;});
     hideTip();
     /* After the views are swapped, so the page has its new height and the
@@ -490,6 +494,7 @@ renderGateTable();
    listener that re-opens a folded step is registered by initSteps. In the
    other order the very first announcement had nobody listening. */
 initSteps();
+initValidate();
 setStep(1);
 
 /* THE LAST STATEMENT IN THIS FILE, and the only thing the inline script in

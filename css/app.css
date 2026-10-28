@@ -387,3 +387,15 @@ a.credit:hover,a.credit:focus-visible{text-decoration:underline}
    simplification. */
 .thanksdlg .thanks-x:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .thanksdlg .row{margin-top:10px}
+
+/* Steps 6-8 sit in the Design page but hold panels that belong to the tabs
+   (js/validate.js moves them). While inside a step a panel keeps its content
+   and loses its own frame, its heading and the fields the page already knows. */
+.step[hidden]{display:none}
+.embedded{border:0;background:transparent;box-shadow:none;padding:0;margin:0}
+.embedded>h2{display:none}
+.embedded .embed-hide{display:none}
+.embedded.autorun>p,.embedded.autorun>.grid,.embedded.autorun>.row{display:none}
+tbody tr.pickable{cursor:pointer}
+tbody tr.picked{box-shadow:inset 3px 0 0 var(--accent)}
+.mini-btn.on{background:var(--accent);color:var(--accent-fg)}

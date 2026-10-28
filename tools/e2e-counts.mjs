@@ -461,6 +461,10 @@ await pg.waitForFunction(()=>{
     S.cfg.n=first.finalRank;
     document.dispatchEvent(new CustomEvent("crispor:parse",{detail:{raw:S.guidesRaw}}));
     await new Promise(r=>setTimeout(r,700));
+    /* The reserves are folded by default, and the global worst sits on one of
+       them by construction here: open them, as a reader hunting for it would. */
+    const bb=document.getElementById("finalBackup");
+    if(bb){ bb.click(); await new Promise(r=>setTimeout(r,150)); }
     const risky=(S.final||[]).filter(g=>g.finalRank&&(g.exonN||0)>0)
                              .sort((a,b)=>a.finalRank-b.finalRank)
                              .map(g=>({gene:(g.exonGenes||[]).join(","),w:g.exonWorst,
