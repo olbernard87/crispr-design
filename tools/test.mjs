@@ -4209,8 +4209,12 @@ G("Final table: the columns stay in step with each other");
   const hcls=(seg.match(/const hcls=\[[^\]]*\]/)||[""])[0].split(",").length;
   const row=seg.slice(seg.indexOf("return `<tr class="),seg.indexOf('}).join("")'));
   const tds=(row.match(/<td/g)||[]).length;
-  const fin=so.slice(so.indexOf("final:["),so.indexOf("]\n};",so.indexOf("final:[")));
-  const sorters=(fin.match(/g=>/g)||[]).length;
+  /* Counted from the array itself, not from arrows in the source: an
+     unsortable column is a `null` slot and has no arrow, so the old regex
+     read 12 slots where there were 13 and would have gone on passing while a
+     real column lost its sorter. */
+  const {COLS}=await import("../js/ui/sort.js");
+  const sorters=COLS.final;
   const all=[headFr,headEn,hk,hcls,tds,sorters];
   ok("every column array has the same length",new Set(all).size===1,
      `fr ${headFr} / en ${headEn} / keys ${hk} / cls ${hcls} / cells ${tds} / sorters ${sorters}`);
@@ -5518,6 +5522,79 @@ ok("no tooltip has an empty English string",
      "RC() back inside the hot loop");
 }
 
+/* ---------------- a sortable header that cannot sort ---------------------
+ * Reported as "ranking arrows are not working", with a screenshot of the
+ * final table: two rows, both "ecarte G1", showing 15.2 above 80.1 under a
+ * descending arrow. Three distinct faults behind one symptom, all measured in
+ * the browser before being fixed:
+ *
+ *   1. A HEADER WITH NO ACCESSOR. js/ui/sort.js listed eight accessors for the
+ *      guide table's NINE columns, and th() rendered every header as sortable
+ *      whatever the list held: the donor-sequence header carried an arrow, a
+ *      pointer cursor and aria-sort, and clicking it did nothing. The final
+ *      table's "Validate" column did the same through an accessor returning a
+ *      constant 0.
+ *   2. A CONSTANT INSIDE A GROUP. `setAside(g)?-1:g.S` gave every set-aside
+ *      guide the same key, so a stable sort left them in their incoming
+ *      order whichever way the arrow pointed - and after the off-target gate
+ *      most rows ARE set aside, which is the screenshot.
+ *   3. The same thing on the rank column: `finalRank||1e6` tied every
+ *      unranked guide.
+ *
+ * The rules below outlive the three columns that were wrong that day. */
+{
+  const {COLS,sortable,SORT,sortRows,th}=await import("../js/ui/sort.js");
+  const src=readFileSync("js/ui/render.js","utf8");
+  /* The header arrays live in the renderer. Counting them here is what stops
+     an accessor list from silently falling short of its header row again. */
+  const heads={};
+  for(const m of src.matchAll(/th\("(exon|guide|final)",i,/g)) heads[m[1]]=true;
+  ok("every table that renders headers has a sorter list",
+     Object.keys(heads).every(k=>COLS[k]!=null),
+     JSON.stringify({rendered:Object.keys(heads),declared:Object.keys(COLS)}));
+  /* hk[] is the tooltip-key array beside each header array, one entry per
+     column, so its length IS the column count without re-parsing the headers
+     out of a template literal. */
+  const hks=[...src.matchAll(/const hk=\[([^\]]*)\]/g)].map(m=>m[1].split(",").length);
+  ok("a tooltip-key row was found for each table",hks.length>=3,hks.join(","));
+  ok("every column of every table has a sorter slot, even an empty one",
+     hks.every(n=>Object.values(COLS).includes(n)),
+     JSON.stringify({hk:hks,cols:COLS}));
+
+  ok("a column with no accessor is not offered as sortable",
+     !sortable("guide",COLS.guide-1)&&!sortable("final",COLS.final-1),"");
+  ok("...and its header carries no arrow, no click target and no sort state",
+     (()=>{const h=th("guide",COLS.guide-1,"Donor","","g.ctx");
+       return !/data-sort/.test(h)&&!/aria-sort/.test(h)&&!/class="arrow"/.test(h);})(),
+     th("guide",COLS.guide-1,"Donor","","g.ctx"));
+  ok("...while a column that CAN sort still offers all three",
+     (()=>{const h=th("final",1,"S","","");
+       return /data-sort="final:1"/.test(h)&&/aria-sort/.test(h);})(),
+     th("final",1,"S","",""));
+  ok("...and a plain header keeps the tabindex its tooltip needs",
+     /tabindex="0"/.test(th("guide",COLS.guide-1,"Donor","","g.ctx"))
+       &&!/tabindex/.test(th("guide",COLS.guide-1,"Donor","","")),
+     th("guide",COLS.guide-1,"Donor","",""));
+
+  /* The group rules, stated on the two columns that broke them. */
+  const mk=(S,o)=>Object.assign({S,spacer:"A",pam:"AGG",strand:"+"},o||{});
+  const rows=[mk(90,{finalRank:1}),mk(70,{finalRank:2}),
+              mk(15.2,{gateFail:"G1"}),mk(80.1,{gateFail:"G1"}),
+              mk(0,{notScored:true})];
+  const by=(col,dir)=>{ SORT.final={col,dir};
+    const r=sortRows("final",rows).map(g=>g.S); SORT.final=null; return r; };
+  ok("the score column orders set-aside guides by the score it prints",
+     by(1,-1).join()==="90,70,80.1,15.2,0",by(1,-1).join());
+  ok("...and keeps them grouped after the ranked ones, as before",
+     by(1,-1).slice(0,2).join()==="90,70",by(1,-1).join());
+  ok("...the other way round too, lowest first inside the group",
+     by(1,1).join()==="0,15.2,80.1,70,90",by(1,1).join());
+  ok("a guide with no score at all sorts beyond both groups",
+     by(1,1)[0]===0&&by(1,-1)[4]===0,JSON.stringify([by(1,1)[0],by(1,-1)[4]]));
+  ok("the rank column orders the unranked by score instead of tying them",
+     by(0,1).join()==="90,70,80.1,15.2,0",by(0,1).join());
+}
+
 /* ---------------- the junction model, at a chromosome terminus ----------
  * splice() captures 14 genomic bases either side of each junction, in
  * transcript orientation, and those bases decide the measured 3-prime run -
@@ -5801,6 +5878,10 @@ ok("no tooltip has an empty English string",
       "instead of asserting on a string the report happened to build",
     resetErrorCapture:"js/ui/report.js - empties that buffer between cases, "+
       "or one case's deliberate error shows up in the next one's report",
+    COLS:"js/ui/sort.js - how many sorter slots each table declares, so the "+
+      "column-count assertions can compare the real array against the header "+
+      "rows instead of counting arrows in the source text. A column whose "+
+      "slot was simply missing is what left a header sortable and inert.",
   };
   const walkJs=d=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
     e.isDirectory()?walkJs(d+"/"+e.name):(/\.js$/.test(e.name)?[d+"/"+e.name]:[]));

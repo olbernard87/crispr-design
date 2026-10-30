@@ -224,6 +224,66 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
   });
   add("...and nothing was removed from the data, only from the view",
       inProject.out>0&&inProject.final>inProject.out,inProject);
+
+  /* THE HEADERS, CLICKED. Reported as "ranking arrows are not working", with
+     a screenshot of exactly this table: rejected rows shown, and the score
+     column refusing to order them - 15.2 sitting above 80.1 under a
+     descending arrow, because the comparator gave every rejected guide the
+     same key and a stable sort then kept them as they came.
+     tools/test.mjs asserts the comparator and the markup th() emits; only a
+     browser can say that a click on the header reaches the handler and
+     redraws the rows, and that a header offering no sorting offers no click.
+     The rejected rows are unfolded first, because that is the state the bug
+     was reported in and the only one where the old key tied. */
+  const sorted=await pg.evaluate(async()=>{
+    document.getElementById("finalMore").click();
+    await new Promise(r=>setTimeout(r,150));
+    const dump=()=>[...document.querySelectorAll("#finalWell tbody tr")].map(r=>
+      ({s:parseFloat(r.cells[1].textContent),out:r.classList.contains("dead")}))
+      .filter(x=>!isNaN(x.s));
+    const hit=i=>[...document.querySelectorAll("#finalWell th[data-sort]")][i];
+    const base=dump();
+    hit(1).click(); await new Promise(r=>setTimeout(r,150));
+    const asc=dump(), aria=hit(1).getAttribute("aria-sort");
+    hit(1).click(); await new Promise(r=>setTimeout(r,150));
+    const desc=dump();
+    hit(1).click(); await new Promise(r=>setTimeout(r,150));
+    const back=dump();
+    const ths=[...document.querySelectorAll("#finalWell thead th")];
+    return {base,asc,desc,back,aria,
+            lastSortable:ths[ths.length-1].hasAttribute("data-sort"),
+            lastArrow:!!ths[ths.length-1].querySelector(".arrow")};
+  });
+  /* Rejected guides stay grouped apart from the ranked ones - that was always
+     the intent and it is kept. The rule is monotonic WITHIN each group, and
+     the groups still contiguous. */
+  const mono=(a,dir)=>a.every((v,i)=>i===0||(dir>0?a[i-1]<=v:a[i-1]>=v));
+  const grp=(rows,out)=>rows.filter(r=>r.out===out).map(r=>r.s);
+  const split=rows=>{const f=rows.findIndex(r=>r.out!==rows[0].out);
+    return f<0||rows.slice(f).every(r=>r.out===rows[f].out);};
+  add("the table under test shows rejected AND ranked guides, both scored",
+      grp(sorted.base,true).length>1&&grp(sorted.base,false).length>1,
+      JSON.stringify(sorted.base));
+  add("...and the rejected ones arrive out of score order, as reported",
+      !mono(grp(sorted.base,true),1)||!mono(grp(sorted.base,true),-1),
+      JSON.stringify(grp(sorted.base,true)));
+  add("clicking the score header orders the REJECTED guides too",
+      mono(grp(sorted.asc,true),1),JSON.stringify(grp(sorted.asc,true)));
+  add("...and the ranked ones with them",
+      mono(grp(sorted.asc,false),1),JSON.stringify(grp(sorted.asc,false)));
+  add("...without mixing the two groups together",
+      split(sorted.asc)&&split(sorted.desc),JSON.stringify(sorted.asc));
+  add("...the header says which way it went",sorted.aria==="ascending",sorted.aria);
+  add("...a second click reverses both groups",
+      mono(grp(sorted.desc,true),-1)&&mono(grp(sorted.desc,false),-1),
+      JSON.stringify(sorted.desc));
+  add("...and a third restores the ranking the page arrived with",
+      JSON.stringify(sorted.back)===JSON.stringify(sorted.base),
+      JSON.stringify({base:sorted.base,back:sorted.back}));
+  /* The last column is a checkbox. It used to carry an arrow and a pointer
+     cursor and do nothing at all when clicked. */
+  add("a column with nothing to order by is not dressed as sortable",
+      !sorted.lastSortable&&!sorted.lastArrow,JSON.stringify(sorted));
 }
 
 /* The export question can run an analysis the session has not done yet. Asked
