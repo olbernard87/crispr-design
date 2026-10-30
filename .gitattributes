@@ -3,6 +3,13 @@
 # checkout, which makes byte-for-byte verification against the repo impossible.
 * text=auto eol=lf
 
+# The one exception: cmd.exe reads batch files assuming CRLF, and with LF alone
+# a goto or call to a :label can miss it or land on the wrong line. serve.cmd
+# has no label today, so it ran either way; this keeps the next edit from
+# finding out the hard way. Not covered by the build hash (js, css, html only),
+# so it costs the byte-for-byte verification nothing.
+*.cmd text eol=crlf
+
 # Binary: never touch these.
 *.xls binary
 *.xlsx binary
