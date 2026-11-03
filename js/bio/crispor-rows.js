@@ -147,7 +147,28 @@ export function guideRows(raw,nucKey){
   if(iSeq<0) return null;
   const iCfd=find("cfdspec","cfd spec","cfd");
   const iMit=find("mitspec","mit spec","mit");
-  const iDoe=find("doench","rule set","azimuth","deephf");
+  /* rs2 means Doench 2016 / Rule Set 2, the model the score weights were
+     fitted against. CRISPOR can export several efficiency columns at once -
+     Doench '14 beside Doench '16, Rule Set 3, Azimuth in-vitro, DeepHF - and
+     this took the FIRST header containing "doench", so a file listing '14
+     before '16 handed a 2014 score to a weight meant for 2016. Reversing the
+     two columns reversed the number, which is the shape of a defect nobody
+     sees: both values are plausible.
+     So: an explicitly-2016 column wins; otherwise a generic Doench or
+     Azimuth column is accepted; a column that names ANOTHER model is never
+     read as rs2, and if that is all the file has, rs2 stays unknown. The
+     score treats a missing term as missing, which is the honest answer. */
+  const OTHER_MODEL=/('14|\b2014\b|rule ?set ?3|ruleset3|\brs3\b|in.?vitro|deephf|lindel|wu.?crispr)/;
+  const RS2_NAMED=/('16|\b2016\b|rule ?set ?2|ruleset2|azimuth)/;
+  const findModel=()=>{
+    const usable=hdr.map((h,i)=>({h,i}))
+      .filter(x=>!/offtargetscore/.test(x.h)&&!OTHER_MODEL.test(x.h));
+    const named=usable.find(x=>RS2_NAMED.test(x.h));
+    if(named) return named.i;
+    const generic=usable.find(x=>/doench|rule set|azimuth/.test(x.h));
+    return generic?generic.i:-1;
+  };
+  const iDoe=findModel();
   const iOof=find("out-of-frame","outofframe","out of frame");
   const iOff=find("offtargetcount","off-target count","mismatch");
   const map=new Map();
@@ -252,7 +273,11 @@ export function offtargetRows(text,nucKey){
     if(iL>=0){
       const d=String(c[iL]||"").trim();
       if(/^exon/i.test(d)){
-        const cfd=iC>=0?parseFloat(c[iC]):NaN;
+        /* The same comma normalisation guideRows does. Without it a file
+           exported under a French locale gave parseFloat("0,55") === 0, the
+           default floor then dropped the site, and a real exonic off-target
+           left no trace at all - the silent direction of the two. */
+        const cfd=iC>=0?parseFloat(String(c[iC]).replace(",",".")):NaN;
         const g=d.replace(/^exon[:\s]*/i,"").split(/[\s,;(]/)[0].trim();
         a.exonAll.push({g:(g&&!/^\d+$/.test(g))?g:null,
                         cfd:isFinite(cfd)?cfd:null, mm});
@@ -288,8 +313,19 @@ export function exonView(a,min){
   /* One list, one order, so the chip and the tooltip cannot disagree about
      which hit matters most. */
   hits.sort((x,y)=>(y.cfd==null?-1:y.cfd)-(x.cfd==null?-1:x.cfd));
-  return {exonN:n,exonHits:hits,exonGenes:hits.map(x=>x.g),
-          exonWorst:hits.length?hits[0].cfd:null};
+  /* The worst of ALL retained sites, which is what the word promises. It
+     used to be hits[0].cfd, and `hits` holds only the sites whose gene name
+     could be read - so a scored site in coding sequence the file did not
+     name was counted in exonN and then left out of the worst. A 0.90 beside
+     an unnamed gene reported 0.10 as the worst. The parser keeps those sites
+     deliberately: an unreadable gene name is not evidence of a harmless
+     site. */
+  let worst=null;
+  for(const s of all){
+    if(s.cfd==null||s.cfd<lim) continue;
+    if(worst==null||s.cfd>worst) worst=s.cfd;
+  }
+  return {exonN:n,exonHits:hits,exonGenes:hits.map(x=>x.g),exonWorst:worst};
 }
 
 /* A guide is found by its SEQUENCE, on either strand: CRISPOR reports the

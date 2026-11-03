@@ -4761,7 +4761,15 @@ G("An exonic off-target is a name AND a number");
     "AAAACCCCGGGGTTTTACGT\t3\t0.500\texon:12345"].join("\n"));
   const an=exonView(lookupRow(anon,"AAAACCCCGGGGTTTTACGT"),null);
   ok("...and a site with no gene name is counted but not named",
-     an.exonN===1&&an.exonHits.length===0&&an.exonWorst===null,an);
+     an.exonN===1&&an.exonHits.length===0,an);
+  /* exonWorst is the worst of every site the floor RETAINED, not the worst of
+     the ones that could be named. The two differ exactly when the file scores
+     a coding site it does not name, and the old code read hits[0].cfd - so a
+     0.500 hit with no gene name reported no worst site at all, while exonN
+     counted it. An unreadable gene name is not evidence of a harmless site,
+     and the number is the part that decides the ordering. */
+  ok("...and its CFD still counts as the worst, name or no name",
+     an.exonWorst===0.5,an);
   /* A site the file scored at nothing is kept at every floor. A threshold may
      discard what it judged; it must not discard what it could not judge. */
   const noCfd=offtargetRows(["guideSeq\tmismatchCount\tlocusDesc",
@@ -4775,6 +4783,23 @@ G("An exonic off-target is a name AND a number");
   ok("...and a null floor is the default, not the absence of one",
      exonView(raw,null).exonN===exonView(raw,EXON_CFD_MIN).exonN
      &&exonView(raw,null).exonN!==exonView(raw,0).exonN);
+
+  /* A decimal comma is read the same way wherever a CFD is parsed. guideRows
+     already normalised it; parseOfftargets did not, so a file exported under
+     a French locale gave parseFloat("0,55") === 0, the default floor then
+     dropped the site, and a real exonic off-target left NO trace - neither a
+     chip nor a count. The failure is silent and it points the safe way, which
+     is the worst combination available. The rule is stated on both ends of
+     the floor so the direction of the mistake is pinned down too. */
+  const loc=v=>lookupRow(offtargetRows(["guideSeq\tmismatchCount\tcfdOfftargetScore\tlocusDesc",
+    "AAAACCCCGGGGTTTTACGT\t3\t"+v+"\texon:LOCALE"].join("\n")),"AAAACCCCGGGGTTTTACGT");
+  ok("a CFD written with a decimal comma reads as the same number as a point",
+     exonView(loc("0,55"),null).exonWorst===exonView(loc("0.55"),null).exonWorst
+     &&exonView(loc("0,55"),null).exonWorst===0.55,
+     [exonView(loc("0,55"),null).exonWorst,exonView(loc("0.55"),null).exonWorst]);
+  ok("...so a comma-scored site is not silently dropped by the default floor",
+     exonView(loc("0,55"),null).exonN===1&&exonView(loc("0,001"),null).exonN===0,
+     [exonView(loc("0,55"),null).exonN,exonView(loc("0,001"),null).exonN]);
 }
 
 G("The pair is judged on the primer that fails first, measured not guessed");
@@ -7234,6 +7259,339 @@ G("excision: the shortest intron that can carry a cut, stated rather than guesse
     const bad=c.match(/(["'`])(amont|aval|upstream|downstream|AMONT|AVAL|UPSTREAM|DOWNSTREAM)\1/g)||[];
     ok(`${f} labels no side with a bare direction word`,bad.length===0,bad.join(", "));
   }
+}
+
+G("the efficiency column is the model the weights were fitted to, not the first one that matches");
+/* Found by an outside review. The rs2 weight in js/bio/score.js was fitted
+ * against Doench 2016 / Rule Set 2. The column was picked with
+ * find("doench","rule set","azimuth","deephf") - the FIRST header containing
+ * any of those - and CRISPOR can export several efficiency columns in one
+ * file. A file listing Doench '14 before Doench '16 handed a 2014 score to a
+ * weight meant for 2016; reversing the two columns reversed the ranking. The
+ * defect is invisible by construction: both numbers are in range, both look
+ * like scores, and nothing on screen says which model produced the one shown.
+ * So the rule is stated as a rule - which model, and what happens when the
+ * file does not carry it - and not as one fixture. */
+{
+  const {guideRows}=await import("../js/bio/crispor-rows.js");
+  const SP="AAAACCCCGGGGTTTTACGT";
+  /* Two efficiency columns with DIFFERENT values, so the assertion can say
+     which one was read rather than only that something was. */
+  const file=(...cols)=>guideRows(["targetSeq\t"+cols.map(c=>c[0]).join("\t"),
+                                   SP+"CGG\t"+cols.map(c=>c[1]).join("\t")].join("\n"));
+  const rs2=m=>m&&m.get(SP)&&m.get(SP).rs2;
+  const D14=["Doench '14 score","10"], D16=["Doench '16 score","90"];
+  ok("the 2016 column is read whichever order the file lists them in",
+     rs2(file(D14,D16))===90&&rs2(file(D16,D14))===90,
+     [rs2(file(D14,D16)),rs2(file(D16,D14))]);
+  ok("...and the same holds for the Rule Set spelling",
+     rs2(file(["Rule Set 3","10"],["Rule Set 2","90"]))===90
+     &&rs2(file(["Rule Set 2","90"],["Rule Set 3","10"]))===90,
+     [rs2(file(["Rule Set 3","10"],["Rule Set 2","90"])),
+      rs2(file(["Rule Set 2","90"],["Rule Set 3","10"]))]);
+  /* A single unqualified "Doench" column is what the ordinary CRISPOR TSV
+     carries, and it IS the 2016 model: refusing it would break every real
+     file to guard against a rare one. */
+  ok("a single unqualified Doench column is still accepted",
+     rs2(file(["Doench score","75"]))===75,rs2(file(["Doench score","75"])));
+  ok("...and so is Azimuth, which is the same model under its own name",
+     rs2(file(["Azimuth","75"]))===75,rs2(file(["Azimuth","75"])));
+  /* The important half. When the file carries ONLY another model, the honest
+     answer is that rs2 is unknown - scoreSet drops a missing term, which
+     costs a little discrimination, where reading DeepHF as rs2 costs
+     correctness and says nothing about it. */
+  for(const h of ["Doench '14 score","Rule Set 3","DeepHF","Azimuth in-vitro",
+                  "lindel frameshift","WU-CRISPR"])
+    ok(`...while "${h}" alone leaves rs2 unknown rather than wrong`,
+       rs2(file([h,"42"]))===null,rs2(file([h,"42"])));
+  /* The off-target lock that was already there must survive the new
+     selection: cfdOfftargetScore is a property of one predicted site, never
+     of the guide. */
+  ok("an off-target score column is still never read as the guide's",
+     rs2(file(["cfdOfftargetScore","99"]))===null,rs2(file(["cfdOfftargetScore","99"])));
+}
+
+G("a spacer that occurs more than once in its window is placed by its cut");
+/* Found by an outside review. spacerPos searched a window around the cut for
+ * the spacer and then CHECKED the match against the sequence - which cannot
+ * separate two occurrences of the same string. A x22 holds three overlapping
+ * copies of A x20, all inside one window, and the function took the first. A
+ * repeat-tract guide was therefore placed one or two bases off its own cut,
+ * and forecastScanned returned null for a guide the scanner had just
+ * accepted: no repair prediction, for the guides whose repair outcome is
+ * least predictable to begin with. The cut is the discriminator the sequence
+ * cannot give, so the rule is asserted on both strands. */
+{
+  const {spacerPos}=await import("../js/bio/forecast.js");
+  const nz=NUCLEASES.wt, SL=nz.spacer;
+  /* A x24 so the spacer occurs five times, then a PAM. The guide is the LAST
+     copy, which is the one the old code could not reach. */
+  const seq="CGTACGTACG"+"A".repeat(24)+"CGGTACGTACGTACG";
+  const first=10, last=10+24-SL;                       // 10 and 14
+  ok("the fixture really is ambiguous, or the assertion proves nothing",
+     seq.indexOf("A".repeat(SL))===first&&last>first
+     &&seq.slice(last,last+SL)==="A".repeat(SL),[seq.indexOf("A".repeat(SL)),last]);
+  const at=(pos,strand)=>spacerPos(seq,0,
+    {spacer:strand==="+"?seq.slice(pos,pos+SL):RC2(seq.slice(pos,pos+SL)),
+     cut:strand==="+"?pos+nz.cut:pos+SL-nz.cut, strand},nz);
+  ok("the occurrence whose own cut is the guide's cut is the one returned (+)",
+     at(last,"+")===last&&at(first,"+")===first,[at(last,"+"),at(first,"+")]);
+  ok("...and on the minus strand, where the offset is mirrored",
+     at(last,"-")===last&&at(first,"-")===first,[at(last,"-"),at(first,"-")]);
+  /* Every copy in the tract, not just the ends: an off-by-one that happened
+     to land on a neighbour would pass the two assertions above. */
+  ok("...for every copy in the tract, not only its ends",
+     [10,11,12,13,14].every(i=>at(i,"+")===i&&at(i,"-")===i),
+     [10,11,12,13,14].map(i=>i+":"+at(i,"+")+"/"+at(i,"-")).join(" "));
+  /* The contract is unchanged where there is genuinely no answer: a wrong
+     number is worse than none, and forecastScanned already handles null. */
+  ok("a cut no occurrence accounts for still returns null",
+     at(last,"+")!==null&&spacerPos(seq,0,
+       {spacer:"A".repeat(SL),cut:3,strand:"+"},nz)===null);
+}
+
+G("a variant in the PAM is judged on the motif, not on the overlap");
+/* Found by an outside review. The chip said "in a donor carrying the
+ * alternative allele the PAM does not exist and the nuclease does not cut
+ * that allele at all" from positional overlap alone. SpCas9 reads NGG: a
+ * variant at the N changes nothing, and AGG -> CGG was being reported as the
+ * worst case there is. Overstating the risk costs a usable guide, which is
+ * the same kind of error as missing one, so the allele is substituted into
+ * the PAM and tested against the nuclease's own pattern. */
+{
+  const {annotate,spans}=await import("../js/data/variants.js");
+  const PAM0=120;                                      // 120=N 121=G 122=G
+  const guide=(strand,pam)=>({spacer:"AAAACCCCGGGGTTTTACGT",pam,strand,
+    start:strand==="+"?100:PAM0,
+    s:strand==="+"?100:PAM0,e:strand==="+"?123:123,
+    gStart:100,cut:117});
+  /* spans() derives the PAM window from the guide, so the fixture is checked
+     against it rather than against my arithmetic. */
+  const snp=(pos,ref,alts)=>({id:"rs"+pos+ref+alts,s:pos,e:pos+1,ref,alts});
+  const run=(strand,pam,v)=>{const g=guide(strand,pam);
+    annotate(g,{snpOk:true,snps:[v],reps:[]},"wt");return g;};
+  const g0=run("+","AGG",snp(121,"G","C"));
+  ok("the fixture lands inside the PAM at all",g0.snpPam.length===1,g0.snpPam);
+  ok("an allele that leaves the motif satisfied is not called a broken PAM",
+     run("+","AGG",snp(120,"A","C")).pamBreaks.length===0
+     &&run("+","AGG",snp(120,"A","C")).pamSafe.length===1,
+     run("+","AGG",snp(120,"A","C")));
+  ok("...and one that removes a required G is",
+     g0.pamBreaks.length===1&&g0.pamSafe.length===0,g0);
+  ok("...on the second G as well as the first",
+     run("+","AGG",snp(122,"G","T")).pamBreaks.length===1);
+  /* A multi-allelic site is broken if ANY alternative allele breaks it, and
+     safe only if they all leave a working motif: the donor carries one of
+     them and nobody knows which. */
+  ok("a multi-allelic site needs every allele to keep the motif",
+     run("+","AGG",snp(121,"G","A,T")).pamBreaks.length===1
+     &&run("+","AGG",snp(120,"A","C,T,G")).pamSafe.length===1,
+     [run("+","AGG",snp(121,"G","A,T")).pamBreaks.length,
+      run("+","AGG",snp(120,"A","C,T,G")).pamSafe.length]);
+  /* An indel may well destroy the PAM. Judging it either way would be the
+     same mistake in the other direction, so it is named as unjudged and the
+     tooltip says to check it by hand. */
+  ok("an indel is left unjudged, not guessed",
+     run("+","AGG",{id:"rsDel",s:121,e:123,ref:"GG",alts:"-"}).pamUnsure.length===1,
+     run("+","AGG",{id:"rsDel",s:121,e:123,ref:"GG",alts:"-"}));
+  /* The minus strand is the half that was wrong in the cut, five times over.
+     It is asserted, not reasoned about: the PAM is written 5'->3' on the
+     guide strand, so the genomic offset mirrors AND the base complements. */
+  /* On the minus strand the PAM sits at the LOWER coordinate, so the window
+     is taken from spans() rather than written out: a fixture that agreed
+     with my arithmetic and not with the code would prove nothing. */
+  const mw=spans(guide("-","AGG"),"wt");
+  ok("the minus-strand PAM window is the low one, as spans() says",
+     mw.pam0===100&&mw.pam1===103,mw);
+  /* PAM index 0 is the HIGH coordinate and the base is complemented: index 1
+     is a required G, whose reference base reads C in forward coordinates. */
+  const m=run("-","AGG",snp(mw.pam1-2,"C","G"));
+  ok("the minus strand mirrors the offset and complements the base",
+     m.snpPam.length===1&&m.pamBreaks.length===1,m);
+  ok("...and a minus-strand variant at the N is still tolerated",
+     run("-","AGG",snp(mw.pam1-1,"T","G")).pamSafe.length===1,
+     run("-","AGG",snp(mw.pam1-1,"T","G")));
+  /* The reflection, stated as the property it is: the base that matters is
+     the one the GUIDE reads, so the two strands disagree about which
+     coordinate is harmless. Swapping the two ends must flip the verdict. */
+  ok("...and the two ends of the window do not read alike",
+     run("-","AGG",snp(mw.pam0,"C","A")).pamBreaks.length===1
+     &&run("-","AGG",snp(mw.pam1-1,"T","G")).pamBreaks.length===0,
+     [run("-","AGG",snp(mw.pam0,"C","A")).pamBreaks.length,
+      run("-","AGG",snp(mw.pam1-1,"T","G")).pamBreaks.length]);
+  /* The chip must speak whatever the annotator left behind: a record that
+     carries snpPam without the classification is UNJUDGED, not clean. Losing
+     the warning silently is the one failure this feature exists to prevent. */
+  ok("an unclassified PAM variant still raises the chip, in both languages",
+     /PAM SNP/.test(chips({snpPam:[{id:"rs1"}],snpSpacer:[],rep:null},false))
+     &&/SNP PAM/.test(chips({snpPam:[{id:"rs1"}],snpSpacer:[],rep:null},true)));
+  ok("...and a tolerated one says so rather than saying nothing",
+     /tolerated/.test(chips(Object.assign({},run("+","AGG",snp(120,"A","C")),
+       {snpSpacer:[],rep:null}),false)),
+     chips(Object.assign({},run("+","AGG",snp(120,"A","C")),{snpSpacer:[],rep:null}),false));
+}
+
+G("a weights file that does not fit this model is refused, not averaged to nothing");
+/* Found by an outside review. thetaVector turned any unresolved weight into
+ * 0, documented as "a feature with no theta entry contributes nothing" -
+ * true of ONE missing weight, false of a mismatched FILE. Regenerate the
+ * weights from a newer SelfTarget release, rename a feature, truncate the
+ * JSON, and every lookup misses: the score vector is all zeros, a softmax
+ * over equal values is uniform, and predictProfile returns a smooth profile
+ * over several hundred outcomes with a stable frameshift fraction. Nothing is
+ * out of range and nothing throws. The reference refuses the mirror case
+ * outright (predict.py:62-63), so refusing is upstream behaviour too. */
+{
+  const theta=JSON.parse(readFileSync("data/forecast-theta.json","utf8"));
+  const [seq,pam]=["ATTATTACTCATCGTTAGTTAGGCTTTGCAGCTGGGTAGTTATTCCTATTTTTGTAAATTCTTAATTTACAAATGTCCC",20];
+  const gen=generateIndels(seq,pam);
+  const names=featureNames();
+  const threw=t=>{try{predictProfile(seq,pam,gen,t);return null;}catch(e){return e.message;}};
+  ok("the shipped weights are accepted, which is the baseline for the rest",
+     threw(theta)===null,threw(theta));
+  /* The case that motivated it: nothing matches at all. */
+  const alien={}; for(const nm of names) alien["x_"+nm]=0.5;
+  ok("a file naming no feature of this model is refused",
+     /does not match this model/.test(threw(alien)||""),threw(alien));
+  /* And the quieter half: a file that is almost right. One renamed feature
+     out of 3633 moves the prediction by an amount nobody can eyeball, which
+     is precisely why it may not pass silently. */
+  const off=Object.assign({},theta); delete off[names[1000]]; off[names[1000]+"_v2"]=1;
+  ok("...and so is one with a single feature renamed",
+     /does not match this model/.test(threw(off)||""),threw(off));
+  const short=Object.assign({},theta); delete short[names[0]];
+  ok("...and one short by a single weight",
+     /does not match this model/.test(threw(short)||""),threw(short));
+  const extra=Object.assign({},theta); extra.somethingElse=0;
+  ok("...and one carrying a weight this model has no feature for",
+     /does not match this model/.test(threw(extra)||""),threw(extra));
+  /* The message has to say WHICH way it is wrong, or the next person reads a
+     truncated file as a renamed one and looks in the wrong place. */
+  ok("the refusal counts both sides, so the reader knows which file he has",
+     /3632 of 3633/.test(threw(short)||"")&&/3634 entries/.test(threw(extra)||""),
+     [threw(short),threw(extra)]);
+  /* A Map is the documented second form and must be held to the same rule. */
+  ok("a Map of the right weights is accepted and a short one is not",
+     threw(new Map(Object.entries(theta)))===null
+     &&/does not match this model/.test(threw(new Map(Object.entries(short)))||""),
+     threw(new Map(Object.entries(short))));
+  /* Refusing has to be survivable: both callers already degrade to "no
+     prediction", so the throw must not be swallowed INSIDE the port and
+     turned into a number. */
+  ok("...and the refusal is thrown, not returned as a profile",
+     threw(alien)!==null&&typeof threw(alien)==="string");
+}
+
+G("a UCSC track that failed is not reported as a clean one");
+/* Found by an outside review. fetchContext never throws - the annotation is a
+ * bonus and must not take the design down - so a refused request came back as
+ * zero variants, annotate() set snpPam and snpSpacer to empty arrays, and
+ * chips() printed nothing: the cell read "checked, clean" for a check that
+ * never happened. The module's own docblock says that false reassurance is
+ * what it exists to prevent; the one route nobody had closed was its own
+ * error path. A `failed` flag was being set already and read by nobody. */
+{
+  const {chips:vchips}=await import("../js/data/variants.js");
+  const txt=g=>vchips(g,false), txtFr=g=>vchips(g,true);
+  /* The cell is never empty when something was not looked at. Stated on the
+     outcome, not on the flag, because that is what a reader sees. */
+  ok("a failed variant query leaves a chip, in both languages",
+     txt({snpFailed:true})!==""&&txtFr({snpFailed:true})!=="",
+     [txt({snpFailed:true}),txtFr({snpFailed:true})]);
+  ok("...and it says UCSC failed, not that the species has no track",
+     /UCSC unavailable/.test(txt({snpFailed:true}))
+     &&!/not checked/.test(txt({snpFailed:true})),txt({snpFailed:true}));
+  ok("...and the repeat track gets the same treatment, having no species gate",
+     /UCSC unavailable/.test(txt({snpPam:[],snpSpacer:[],rep:null,repFailed:true})),
+     txt({snpPam:[],snpSpacer:[],rep:null,repFailed:true}));
+  ok("...naming which of the two it was",
+     /variants/.test(txt({snpFailed:true}))
+     &&/repeats/.test(txt({repFailed:true,snpPam:[],snpSpacer:[]}))
+     &&/variants and repeats/.test(txt({snpFailed:true,repFailed:true})),
+     [txt({snpFailed:true}),txt({repFailed:true,snpPam:[],snpSpacer:[]})]);
+  /* A species with no variant track AND a failed rmsk has two things to say.
+     The early return that used to end this function hid the second. */
+  ok("a species badge and a failure chip can both appear",
+     /not checked/.test(txt({repFailed:true}))&&/UCSC unavailable/.test(txt({repFailed:true})),
+     txt({repFailed:true}));
+  /* And the quiet case stays quiet: a real check that found nothing prints
+     nothing, which is the whole value of the empty cell. */
+  ok("a check that ran and found nothing still prints nothing",
+     txt({snpPam:[],snpSpacer:[],rep:null})==="",
+     txt({snpPam:[],snpSpacer:[],rep:null}));
+  /* annotate() must not claim the check happened. Asserted through the real
+     function with a context shaped like a failed fetch, rather than by
+     setting the flag by hand. */
+  const {annotate:ann}=await import("../js/data/variants.js");
+  const g=(o)=>{const x={spacer:"AAAACCCCGGGGTTTTACGT",pam:"AGG",strand:"+",gStart:100,cut:117};
+    ann(x,o,"wt");return x;};
+  const failed=g({snpOk:true,snpFailed:true,repFailed:true,snps:[],reps:[]});
+  ok("a failed context does not produce the arrays that mean 'checked'",
+     failed.snpPam===undefined&&failed.snpSpacer===undefined
+     &&failed.snpFailed===true&&failed.repFailed===true,failed);
+  ok("...so the cell warns instead of reading clean",
+     /UCSC unavailable/.test(txt(failed)),txt(failed));
+  const fine=g({snpOk:true,snpFailed:false,repFailed:false,snps:[],reps:[]});
+  ok("...while a context that succeeded empty is reported as checked",
+     Array.isArray(fine.snpPam)&&fine.snpFailed===false&&txt(fine)==="",
+     [fine.snpPam,txt(fine)]);
+}
+
+G("a dropped connection does not mark every transcript non-canonical for the session");
+/* Found by an outside review. refseqSelect cached its result per window, and
+ * cached the EMPTY set on any failure, for the life of the page. One dropped
+ * request therefore removed the MANE / RefSeq Select flag from every
+ * transcript of that window - and a re-run gave the same wrong answer,
+ * because the cache answered before the network did. The two failures are not
+ * alike: a 4xx is the server saying this assembly has no such track, which
+ * will not change within a session; anything else is the request not getting
+ * through. Only the first is cacheable, and it is cached per ASSEMBLY, which
+ * is what it is a fact about. */
+{
+  const {refseqTx}=await import("../js/data/ucsc.js");
+  const {resetFetchCache}=await import("../js/data/cache.js");
+  const TX={ncbiRefSeqCurated:[{name:"NM_1",name2:"GENEX",cdsStart:10,cdsEnd:90,
+    chrom:"chr1",chromStart:0,chromEnd:100,strand:"+",exonStarts:"0,",exonEnds:"100,"}]};
+  const SEL={ncbiRefSeqSelect:[{name:"NM_1"}]};
+  let calls=0, mode="down";
+  const real=globalThis.fetch;
+  globalThis.fetch=async u=>{
+    const url=String(u);
+    const json=o=>({ok:true,status:200,json:async()=>o});
+    if(/ncbiRefSeqSelect/.test(url)){
+      calls++;
+      if(mode==="down") return {ok:false,status:503,json:async()=>({})};
+      if(mode==="absent") return {ok:false,status:400,json:async()=>({})};
+      return json(SEL);
+    }
+    if(/ncbiRefSeqCurated/.test(url)) return json(TX);
+    return json({});
+  };
+  try{
+    /* A 503, then the network comes back. The second call must ask again and
+       must get the right answer - this is the whole finding. */
+    const a=await refseqTx("GENEX","hg38","chr1",0,100);
+    ok("a transient failure leaves the transcript unflagged, as it must",
+       a.length===1&&a[0].canon===false,a);
+    mode="up"; resetFetchCache();
+    const b=await refseqTx("GENEX","hg38","chr1",0,100);
+    ok("...and the next call asks again rather than answering from the failure",
+       b.length===1&&b[0].canon===true,[b,calls]);
+    /* A 4xx is a stable fact about the assembly, so it is remembered - and
+       remembered for the assembly, not for one window, since asking again for
+       the next exon of the same gene buys nothing. */
+    mode="absent"; resetFetchCache();
+    const before=calls;
+    await refseqTx("GENEX","mm39","chr1",0,100);
+    await refseqTx("GENEX","mm39","chr1",200,300);
+    ok("an assembly without the track is asked once, not once per window",
+       calls-before===1,calls-before);
+    /* ...and remembering it must not leak to another assembly. */
+    mode="up"; resetFetchCache();
+    const c=await refseqTx("GENEX","hg38","chr1",400,500);
+    ok("...and that memory does not spread to an assembly that has the track",
+       c.length===1&&c[0].canon===true,c);
+  } finally { globalThis.fetch=real; resetFetchCache(); }
 }
 
 console.log(`\n${p}/${n} passed`);

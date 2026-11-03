@@ -184,14 +184,31 @@ export async function gencodeTx(sym,genome,chrom,start,end){
 
 const SELECT_CACHE=new Map();
 
+/* An assembly that has no ncbiRefSeqSelect track at all. Kept per GENOME
+   rather than per window: the answer is a property of the assembly, so asking
+   again for the next exon of the same gene buys nothing. */
+const NO_SELECT=new Set();
+
 async function refseqSelect(genome,chrom,start,end){
   const key=[genome,chrom,start,end].join(":");
   if(SELECT_CACHE.has(key)) return SELECT_CACHE.get(key);
+  if(NO_SELECT.has(genome)) return new Set();
   let names=new Set();
   try{
     const j=await jget("/getData/track",{genome,track:"ncbiRefSeqSelect",chrom,start,end});
     (j.ncbiRefSeqSelect||[]).forEach(t=>names.add(String(t.name)));
-  }catch(e){ /* track absent for this assembly — keep the empty set */ }
+  }catch(e){
+    /* Every failure used to be cached as an empty set, for the life of the
+       page. The two failures are not alike. A 4xx is the server saying this
+       assembly has no such track, which will not change; anything else is the
+       request not getting through, and caching it meant one dropped
+       connection marked EVERY transcript non-canonical for the rest of the
+       session - the MANE / RefSeq Select flag quietly gone, with a re-run
+       giving the same wrong answer because the cache answered first. So a
+       transient failure caches nothing and the next call asks again. */
+    if(e&&e.status>=400&&e.status<500){ NO_SELECT.add(genome); return new Set(); }
+    return new Set();
+  }
   SELECT_CACHE.set(key,names);
   return names;
 }

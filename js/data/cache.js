@@ -42,7 +42,13 @@ export async function cachedJson(url){
   if(!p){
     p=(async()=>{
       const r=await fetch(url);
-      if(!r.ok) throw new Error("HTTP "+r.status);
+      /* The status travels with the error. A caller that caches an absence
+         has to tell "the server answered, and its answer is no such track"
+         (4xx - stable, cacheable) from "the request did not get through"
+         (5xx, offline, timeout - transient, and caching it freezes a wrong
+         answer for the life of the page). Reading that out of the message
+         string would work until someone rewords the message. */
+      if(!r.ok){ const e=new Error("HTTP "+r.status); e.status=r.status; throw e; }
       /* json() then stringify, rather than text() then parse: every stub in
          the suite implements json() and none implements text(), and making
          every caller's tests grow a method to suit this cache would be the

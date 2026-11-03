@@ -114,10 +114,23 @@ export function spacerPos(seq,seqStart,g,nz){
   const cutLocal=g.cut-seqStart;
   // The spacer lies within a spacer-length of its own cut, either side.
   const from=Math.max(0,cutLocal-SL-5), to=Math.min(seq.length,cutLocal+SL+5);
-  const i=seq.slice(from,to).indexOf(want);
-  if(i<0) return null;
-  const pos=from+i;
-  return seq.slice(pos,pos+SL)===want ? pos : null;
+  /* The FIRST occurrence is not necessarily this guide's. In a repeat the
+     spacer appears several times inside one window - A x22 holds three
+     overlapping copies of A x20 - and the sequence check below cannot tell
+     them apart, because they are the same sequence. Taking the first copy
+     placed the guide one base off its own cut, and forecastScanned then
+     rejected a perfectly valid selected guide.
+     The cut is the discriminator the sequence cannot give: a protospacer at
+     `pos` cuts at pos+nz.cut on the plus strand and pos+SL-nz.cut on the
+     minus one, so the occurrence that belongs to this guide is the one whose
+     own cut is the cut we were handed. No match means no answer, which is
+     this function's existing contract. */
+  for(let i=seq.indexOf(want,from); i>=0 && i<to; i=seq.indexOf(want,i+1)){
+    if(seq.slice(i,i+SL)!==want) continue;
+    const own = plus ? i+nz.cut : i+SL-nz.cut;
+    if(own===cutLocal) return i;
+  }
+  return null;
 }
 
 /** Predict for a guide from the scanner, or null if it cannot be placed. */

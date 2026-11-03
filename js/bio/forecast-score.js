@@ -531,13 +531,30 @@ function orFeaturesForLoc(bits, uncut, cutSite, left, right, ins) {
 /* theta objects are reused across calls; cache the ordered vector. */
 const THETA_CACHE = new WeakMap();
 
+/* A weight that does not resolve used to become 0, on the reasoning that a
+ * feature with no theta entry contributes nothing. That is true of ONE
+ * missing weight and false of a mismatched weight FILE, which is the case
+ * that actually happens: regenerate the weights from a newer SelfTarget
+ * release, rename a feature, truncate the JSON, and every lookup misses. The
+ * score vector is then all zeros, softmax over equal values is uniform, and
+ * predictProfile returns a smooth profile over several hundred outcomes with
+ * a perfectly stable frameshift fraction. Nothing is out of range, nothing
+ * throws, and the panel presents it as a prediction.
+ *
+ * The reference refuses the mirror case outright - predict.py:62-63 raises
+ * when a theta column names no feature - so refusing is the upstream
+ * behaviour as well as the safe one. The shipped file matches FEATURE_NAMES
+ * exactly, both ways, 3633 of 3633, so the invariant asserted here is the one
+ * that holds today and the one a replacement file has to keep. */
 function thetaVector(theta) {
   if (theta instanceof Map) {
     const a = new Float64Array(NFEAT);
+    let seen = 0;
     for (let i = 0; i < NFEAT; i++) {
       const w = theta.get(FEATURE_NAMES[i]);
-      a[i] = w === undefined ? 0 : w;
+      if (typeof w === 'number') { a[i] = w; seen++; }
     }
+    checkTheta(seen, theta.size);
     return a;
   }
   if (theta === null || typeof theta !== 'object') {
@@ -546,15 +563,26 @@ function thetaVector(theta) {
   const hit = THETA_CACHE.get(theta);
   if (hit) return hit;
   const a = new Float64Array(NFEAT);
+  let seen = 0;
   for (let i = 0; i < NFEAT; i++) {
     const w = theta[FEATURE_NAMES[i]];
-    // The reference raises if a theta column is missing from the features
-    // (predict.py:62-63); the inverse — a feature with no theta entry — simply
-    // contributes nothing, which is what 0 does here.
-    a[i] = typeof w === 'number' ? w : 0;
+    if (typeof w === 'number') { a[i] = w; seen++; }
   }
+  checkTheta(seen, Object.keys(theta).length);
   THETA_CACHE.set(theta, a);
   return a;
+}
+
+/* Thrown, not logged: forecast.js already has a path for a weights file it
+   could not load, and a wrong file has to take the same one. The counts are
+   in the message because they say WHICH way it is wrong - a short file, or a
+   file about another feature set. */
+function checkTheta(seen, given) {
+  if (seen === NFEAT && given === NFEAT) return;
+  throw new Error(
+    `theta does not match this model: ${seen} of ${NFEAT} features carry a ` +
+    `numeric weight, and the object holds ${given} entries. FORECasT weights ` +
+    `must name exactly the ${NFEAT} features featureNames() lists.`);
 }
 
 /* ------------------------------------------------------------------------- *
