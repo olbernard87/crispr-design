@@ -164,6 +164,97 @@ export function dimer3(a,b){
   return false;
 }
 
+const COMP={A:"T",T:"A",G:"C",C:"G"};
+
+/* The longest PERFECT duplex anchored at a's 3' end, anywhere along b.
+ *
+ * dimer3 above compares a's last five bases with the last five of b, so it
+ * can only see two 3' ends meeting. A 3' end pairing with the INTERIOR of the
+ * other primer is invisible to it, and that is the dimer that matters: the
+ * polymerase extends from a 3' end, and what sits opposite that end is
+ * whatever the geometry puts there.
+ * Found by an outside review with this pair, both written 5'->3':
+ *   AGTACCTGGCCGCTTGCGCACA  /  ATAGTGTGCGCAAGCGGCCAGGTTTC
+ * Nineteen of the first primer's 3'-terminal bases pair with an internal
+ * stretch of the second. dimer3 answered false both ways round and
+ * bestPair() accepted the pair; primer3 2.4.0 puts the heterodimer at
+ * 66.26 C, and this file's own table puts the perfect 19-mer at 64.71 C.
+ *
+ * Antiparallel pairing: a[len-1-t] pairs with b[j+t]. Returns the paired
+ * stretch of a, 5'->3', or "" when a's 3' base pairs with nothing.
+ */
+export function dimer3Run(a,b){
+  let best=0, at=-1;
+  const last=COMP[a[a.length-1]];
+  for(let j=0;j<b.length;j++){
+    if(b[j]!==last) continue;
+    let t=0;
+    while(t<a.length&&j+t<b.length&&COMP[a[a.length-1-t]]===b[j+t]) t++;
+    if(t>best){ best=t; at=a.length-t; }
+  }
+  return best?a.slice(at):"";
+}
+
+/* Above this, a duplex that is not the one you wanted is stable at the
+   temperature where the primer is supposed to be annealing.
+   Primer3's thermodynamic thresholds - PRIMER_MAX_SELF_END_TH,
+   PRIMER_PAIR_MAX_COMPL_END_TH, PRIMER_MAX_HAIRPIN_TH - all default to 47 C,
+   and its manual states the reason: "The default value is 10 degrees lower
+   than the default value of PRIMER_MIN_TM", which is 57. TM_PREF[0] here is
+   57 as well, so the same subtraction gives the same number, and it is
+   derived rather than copied. */
+export const STRUCT_TM_DROP=10;
+export const structTmMax=()=>TM_PREF[0]-STRUCT_TM_DROP;
+
+/* Does either primer's 3' end form a duplex with the other that is stable at
+ * the annealing temperature?
+ *
+ * Measured against primer3-py 2.4.0 on 4400 pairs - 4000 random 18-26mers
+ * and 400 built to be complementary over 6 to 18 bases - at 50 mM monovalent,
+ * 0 divalent, 0 dNTP, 250 nM oligo, calling a pair hot when primer3's
+ * heterodimer Tm reaches 47 C:
+ *     the old 4-mer rule   caught   2 of 106, and raised 62 false alarms
+ *     the run Tm alone     caught  85 of 106, and raised  1
+ *     the two together     catch   86 of 106, flagging 149 of 4400
+ * The 20 it still misses are structures primer3 finds with internal
+ * mismatches and bulges, which a perfect-run scan cannot see by
+ * construction. This is a screen, not a replacement for a thermodynamic
+ * aligner, and the numbers above say by how much.
+ */
+export function dimerRisk(a,b,nM){
+  const r=[dimer3Run(a,b),dimer3Run(b,a)].sort((x,y)=>y.length-x.length)[0]||"";
+  const tm=r.length>=5?primerTm(r,nM):null;
+  return {run:r, tm, hot:tm!==null&&tm>=structTmMax(),
+          end:dimer3(a,b)||dimer3(b,a)};
+}
+
+/* SECONDARY STRUCTURE WITHIN ONE PRIMER IS NOT SCREENED HERE, and the reason
+ * is a measurement rather than an omission nobody noticed.
+ *
+ * An outside review supplied ACATCTCCGGTTTAAACCGGAGATGT, which primerStats
+ * passes with ok:true and which primer3 puts at a hairpin Tm of 72.27 C - an
+ * 11 bp stem round a 4 nt loop, so the primer spends the anneal folded on
+ * itself rather than available. The obvious patch is to scan for the longest
+ * perfect self-complementary stem and refuse above some length. Measured on
+ * 6000 random 18-26mers against primer3's own hairpin model at the same
+ * ionic conditions:
+ *     18.5 % of ordinary primers already exceed primer3's 47 C threshold
+ *     a stem >= 4 rule flags 23 % of all primers and catches 54 % of those
+ *     a stem >= 5 rule flags  4 % and catches 15 %
+ * A perfect-stem scan is a poor proxy because primer3's model folds with
+ * bulges, internal mismatches and dangling ends, which is most of what it
+ * finds. Shipping that scan would add a check that LOOKS like a hairpin
+ * check and is not one, which is the exact failure this file's history is
+ * made of.
+ * A correct one needs the unimolecular form - no concentration term, so
+ * Tm = dH/dS - plus hairpin-loop penalties, which are a second published
+ * table this file does not carry. Until it does, the honest thing is to say
+ * so where a reader can see it rather than to let an empty warning column
+ * read as "checked, clean". hairpinUnchecked is what the tabs print. */
+export const hairpinUnchecked=fr=>fr
+  ? "Les structures secondaires internes \u00e0 une amorce (\u00e9pingles \u00e0 cheveux) ne sont pas \u00e9valu\u00e9es ici : ce module calcule un duplex bimol\u00e9culaire, et une \u00e9pingle est unimol\u00e9culaire \u2014 il lui faudrait une seconde table publi\u00e9e, celle des p\u00e9nalit\u00e9s de boucle, que le fichier ne porte pas. Mesur\u00e9 sur 6 000 amorces al\u00e9atoires de 18 \u00e0 26 nt, 18,5 % d\u00e9passent d\u00e9j\u00e0 le seuil de 47 \u00b0C de Primer3, donc une case vide ici ne veut pas dire \u00ab propre \u00bb. Avant de commander, passez les amorces dans Primer3 ou IDT OligoAnalyzer."
+  : "Secondary structure inside a single primer - hairpins - is not assessed here: this module computes a bimolecular duplex, and a hairpin is unimolecular, which needs a second published table, the loop penalties, that this file does not carry. Measured on 6,000 random 18-26 nt primers, 18.5 % already exceed Primer3's 47 C threshold, so an empty cell here does not mean \"clean\". Run the primers through Primer3 or IDT OligoAnalyzer before ordering.";
+
 /* Preferred window: 57-66 C, which is the convenience range standard thermal
    cycling protocols are written around and close to Primer3's 57-63 default.
    ACCEPTABLE window: 52-68 C. The difference matters because correcting the

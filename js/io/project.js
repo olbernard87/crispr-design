@@ -9,7 +9,7 @@ import {gShort} from "../bio/gdna.js";
 import {NUC} from "../bio/nucleases.js";
 import {$, nowStamp, say, today} from "../core/dom.js";
 import {F} from "../core/i18n.js";
-import {S} from "../core/state.js";
+import {S, assessed} from "../core/state.js";
 import {annotLabel, fitCols, glossaryBlock, paintSheet, sheetFor, versionLabel} from "./export.js";
 import {legend as glLegend} from "../core/glossary.js";
 import {thanks} from "../ui/thanks.js";
@@ -33,12 +33,25 @@ import {END_RUN_MIN, taBoost} from "../bio/primers.js";
    they did would be wrong on exactly the workbooks where it matters. */
 function summarySequences(fr){
   const out=[];
-  const g1=(S.final||[]).find(x=>x.finalRank===1)
-        || (S.guides||[]).find(x=>!x.fails.length) || null;
+  /* The fallback used to fire whenever nothing was ranked, which covers two
+     opposite states: CRISPOR has not been run yet, or it ran and rejected
+     every candidate. In the second the workbook printed, under "TO ORDER", a
+     guide the off-target assessment had just thrown out - with no mark on it,
+     in the one sheet a reader opens to find what to buy. Found by an outside
+     review. assessed() is the discriminator: S.final is written only once a
+     file has been read. */
+  const ranked=(S.final||[]).find(x=>x.finalRank===1)||null;
+  const g1=ranked||(assessed()?null:(S.guides||[]).find(x=>!x.fails.length))||null;
+  const noneLeft=!ranked&&assessed();
   const P=S.primers, Q=S.qpcr;
-  if(!g1&&!(P&&P.picked&&P.picked.length)&&!(Q&&Q.picked&&Q.picked.length)) return out;
+  if(!g1&&!noneLeft&&!(P&&P.picked&&P.picked.length)&&!(Q&&Q.picked&&Q.picked.length)) return out;
   out.push([],[fr?"À COMMANDER":"TO ORDER",""]);
   if(g1) out.push([fr?"sgRNA n° 1":"sgRNA #1",(g1.needG?"g":"")+g1.spacer+" ("+(fr?"PAM ":"PAM ")+g1.pam+")"]);
+  /* Said rather than left blank: an empty line here reads as an oversight,
+     and the reader goes looking for the guide in another sheet. */
+  else if(noneLeft) out.push([fr?"sgRNA":"sgRNA",
+    fr?"aucun — le fichier CRISPOR a écarté tous les candidats de cet exon. Voir la feuille des guides pour la raison de chacun."
+      :"none — the CRISPOR file rejected every candidate in this exon. See the guides sheet for the reason against each."]);
   const note=(sp)=>(g1&&sp&&sp!==g1.spacer)
     ? (fr?" — dessinée depuis "+sp+", pas depuis le sgRNA n° 1":" — designed from "+sp+", not from sgRNA #1")
     : "";
@@ -157,6 +170,32 @@ export function projectSheets(){
      only in the order of the tabs. Above the header rather than as a column,
      because it is one fact about the whole sheet, not a value per row. */
   const forGuide=sp=>sp?[[fr?"Guide validé":"Guide validated",sp]]:[];
+  /* Where the result on THIS sheet came from.
+     The Summary takes its gene and assembly from S.cfg; the Sanger, qPCR and
+     Excision sheets were built with neither. So a workbook whose Summary says
+     TP53 could carry CFTR primers with the string CFTR appearing nowhere in
+     it - the tabs keep their own results, and a reader who changes gene
+     between two designs gets both in one file with only one of them named.
+     Found by an outside review. The validated guide helped identify which
+     spacer was used; it does not say what gene it was in.
+     Each independent result now names its own gene and assembly, and says so
+     in the cell when they are not the project's - the reader has to see the
+     disagreement without comparing two sheets. */
+  const provenance=(R,sp)=>{
+    if(!R) return forGuide(sp);
+    const g=R.gene||"", asm=R.species||"";
+    const odd=(a,b)=>a&&b&&a!==b;
+    const rows=[[fr?"Gène de cette feuille":"Gene for this sheet",
+      g+(odd(g,gene)?(fr?` — ATTENTION : ce n'est pas le gène du projet (${gene})`
+                        :` — WARNING: not the project gene (${gene})`):"")]];
+    const pAsm=(S.cfg&&S.cfg.species)||"";
+    rows.push([fr?"Assemblage de cette feuille":"Assembly for this sheet",
+      asm+(odd(asm,pAsm)?(fr?` — ATTENTION : pas celui du projet (${pAsm})`
+                            :` — WARNING: not the project assembly (${pAsm})`):"")]);
+    if(R.ref) rows.push([fr?"Transcrit de référence":"Reference transcript",R.ref]);
+    if(R.chrom) rows.push([fr?"Chromosome":"Chromosome",R.chrom]);
+    return rows.concat(forGuide(sp));
+  };
   /* A Tm column is not reproducible without the concentration it was computed
      at: the number moves about 2 C between 50 and 250 nM, which is the whole
      reason that became a control. Every sheet here that prints a Tm carries
@@ -172,7 +211,7 @@ export function projectSheets(){
     const P=S.primers, term=(k,a)=>glLegend([k],fr,a?{[k]:a}:null)[0].term;
     const used=[], note=k=>{ if(used.indexOf(k)<0) used.push(k); return k; };
     const head=[fr?"Paire":"Pair",fr?"Statut":"Status",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Extrémité 3'":"3' end",fr?"Plus longue répétition":"Longest run",fr?"Amplicon":"Amplicon",fr?"Coupure depuis F":"Cut from F",fr?"Hybridation":"Annealing"];
-    const lead=forGuide(P.spacer).concat(tmCond()), body=[], paint=[];
+    const lead=provenance(P,P.spacer).concat(tmCond()), body=[], paint=[];
     let r=lead.length+1;
     P.picked.forEach((p,i)=>{
       const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
@@ -216,7 +255,7 @@ export function projectSheets(){
        probe needs a probe designed with them, and a reader opening this sheet
        six months later has no other way to know which it was. The tab refuses
        to design at all under "probe", so the value is not a guess. */
-    const lead=forGuide(Q.spacer)
+    const lead=provenance(Q,Q.spacer)
       .concat([[fr?"Chimie":"Chemistry",fr?"SYBR Green — amorces conçues pour cette chimie"
                                           :"SYBR Green — primers designed for this chemistry"]])
       .concat(tmCond()), body=[], paint=[];
@@ -249,8 +288,17 @@ export function projectSheets(){
     [[fr?"Exons":"Exons",fr?"nt après coupure":"nt after cut",fr?"Position ARNm":"mRNA position",fr?"Coordonnée":"Coordinate",fr?"Intron":"Intron"]]
     .concat(S.qpcr.okJunc.map(J=>[`${J.left}-${J.right}`,J.dCut,J.mPos,`${S.qpcr.chrom}:${J.gPos}`,J.intron])));
 
+  /* The screening primers go in the sheet that states their products.
+     It printed the wild-type and deleted sizes and neither oligo, nor either
+     Tm - and they appear nowhere else in this workbook, so a reader who took
+     the whole-project route got the predicted result of the screening
+     experiment and no way to order it. The per-tab builder in io/export.js
+     keeps them; the shorter project copy dropped them. Found by an outside
+     review. */
   if(S.exc&&S.exc.picked) add(fr?"Excision":"Excision",
-    [[fr?"Paire":"Pair",fr?"Guide":"Guide",fr?"Spacer":"Spacer","PAM",fr?"Brin":"Strand","GC %",fr?"Coupure":"Cut",fr?"Délétion":"Deletion",fr?"PCR sauvage":"PCR WT",fr?"PCR délété":"PCR deleted"]]
+    provenance(S.exc,null).concat(tmCond()).concat(
+    [[fr?"Paire":"Pair",fr?"Guide":"Guide",fr?"Spacer":"Spacer","PAM",fr?"Brin":"Strand","GC %",fr?"Coupure":"Cut",fr?"Délétion":"Deletion",fr?"PCR sauvage":"PCR WT",fr?"PCR délété":"PCR deleted",
+      fr?"Amorce criblage 5'->3'":"Screening primer 5'->3'","Tm","GC %"]]
     .concat(S.exc.picked.flatMap((p,i)=>[
       /* The SECOND copy of this column. "amont"/"aval" named the genomic
          side while reading as a transcript direction, so on a minus-strand
@@ -259,8 +307,10 @@ export function projectSheets(){
          workbook, kept the old labels. Caught by reading the bytes the page
          actually writes, not the diff. The neighbouring exon says the same
          thing on either strand, and it is what the screen shows. */
-      [i+1,fr?`côté exon ${S.exc.prev.n}`:`exon ${S.exc.prev.n} side`,(p.g1.needG?"g":"")+p.g1.spacer,p.g1.pam,p.g1.strand,Math.round(p.g1.gc),p.g1.cut+1,p.del,p.pcr?p.pcr.wt:"",p.pcr?p.pcr.mut:""],
-      [i+1,fr?`côté exon ${S.exc.next.n}`:`exon ${S.exc.next.n} side`,(p.g2.needG?"g":"")+p.g2.spacer,p.g2.pam,p.g2.strand,Math.round(p.g2.gc),p.g2.cut+1,"","",""]])));
+      [i+1,fr?`côté exon ${S.exc.prev.n}`:`exon ${S.exc.prev.n} side`,(p.g1.needG?"g":"")+p.g1.spacer,p.g1.pam,p.g1.strand,Math.round(p.g1.gc),p.g1.cut+1,p.del,p.pcr?p.pcr.wt:"",p.pcr?p.pcr.mut:"",
+       p.pcr?"FORWARD "+p.pcr.F.seq:"",p.pcr?+p.pcr.F.tm.toFixed(1):"",p.pcr?Math.round(p.pcr.F.gc):""],
+      [i+1,fr?`côté exon ${S.exc.next.n}`:`exon ${S.exc.next.n} side`,(p.g2.needG?"g":"")+p.g2.spacer,p.g2.pam,p.g2.strand,Math.round(p.g2.gc),p.g2.cut+1,"","","",
+       p.pcr?"REVERSE "+p.pcr.R.seq:"",p.pcr?+p.pcr.R.tm.toFixed(1):"",p.pcr?Math.round(p.pcr.R.gc):""]]))));
 
   /* Base editing, prime editing and the guide check were missing from the
      whole-project workbook: their tabs produced results that the Export
@@ -278,8 +328,21 @@ export function exportProject(pick,anchor){
   const fr=S.lang==="fr";
   if(typeof XLSX==="undefined"){ alert("XLSX"); return; }
   let sheets=projectSheets();
-  if(pick&&pick.length) sheets=sheets.filter(x=>pick.indexOf(x.name)>=0);
-  if(!sheets.length){ say("st1",(fr)=>fr?"Rien \u00e0 exporter : lancez d'abord une analyse.":"Nothing to export: run an analysis first.",true); return; }
+  /* An ABSENT selection means everything - the button that exports without
+     asking. An EMPTY one is a different request: the reader opened the
+     question and unticked every line. The guard used to be
+     `if(pick && pick.length)`, so unticking everything and clicking Download
+     wrote the whole workbook, sheets that are offered unticked included.
+     Found by an outside review. The two are now told apart by whether an
+     array was passed at all. */
+  if(Array.isArray(pick)) sheets=sheets.filter(x=>pick.indexOf(x.name)>=0);
+  if(!sheets.length){ say("st1",(fr)=>fr
+    ? (Array.isArray(pick)&&!pick.length
+        ? "Aucune feuille cochée : rien n'a été exporté. Cochez au moins une ligne."
+        : "Rien \u00e0 exporter : lancez d'abord une analyse.")
+    : (Array.isArray(pick)&&!pick.length
+        ? "No sheet ticked: nothing was exported. Tick at least one line."
+        : "Nothing to export: run an analysis first."),true); return; }
   const gene=(S.cfg&&S.cfg.gene)||($("gene")&&$("gene").value)||"projet";
   const wb=XLSX.utils.book_new();
   sheets.forEach(s=>{

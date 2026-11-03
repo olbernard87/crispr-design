@@ -2,7 +2,7 @@ import {primerNmNow} from "../ui/primer-conc.js";
 import {LOCUS_PAD, bestExon, buildExonModel} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {NUC, dedupeSites, gates, scanPAM} from "../bio/nucleases.js";
-import {dimer3, endPenalty, primerStats} from "../bio/primers.js";
+import {dimerRisk, endPenalty, hairpinUnchecked, primerStats} from "../bio/primers.js";
 import {RC} from "../bio/seq.js";
 import {$, needGene, say} from "../core/dom.js";
 import {F, L, bp, coord} from "../core/i18n.js";
@@ -22,20 +22,35 @@ export const PAIR_SEP=25;       // nt two retained pairs must differ by on one c
 
 export const minPossibleDel = exonLen => exonLen+2*EXON_CLEAR;
 
-/* The shortest flanking intron that can carry a cut at all, for a given
-   nuclease. A cut has to stay INTRON_KEEP nt clear of the far splice site and
-   EXON_CLEAR nt clear of the exon it brackets, and the protospacer with its
-   PAM has to fit in what is left between the two.
+/* The shortest flanking intron that can carry a cut at all.
+   A cut has to stay INTRON_KEEP nt clear of the far splice site and
+   EXON_CLEAR nt clear of the exon it brackets. That is the whole rule: the
+   two clearances have to leave one position between them for the bond.
+   It used to add the protospacer and its PAM on top, on the reasoning that
+   they "have to fit in what is left between the two" - and they do not. The
+   clearances constrain the CUT, which is what scanPAM filters on; the
+   protospacer binds across whatever is beside it, intact sequence included,
+   and binding there consumes no deletion clearance. Found by an outside
+   review, and reproduced against the real scanner: with INTRON_KEEP 80 and
+   EXON_CLEAR 30, a 120 nt intron accepts a cut at 187 in the window
+   [180,191) that collect() hands scanPAM, while this function was declaring
+   133 nt the minimum and the diagnostic was calling that intron too short.
+   It does not cost a guide - the scanner is the thing that finds them - but
+   it corrupts the explanation of a failure and the list of other exons with
+   room, which is the part a reader acts on.
+   So the answer no longer depends on the nuclease, and the parameter is gone
+   rather than left to suggest that it does. The protospacer still has to lie
+   within the sequence collect() slices, which is the cut window widened by
+   CUT_MARGIN on each side; that margin covers every nuclease in the
+   catalogue and the suite asserts it.
    Named because the page has to be able to SAY it. Measured on TP53 through
    the live UCSC API: intron 5 is 81 nt, so exon 5 - the exon this site
    recommends for single-guide work on TP53 - cannot be excised by two cuts
    at all. The page answered that with "the introns may be too short or too
    repetitive" while holding the measurement, which is a guess printed over
    a number. */
-export const minFlankIntron = nucKey => {
-  const N=NUC(nucKey);
-  return INTRON_KEEP+EXON_CLEAR+N.spacer+N.pam.length;
-};
+export const CUT_MARGIN=30;     // nt collect() looks beyond the cut window
+export const minFlankIntron = () => INTRON_KEEP+EXON_CLEAR;
 
 /* Deletion window. The lower bound is about resolving two bands on a gel,
    the upper bound about amplifying without a long-range polymerase: bench
@@ -70,7 +85,12 @@ export function bestPair(F,R,{wtMin,wtMax,wtAim}){
     const ends=endPenalty(P1,P2);
     const sc=Math.abs(P1.tm-P2.tm)*3+Math.abs(wt-wtAim)/100+ends;
     if(best&&sc>=best.sc) continue;
-    if(dimer3(P1.seq,P2.seq)) continue;
+    /* dimerRisk, not dimer3: the old test compared the two primers' last five
+       bases only, so a 3' end pairing with the INTERIOR of the other primer -
+       which is the dimer a polymerase extends - was invisible. Measured
+       against primer3 on 4400 pairs, the old rule caught 2 of 106 hot pairs
+       and this one catches 86. See js/bio/primers.js. */
+    if(dimerRisk(P1.seq,P2.seq).hot||dimerRisk(P1.seq,P2.seq).end) continue;
     best={F:P1,R:P2,wt,sc};
   }
   return best;
@@ -137,7 +157,7 @@ export async function designExcision(){
     const cfg={deliv,nuc:nucKey};
     const collect=(lo,hi)=>{
       const out=[];
-      const s=Math.max(0,lo-winA-30), e=Math.min(dna.length,hi-winA+30);
+      const s=Math.max(0,lo-winA-CUT_MARGIN), e=Math.min(dna.length,hi-winA+CUT_MARGIN);
       const sub=dna.slice(s,e);
       // lo..hi are inclusive here; scanPAM's window is half-open.
       let hits=scanPAM(sub,winA+s,lo,hi+1,nucKey);
@@ -153,7 +173,7 @@ export async function designExcision(){
          passes the gates, which another nuclease might. The page used to
          give one hedged sentence for both ("peut-etre trop courts ou trop
          repetitifs") while the measurement was in hand. */
-      const need=minFlankIntron(nucKey);
+      const need=minFlankIntron();
       const lenLo=target.start-prev.end, lenHi=next.start-target.end;
       /* And NOT "upstream"/"downstream": prev and next are the genomic
          neighbours, so on a minus-strand gene - TP53, and about half of all
@@ -184,10 +204,10 @@ export async function designExcision(){
       say("stE","");
       $("eOut").innerHTML=`<div class="note warn">${fr
         ?(tooShort
-          ?`<b>L'exon ${target.n} ne peut pas être excisé par deux coupures.</b> ${side(prev.n,lenLo,L.length)}, ${side(next.n,lenHi,R.length)}. Il en faut au moins ${need} pb de chaque côté pour cette nucléase : ${INTRON_KEEP} pb laissées intactes pour que l'intron hybride s'épisse encore, ${EXON_CLEAR} pb d'écart avec le bord de l'exon, et ${NUC(nucKey).spacer+NUC(nucKey).pam.length} pb pour le protospacer et son PAM.${others}`
+          ?`<b>L'exon ${target.n} ne peut pas être excisé par deux coupures.</b> ${side(prev.n,lenLo,L.length)}, ${side(next.n,lenHi,R.length)}. Il en faut au moins ${need} pb de chaque côté : ${INTRON_KEEP} pb laissées intactes pour que l'intron hybride s'épisse encore, et ${EXON_CLEAR} pb d'écart avec le bord de l'exon. Le protospacer, lui, peut déborder sur la séquence conservée — c'est la coupure qui doit tenir entre les deux marges, pas le guide.${others}`
           :`<b>Aucun guide utilisable d'un côté de l'exon ${target.n}.</b> ${side(prev.n,lenLo,L.length)}, ${side(next.n,lenHi,R.length)}. La place est suffisante — il faut ${need} pb et les deux introns l'ont — mais aucun PAM de cette nucléase n'y passe les critères éliminatoires. Une nucléase au PAM moins contraignant peut en trouver.${others}`)
         :(tooShort
-          ?`<b>Exon ${target.n} cannot be excised by two cuts.</b> ${side(prev.n,lenLo,L.length)}, ${side(next.n,lenHi,R.length)}. At least ${need} bp are needed on each side for this nuclease: ${INTRON_KEEP} bp left intact so the hybrid intron still splices, ${EXON_CLEAR} bp of clearance from the exon edge, and ${NUC(nucKey).spacer+NUC(nucKey).pam.length} bp for the protospacer and its PAM.${others}`
+          ?`<b>Exon ${target.n} cannot be excised by two cuts.</b> ${side(prev.n,lenLo,L.length)}, ${side(next.n,lenHi,R.length)}. At least ${need} bp are needed on each side: ${INTRON_KEEP} bp left intact so the hybrid intron still splices, and ${EXON_CLEAR} bp of clearance from the exon edge. The protospacer may run out over the sequence that stays - it is the cut that has to fit between the two margins, not the guide.${others}`
           :`<b>No usable guide on one side of exon ${target.n}.</b> ${side(prev.n,lenLo,L.length)}, ${side(next.n,lenHi,R.length)}. There is room — ${need} bp are needed and both introns have it — but no PAM for this nuclease passes the gates there. A nuclease with a looser PAM may find one.${others}`)}</div>`;
       return;
     }
@@ -301,8 +321,30 @@ export async function designExcision(){
  */
 export function sharedPcr(picked){
   if(!picked.length||!picked.every(p=>p.pcr)) return null;
-  const k=p=>p.pcr.F.seq+"|"+p.pcr.R.seq;
+  /* The WT product is part of the key, not only the two oligos.
+     It used to compare F.seq+"|"+R.seq alone and then hand back the FIRST
+     pair's pcr, while the panel below states its wt as "the wild-type band
+     is common to all". Equal oligos do not establish equal products: the
+     same sequence can occur more than once in the searched window, and two
+     pairs whose primer-search windows differ then select different
+     occurrences and compute different wt. Found by an outside review.
+     When they do differ the panel is simply not shown and each pair prints
+     its own table with its own number, which is the honest answer - plus the
+     note below, because identical oligos giving two product sizes is itself
+     something the reader has to know before trusting one band. */
+  const k=p=>p.pcr.F.seq+"|"+p.pcr.R.seq+"|"+p.pcr.wt;
   return picked.every(p=>k(p)===k(picked[0])) ? picked[0].pcr : null;
+}
+
+/* Identical oligos, different predicted wild-type product: the primer
+   sequence is not unique in the window, so the single-band reading the
+   screening PCR rests on is unsafe for reasons no Tm or GC check can see. */
+export function repeatedPcrSite(picked){
+  const withPcr=(picked||[]).filter(p=>p.pcr);
+  if(withPcr.length<2) return false;
+  const oligos=p=>p.pcr.F.seq+"|"+p.pcr.R.seq;
+  return withPcr.some(p=>oligos(p)===oligos(withPcr[0]))
+      && new Set(withPcr.filter(p=>oligos(p)===oligos(withPcr[0])).map(p=>p.pcr.wt)).size>1;
 }
 
 export function renderExcision(){
@@ -311,6 +353,7 @@ export function renderExcision(){
   const t=E.target;
   const inFrame=t.cl>0&&!t.mod3;
   const shared=sharedPcr(E.picked);
+  const repeated=repeatedPcrSite(E.picked);
   const pcrTable=pcr=>`<div class="well" style="margin-top:10px"><table>
     <thead><tr><th></th><th>${fr?"Amorce de criblage 5′→3′":"Screening primer 5′→3′"}</th><th class="num-c">Tm °C</th><th class="num-c">GC %</th></tr></thead>
     <tbody>
@@ -363,6 +406,11 @@ export function renderExcision(){
       ?`La longueur codante de ${t.cl} pb n'est pas multiple de 3 : l'excision décale le cadre et crée un codon stop prématuré en aval. C'est la configuration recherchée.`
       :`The coding length of ${t.cl} bp is not a multiple of 3: excision shifts the frame and creates a downstream premature stop. This is the configuration you want.`}</div>`}
     ${blocks}
+    ${repeated?`<div class="note warn" style="margin-top:14px"><b>${fr
+      ?"La même paire d'amorces donne deux produits sauvages différents."
+      :"The same primer pair gives two different wild-type products."}</b> ${fr
+      ?"Les séquences d'amorces sont identiques d'une paire à l'autre, mais les tailles attendues ne le sont pas : c'est que l'une des deux amorces s'apparie à plus d'un endroit de la fenêtre examinée. Sur le gel, la PCR ne donnera donc pas une bande sauvage unique, et la lecture « une bande sauvage, une bande délétée » ne tient plus. Vérifiez la paire par In-Silico PCR avant de commander."
+      :"The primer sequences are the same from one pair to the next and the expected sizes are not: one of the two primers anneals at more than one place in the window examined. On a gel the PCR will therefore not give a single wild-type band, and the \"one wild-type band, one deleted band\" reading no longer holds. Check the pair by In-Silico PCR before ordering."}</div>`:""}
     ${shared?`<div class="panel" style="margin-top:14px;background:var(--bg)">
       <h3 style="font-size:14px;margin-bottom:9px">${fr?"Amorces de criblage":"Screening primers"} <span class="chip c-pass">${fr
         ?`communes aux ${E.picked.length} paires`:`shared by all ${E.picked.length} pairs`}</span></h3>
@@ -377,6 +425,7 @@ export function renderExcision(){
     <div class="note">${fr
       ?`<b>Pourquoi cette stratégie.</b> Un guide unique produit un spectre d'indels dont une partie reste en phase — c'est tout le sens du score out-of-frame. L'excision la réduit beaucoup : la PCR de criblage sépare l'allèle sauvage de l'allèle délété directement sur gel. Elle ne l'épuise pas pour autant. Entre deux coupures, le fragment peut aussi se réinsérer en sens inverse, se religaturer sans perte, ou n'être coupé que d'un seul côté et porter alors un indel ordinaire : ces trois produits donnent une bande de taille sauvage ou très proche, et la PCR de criblage ne les distingue pas. C'est pour cela que le séquençage de la jonction n'est pas facultatif, et qu'une PCR avec une amorce interne à l'exon est utile pour confirmer qu'il a bien disparu. En contrepartie, les deux coupures doivent avoir lieu dans la même cellule — une seule nucléofection, mais deux évènements indépendants à réussir — donc une efficacité globale plus faible qu'avec un guide unique. Les coupures sont placées à au moins ${EXON_CLEAR} pb des bords de l'exon et laissent au moins ${INTRON_KEEP} pb de chaque intron, pour que l'intron hybride résiduel puisse encore être épissé.`
       :`<b>Why this strategy.</b> A single guide yields an indel spectrum, part of it in frame — that is what the out-of-frame score is about. Excision narrows it a great deal: the screening PCR separates the wild-type allele from the deleted one directly on a gel. It does not exhaust the possibilities. Between two cuts the fragment can also reinsert in reverse orientation, re-ligate with no loss, or be cut on one side only and carry an ordinary indel: all three give a band of wild-type size or very close to it, and the screening PCR does not tell them apart. That is why sequencing the junction is not optional, and why a PCR with one primer inside the exon is worth running to confirm the exon has actually gone. The cost is that both cuts must happen in the same cell - one nucleofection, but two independent events to get right - so overall efficiency is lower than with a single guide. Cuts are placed at least ${EXON_CLEAR} bp from the exon edges and leave at least ${INTRON_KEEP} bp of each intron, so the residual hybrid intron can still be spliced.`}</div>
+    <div class="note warn" style="margin-top:12px">${hairpinUnchecked(fr)}</div>
     <div class="sorthint">${fr
       ?"Spécificité non évaluée : passez chaque spacer par CRISPOR comme pour un guide unique."
       :"Specificity not assessed: run each spacer through CRISPOR as you would a single guide."}</div>

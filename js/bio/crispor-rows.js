@@ -16,7 +16,7 @@
    reads differently to a batch being ranked and to a single guide being
    checked. */
 import {RC} from "./seq.js";
-import {NUC} from "./nucleases.js";
+import {NUC, pamCovers} from "./nucleases.js";
 
 /* CRISPOR writes the guide WITH its PAM in one column, and WHICH SIDE the PAM
    sits on is the enzyme's business, not a constant. Its own writer says so:
@@ -124,6 +124,16 @@ export function metaMismatch(meta,want){
       return {kind:"locus",got:{chrom:c,from:a,to:b},
                             want:{chrom:want.chrom,from:want.from,to:want.to}};
   }
+  /* The PAM the search was run under. readMeta has always collected it and
+     nothing read it, so a file computed for NGG was accepted as the
+     specificity of an SpG design, whose PAM is NGN - the on-target matches
+     either way, because an NGG site is also an NGN site, so no sequence
+     check can catch it, and three quarters of the off-target space was never
+     searched. Found by an outside review.
+     Containment rather than equality: a file computed under a WIDER PAM
+     searched everything the configured one would have, and more. */
+  if(meta.pam && want.pam && !pamCovers(meta.pam,want.pam))
+    return {kind:"pam",got:meta.pam,want:want.pam};
   return null;
 }
 

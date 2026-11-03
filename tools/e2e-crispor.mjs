@@ -514,13 +514,24 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
       /Sanger/i.test(ran.box), ran.box.slice(0,160));
   add("...the result stays on its own tab, which is the point",ran.primers>0&&!!ran.pSeq,ran);
   /* The sheet listed sequences and never said which guide they validate: in a
-     workbook sent to a colleague the link existed only in the order of tabs. */
-  add("...and its first line names the guide it validates",(()=>{
+     workbook sent to a colleague the link existed only in the order of tabs.
+     It now names its gene and assembly first and the guide after - an outside
+     review pointed out that the validated guide identifies a SPACER and says
+     nothing about which gene it sits in, so a workbook whose Summary says one
+     gene could carry another gene's primers with that gene named nowhere. So
+     the assertion is about the lead block, not about row zero. */
+  add("...and it names, before its header, the guide AND the gene it is about",(()=>{
       const w=ran.written[0]; if(!w) return false;
       const i=w.sheets.findIndex(n=>/Sanger/i.test(n));
-      const row=i>=0?w.first[i]:null;
-      return !!row&&/Guide valid/.test(String(row[0]))&&row[1]===ran.best;
-    })(),ran.written[0]&&ran.written[0].first);
+      const rows=i>=0?w.all[i]:null; if(!rows) return false;
+      const head=rows.findIndex(r=>/Pair|Paire/.test(String(r[0])));
+      const lead=rows.slice(0,head<0?rows.length:head);
+      const cell=rx=>lead.find(r=>rx.test(String(r[0])));
+      const guide=cell(/Guide valid/), gene=cell(/Gene for this sheet|Gène de cette feuille/);
+      return !!guide&&guide[1]===ran.best&&!!gene&&String(gene[1]).length>0;
+    })(),ran.written[0]&&ran.written[0].all&&ran.written[0].all
+         [ran.written[0].sheets.findIndex(n=>/Sanger/i.test(n))]
+         ?ran.written[0].all[ran.written[0].sheets.findIndex(n=>/Sanger/i.test(n))].slice(0,6):null);
   add("...and the reader is put back where they were",ran.tabAfter===ran.tabBefore,ran);
 
   /* The OTHER runnable analysis. Reported: "when I click on Amorces RT-qPCR -

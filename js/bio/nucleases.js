@@ -12,6 +12,36 @@ export const GC_COMFORT=[35,75];
 
 export const pamRegex=p=>new RegExp("^"+p.split("").map(c=>IUPAC[c]||c).join("")+"$");
 
+/* The set of bases one IUPAC letter stands for. */
+const bases=c=>(IUPAC[c]||c).replace(/[\[\]]/g,"").split("");
+
+/* Does a PAM search over motif `wide` cover every site motif `narrow`
+   matches? Same length, and every position of narrow a subset of wide.
+ *
+ * Why it is needed: a CRISPOR run searches for off-targets under ONE PAM,
+ * and the file says which in its "# PAM" header - which nothing read. A file
+ * computed for NGG was being accepted as the specificity of an SpG design,
+ * whose PAM is NGN: the on-target matches, because an NGG site is also an
+ * NGN site, so no sequence check can catch it, and the guide is then
+ * presented as assessed against a search that never looked at three
+ * quarters of its off-target space. Found by an outside review, which cites
+ * the SpG paper's own warning about additional sites from relaxed PAM
+ * recognition.
+ * Containment, not equality: a file computed under a WIDER PAM than the one
+ * configured searched everything the configured one would have and more, so
+ * it is sound to use. The narrower direction is the one that has to be
+ * refused. */
+export function pamCovers(wide,narrow){
+  const w=String(wide||"").toUpperCase().replace(/\s/g,"");
+  const n=String(narrow||"").toUpperCase().replace(/\s/g,"");
+  if(!w||!n||w.length!==n.length) return false;
+  for(let i=0;i<w.length;i++){
+    const W=new Set(bases(w[i]));
+    if(!bases(n[i]).every(b=>W.has(b))) return false;
+  }
+  return true;
+}
+
 export const NUCLEASES={
   wt:    {label:"SpCas9 WT",                  pam:"NGG",    side:3, spacer:20, cut:17, stagger:0, u6G:true,
           crispor:"20bp-NGG — SpCas9",               note:"spcas9"},

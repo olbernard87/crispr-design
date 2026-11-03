@@ -3,6 +3,7 @@ export {ownExport};
 import {$, say, setStep} from "../core/dom.js";
 import {F, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";
+import {NUC} from "../bio/nucleases.js";
 import {syncHandoffFields} from "../ui/handoff.js";
 import {CFD_MIN, TIER_NOISE, scoreSet, setAside} from "../bio/score.js";
 import {renderFinal} from "../ui/render.js";
@@ -69,10 +70,18 @@ export function showLoadedFiles(){
 /* Formats what js/bio/crispor-rows.js reports. The reason travels as data
    so the guide-check tab can phrase the same mismatch its own way. */
 function metaProblem(meta){
+  /* The PAM goes in too. It was collected by readMeta and read by nobody, so
+     a file computed under NGG was accepted as the specificity of an SpG
+     design: the on-target matches either way and no sequence check can tell,
+     while three quarters of that design's off-target space was never
+     searched. Found by an outside review. */
+  const z=NUC(S.cfg&&S.cfg.nuc);
   const r=metaMismatch(meta,{species:S.cfg.species,chrom:S.ref&&S.ref.chrom,
-                             from:S.seqStart,to:S.seqStart+(S.seq?S.seq.length:0)});
+                             from:S.seqStart,to:S.seqStart+(S.seq?S.seq.length:0),
+                             pam:z&&z.pam});
   if(!r) return null;
   if(r.kind==="genome") return F().wrongGenome(r.got,r.want);
+  if(r.kind==="pam") return F().wrongPam(r.got,r.want,(z&&z.label)||"");
   return F().wrongLocus(`${r.got.chrom}:${coord(r.got.from)}\u2013${coord(r.got.to)}`,
     `${r.want.chrom}:${coord(r.want.from+1)}\u2013${coord(r.want.to)}`);
 }

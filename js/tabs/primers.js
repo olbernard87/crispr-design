@@ -1,5 +1,5 @@
 import {primerNmNow} from "../ui/primer-conc.js";
-import {AFTER_MIN, AMP_BAND, END_RUN_MIN, FAR_BAND, FAR_REV, REPEAT_REFUSE, REV_BAND, TOCUT_BAND, dimer3, endPenalty, primerStats, taBoost, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
+import {AFTER_MIN, AMP_BAND, END_RUN_MIN, FAR_BAND, FAR_REV, REPEAT_REFUSE, REV_BAND, TOCUT_BAND, dimerRisk, endPenalty, hairpinUnchecked, primerStats, taBoost, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {RC, cleanSeq} from "../bio/seq.js";
 import {identifySite} from "../bio/nucleases.js";
@@ -195,7 +195,10 @@ export async function designPrimers(){
       if(dTm>DTM_MAX){ killed.dTm++; continue; }
       const amp=R2.end-F2.start+1;
       if(amp<AMP_MIN||amp>AMP_HI){ killed.amp++; continue; }
-      if(dimer3(F2.seq,R2.seq)){ killed.dimer++; continue; }
+      /* dimerRisk, not dimer3: see js/bio/primers.js - the old test could only
+         see two 3' ends meeting, never a 3' end against the other primer's
+         interior, which is the dimer that gets extended. */
+      { const d=dimerRisk(F2.seq,R2.seq); if(d.hot||d.end){ killed.dimer++; continue; } }
       const toCut=cut-F2.start;                      // Sanger read reaches the cut here
       const after=amp-toCut;
       if(toCut<TOCUT_MIN||toCut>TOCUT_HI){ killed.toCut++; continue; }
@@ -457,6 +460,7 @@ export function renderPrimers(){
     <div class="note warn" style="margin-top:12px">${fr
       ?`<b>La spécificité de ces amorces n'est pas vérifiée.</b> Le site contrôle la géométrie et les Tm, pas le fait que la paire n'amplifie qu'un seul endroit du génome. Une paire parfaite sur tous les critères listés ici peut tomber dans une duplication segmentaire ou un paralogue et donner une trace mixte, qui se lit exactement comme un indel hétérozygote — c'est-à-dire comme le résultat que vous cherchez. Le contrôle ne peut pas être automatisé depuis le navigateur : BLAT et In-Silico PCR sont servis par un hôte UCSC qui n'autorise pas les requêtes inter-origines, contrairement à l'API utilisée pour les séquences. Passez la <span id="pRefB">${pairName(lead0,true)}</span> par <a id="pUcscB" href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a> : un seul produit attendu sur les chromosomes principaux. Un second produit identique sur un contig en <code>_alt</code> ou <code>_fix</code> est le même locus, pas un second site : hg38 décrit certaines régions deux fois. Sur les transcrits, une ligne par isoforme est normale — c'est un autre nom de gène qui disqualifie.`
       :`<b>The specificity of these primers is not checked.</b> The site controls geometry and Tm, not whether the pair amplifies a single place in the genome. A pair that satisfies every criterion listed here can still sit in a segmental duplication or a paralogue and give a mixed trace, which reads exactly like a heterozygous indel — that is, like the result you are looking for. The check cannot be automated from the browser: BLAT and In-Silico PCR are served by a UCSC host that does not allow cross-origin requests, unlike the API used for sequences. Run <span id="pRefB">${pairName(lead0,false)}</span> through <a id="pUcscB" href="${ucsc}" target="_blank" rel="noopener">UCSC In-Silico PCR</a>: a single product is expected on the main chromosomes. A second, identical product on an <code>_alt</code> or <code>_fix</code> contig is the same locus, not a second site: hg38 describes some regions twice. Against transcripts, one line per isoform is normal - it is another gene's name that disqualifies.`}</div>
+    <div class="note warn" style="margin-top:12px">${hairpinUnchecked(fr)}</div>
     <!-- This credited Breslauer 1986 with a Schildkraut salt correction long
          after the file stopped using either: those are Primer3's tp=0 / sc=0
          defaults, while the nearest-neighbour table in bio/primers.js is

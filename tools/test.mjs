@@ -45,7 +45,7 @@
 
 import {gates, GC_COMFORT, GC_SEVERE, identifySite, NUCLEASES, scanPAM, SPACER_LENGTHS, T_RUN_FAIL, T_RUN_WARN, tRun} from "../js/bio/nucleases.js";
 import {allIdx,guideGeom,tRunCell} from "../js/tabs/guide.js";
-import {DEL_HEADROOM, DEL_MAX_BASE, DEL_MIN, EXON_CLEAR, INTRON_KEEP, PAIR_SEP, bestPair, delWindow, minFlankIntron, minPossibleDel, sharedPcr} from "../js/tabs/excision.js";
+import {CUT_MARGIN, DEL_HEADROOM, DEL_MAX_BASE, DEL_MIN, EXON_CLEAR, INTRON_KEEP, PAIR_SEP, bestPair, delWindow, minFlankIntron, minPossibleDel, sharedPcr} from "../js/tabs/excision.js";
 import {dimer3, PRIMER_GC, primerStats} from "../js/bio/primers.js";
 import {TERMS as GTERMS, XL_LEVEL, chip as gchip, legend as glegend, tipEntries as gtips} from "../js/core/glossary.js";
 import {tMax, polyRank, typeIIS, nickFromPam, pamDestroyed, RTT_MAX as RTT_MAX_LIVE, PBS_LENGTHS, PE3_MIN, PE3_MAX, PE3_GOOD_MIN} from "../js/tabs/prime.js";
@@ -3989,7 +3989,20 @@ G("Export asks what to export, and both routes write the same project");
      /class="xlsheet"/.test(sc)&&/sheets\.map\(/.test(sc));
   ok("...and only the ticked sheets are written",
      /filter\(c=>c\.checked\)/.test(sc)&&/exportProject\(picked/.test(sc)
-     &&/if\(pick&&pick\.length\) sheets=sheets\.filter/.test(prj));
+     &&/if\(Array\.isArray\(pick\)\) sheets=sheets\.filter/.test(prj));
+  /* An ABSENT selection means everything; an EMPTY one is the reader having
+     unticked every line, which is a different request. The guard used to be
+     `pick && pick.length`, so unticking everything and clicking Download
+     wrote the whole workbook - sheets offered unticked included. Found by an
+     outside review. The behaviour is driven in tools/e2e-export.mjs, where a
+     DOM and a real XLSX exist; what is asserted here is that the two states
+     are told apart at all, and that the old guard has not come back. */
+  ok("...and an empty selection is told apart from an absent one",
+     /if\(Array\.isArray\(pick\)\)/.test(prj)
+     &&!/if\(pick&&pick\.length\)/.test(prj),
+     (prj.match(/if\(pick[^)]*\)/g)||[]).join(" // "));
+  ok("...and the reader is told why nothing came out, in both languages",
+     /Aucune feuille coch/.test(prj)&&/No sheet ticked/.test(prj));
   ok("...and the question is written in both languages",
      /Que voulez-vous exporter/.test(sc)&&/What do you want to export/.test(sc));
   /* Being asked what to export and then told you ticked nothing is the wrong
@@ -7252,24 +7265,72 @@ G("excision: the shortest intron that can carry a cut, stated rather than guesse
      them. The tab refused exon 5 and explained it with "the introns may be
      too short or too repetitive", a guess printed over a measurement. */
   const TP53_INTRON5=81;
+  const need=minFlankIntron();
+  ok("the minimum is the two clearances, and nothing else",
+     need===INTRON_KEEP+EXON_CLEAR,`${need} vs ${INTRON_KEEP}+${EXON_CLEAR}`);
+  ok("an 81 nt intron is below it, as TP53 intron 5 is",
+     TP53_INTRON5<need,`${TP53_INTRON5} vs ${need}`);
+  /* It used to add the protospacer and its PAM on top. That was wrong, found
+     by an outside review: the clearances constrain the CUT, which is what
+     scanPAM filters on, and the protospacer binds across whatever sits
+     beside it - intact sequence included - without consuming any clearance.
+     So the answer does not depend on the nuclease, and the test that the
+     answer is RIGHT is the scanner itself rather than a second copy of the
+     arithmetic: an intron of exactly this length must accept a cut, and one
+     a base shorter must not. Run for every nuclease, because "it no longer
+     depends on the nuclease" is the claim being made. */
+  const window=(prevEnd,tgtStart)=>
+    [Math.max(prevEnd+INTRON_KEEP,tgtStart-280), tgtStart-EXON_CLEAR];
+  const canCut=(intron,k)=>{
+    const prevEnd=100, tgtStart=prevEnd+intron;
+    const [lo,hi]=window(prevEnd,tgtStart);
+    if(hi<lo) return false;
+    /* A chromosome carrying one site of this nuclease whose cut lands in the
+       middle of the window, built from the catalogue rather than typed. */
+    const N=NUCLEASES[k], L=tgtStart+400, w=new Array(L).fill("A");
+    const mid=Math.floor((lo+hi)/2);
+    const pam=N.pam.replace(/N/g,"A").replace(/R/g,"A").replace(/V/g,"A").replace(/[^ACGT]/g,"A");
+    const sp="ACGT".repeat(20).slice(0,N.spacer);
+    const unit = N.side===3 ? sp+pam : pam+sp;
+    /* Place the unit so its cut falls on `mid`: scan a few offsets and keep
+       the one the scanner agrees with, rather than deriving it here - that
+       derivation is the thing this file must not own a second copy of. */
+    for(let off=mid-N.spacer-N.pam.length-2; off<=mid+2; off++){
+      if(off<0||off+unit.length>L) continue;
+      const w2=w.slice(); for(let i=0;i<unit.length;i++) w2[off+i]=unit[i];
+      const dna=w2.join("");
+      const s0=Math.max(0,lo-CUT_MARGIN), e0=Math.min(dna.length,hi+CUT_MARGIN);
+      const hits=scanPAM(dna.slice(s0,e0),s0,lo,hi+1,k);
+      if(hits.length) return true;
+    }
+    return false;
+  };
   for(const k of Object.keys(NUCLEASES)){
-    const need=minFlankIntron(k), N=NUCLEASES[k];
-    ok(`${k}: the minimum is its three parts and nothing else`,
-       need===INTRON_KEEP+EXON_CLEAR+N.spacer+N.pam.length,
-       `${need} vs ${INTRON_KEEP}+${EXON_CLEAR}+${N.spacer}+${N.pam.length}`);
-    ok(`${k}: an 81 nt intron is below it, as TP53 intron 5 is`,
-       TP53_INTRON5<need,`${TP53_INTRON5} vs ${need}`);
+    ok(`${k}: an intron of exactly the stated minimum can carry a cut`,
+       canCut(need,k),`${k} at ${need}`);
+    ok(`${k}: ...and one a base shorter cannot`,
+       !canCut(need-1,k),`${k} at ${need-1}`);
   }
-  /* The rule must leave the splice site and the exon edge alone AND fit a
-     protospacer: a minimum that forgot any one of the three would let the
-     page promise a cut it cannot place. */
-  ok("the minimum clears the splice site",minFlankIntron("wt")>INTRON_KEEP,minFlankIntron("wt"));
-  ok("...and the exon edge as well",minFlankIntron("wt")>INTRON_KEEP+EXON_CLEAR,minFlankIntron("wt"));
-  /* A longer spacer needs a longer intron: SaCas9's 21 nt spacer and 6 nt
-     PAM against SpCas9's 20 and 3. */
-  ok("a nuclease with a longer spacer and PAM needs more room",
-     minFlankIntron("sa")>minFlankIntron("wt"),
-     `sa ${minFlankIntron("sa")}, wt ${minFlankIntron("wt")}`);
+  /* And the figure the page prints is not larger than the truth. The old one
+     was: with these constants a 120 nt intron accepts a cut while the page
+     called 133 nt the minimum, so it refused an exon it could have excised
+     and named the wrong other exons as alternatives. */
+  ok("the stated minimum does not exceed what the scanner will accept",
+     !canCut(need-1,"wt")&&canCut(need,"wt")&&need<=120&&canCut(120,"wt"),
+     {need,at120:canCut(120,"wt")});
+  /* The clearances themselves still have to be in it, or the page would
+     promise a cut that destroys the splice site it is trying to keep. */
+  ok("the minimum clears the splice site",need>INTRON_KEEP,need);
+  ok("...and the exon edge as well",need===INTRON_KEEP+EXON_CLEAR&&need>EXON_CLEAR,need);
+  /* The protospacer has to LIE somewhere, even though it does not consume
+     clearance: collect() slices the cut window widened by CUT_MARGIN, so
+     that margin has to cover the furthest a unit can reach from its own cut,
+     for every nuclease in the catalogue. */
+  for(const k of Object.keys(NUCLEASES)){
+    const N=NUCLEASES[k], reach=Math.max(N.spacer+N.pam.length-1,N.spacer);
+    ok(`${k}: CUT_MARGIN covers how far its protospacer reaches from the cut`,
+       CUT_MARGIN>=reach,`${CUT_MARGIN} vs ${reach}`);
+  }
   /* And the explanation must no longer hedge where it has the number.
      Comments are stripped first: they quote the old wording on purpose, to
      say what was wrong with it, and a check that cannot tell a quotation
@@ -7933,6 +7994,271 @@ G("a cut is a boundary on the transcript as well as on the genome");
     ok(`${strand} strand: a cut on the junction is not counted downstream of it`,
        T.junc.filter(J=>cutM<0||J.at>cutM).length===0,[cutM,T.junc.map(J=>J.at)]);
   }
+}
+
+G("a dimer is judged where the polymerase extends, not only end to end");
+/* Found by an outside review. dimer3 compared the two primers' LAST FIVE
+ * bases, so it could only see two 3' ends meeting. A 3' end pairing with the
+ * INTERIOR of the other primer was invisible - and that is the dimer that
+ * matters, because the polymerase extends from the 3' end and what sits
+ * opposite it is whatever the geometry puts there. */
+{
+  const {dimer3,dimer3Run,dimerRisk,structTmMax,primerTm,TM_PREF}=await import("../js/bio/primers.js");
+  /* The reviewer's pair, both written 5'->3'. Nineteen of F's 3'-terminal
+     bases pair with an internal stretch of R; primer3 2.4.0 puts the
+     heterodimer at 66.26 C at 50 mM Na+, 250 nM oligo. */
+  const F="AGTACCTGGCCGCTTGCGCACA", R="ATAGTGTGCGCAAGCGGCCAGGTTTC";
+  ok("the fixture is the one the review supplied, and the old rule misses it",
+     dimer3(F,R)===false&&dimer3(R,F)===false);
+  ok("...while the 3'-anchored run finds 19 paired bases",
+     dimer3Run(F,R).length===19,dimer3Run(F,R));
+  ok("...whose Tm, by this file's own table, is well over the threshold",
+     dimerRisk(F,R).hot===true&&dimerRisk(F,R).tm>60,dimerRisk(F,R));
+  /* Symmetric: which primer is passed first must not change the verdict. */
+  ok("...and the verdict does not depend on the order of the two primers",
+     dimerRisk(F,R).hot===dimerRisk(R,F).hot
+     &&dimerRisk(F,R).run===dimerRisk(R,F).run,[dimerRisk(F,R),dimerRisk(R,F)]);
+  /* A pair with nothing wrong with it stays accepted: a screen that rejects
+     everything is not a screen. */
+  const c1="ACGTGGCATTACCGAGTTCA", c2="TCAGGTTACCAGCATTGCAC";
+  ok("an ordinary pair is still accepted",
+     dimerRisk(c1,c2).hot===false&&dimerRisk(c1,c2).end===false,dimerRisk(c1,c2));
+  /* The 3' base has to be IN the duplex - that is what "anchored" means, and
+     a run that stops one base short of it cannot be extended. */
+  const a="AAAAAAAAAAAAAAAAAAAG";
+  ok("a run that does not reach the 3' base is not a 3' dimer",
+     dimer3Run(a,"TTTTTTTTTTTTTTTTTTTT")==="",dimer3Run(a,"TTTTTTTTTTTTTTTTTTTT"));
+  ok("...and the same run with the 3' base paired is one",
+     dimer3Run(a,"CTTTTTTTTTTTTTTTTTTT").length===20,
+     dimer3Run(a,"CTTTTTTTTTTTTTTTTTTT"));
+  /* The threshold is derived, not typed: Primer3's thermodynamic defaults -
+     PRIMER_MAX_SELF_END_TH, PRIMER_PAIR_MAX_COMPL_END_TH - are 47 C, which
+     its manual states is "10 degrees lower than the default value of
+     PRIMER_MIN_TM" (57). TM_PREF[0] here is 57, so the same subtraction
+     gives the same number from this file's own window. */
+  ok("the structure threshold is the preferred window's floor, less 10",
+     structTmMax()===TM_PREF[0]-10&&structTmMax()===47,structTmMax());
+  /* And the old four-base terminal rule is kept, not replaced: it catches a
+     weaker class - a short 3' overlap primes measurably even below the Tm
+     threshold, because extension stabilises it as it goes. */
+  ok("the four-base terminal rule still fires on its own class",
+     dimerRisk("AAAAAAAAAAAAAAAAGCTA","AAAAAAAAAAAAAAAATAGC").end===true);
+}
+
+G("what this file does not screen is said, not left blank");
+/* Found by an outside review: ACATCTCCGGTTTAAACCGGAGATGT passes primerStats
+ * with ok:true, and primer3 puts its hairpin at 72.27 C - an 11 bp stem
+ * round a 4 nt loop, so the primer spends the anneal folded on itself.
+ * The obvious patch is a longest-perfect-stem scan. Measured against
+ * primer3's own hairpin model on 6000 random 18-26mers: 18.5 % of ordinary
+ * primers already exceed its 47 C threshold, and a stem>=4 rule flags 23 %
+ * of everything while catching 54 % of them - because primer3 folds with
+ * bulges, internal mismatches and dangling ends, which is most of what it
+ * finds. That scan would LOOK like a hairpin check and not be one.
+ * So the module says so instead, and the assertion is that it says so where
+ * a reader can see it. An empty warning column reads as "checked, clean",
+ * which is the same false reassurance js/data/variants.js exists to stop. */
+{
+  const {hairpinUnchecked,primerStats}=await import("../js/bio/primers.js");
+  const H="ACATCTCCGGTTTAAACCGGAGATGT";
+  ok("the primer the review supplied still passes the checks there ARE",
+     primerStats(H).ok===true,primerStats(H));
+  for(const fr of [true,false]){
+    const t=hairpinUnchecked(fr);
+    ok(`the sentence names hairpins and names a tool to use (${fr?"fr":"en"})`,
+       /épingle|hairpin/i.test(t)&&/Primer3/.test(t)&&/OligoAnalyzer/.test(t),t.slice(0,80));
+    ok(`...and refuses the "empty means clean" reading (${fr?"fr":"en"})`,
+       /propre|clean/.test(t),t.slice(-90));
+  }
+  /* Every tab that hands the reader primers to order has to carry it. The
+     list is the tabs, not a count, so a new one is not quietly exempt. */
+  for(const f of ["js/tabs/primers.js","js/tabs/qpcr.js","js/tabs/excision.js"])
+    ok(`${f} prints it`,/hairpinUnchecked\(fr\)/.test(readFileSync(f,"utf8")),f);
+}
+
+G("a CRISPOR file is read for the PAM it was searched under");
+/* Found by an outside review. readMeta has always collected the "# PAM"
+ * header and nothing read it, so a file computed for NGG was accepted as the
+ * specificity of an SpG design, whose PAM is NGN. The on-target matches
+ * either way - an NGG site is also an NGN site - so no sequence check can
+ * catch it, and the guide was presented as assessed against a search that
+ * never looked at most of its off-target space. */
+{
+  const {pamCovers}=await import("../js/bio/nucleases.js");
+  const {metaMismatch,readMeta}=await import("../js/bio/crispor-rows.js");
+  ok("a PAM covers itself",pamCovers("NGG","NGG")&&pamCovers("TTTV","TTTV"));
+  ok("...a wider one covers a narrower one",
+     pamCovers("NGN","NGG")&&pamCovers("NRN","NGG"));
+  ok("...and a narrower one does not cover a wider one",
+     !pamCovers("NGG","NGN")&&!pamCovers("NGG","NRN"));
+  ok("...nor a different one of the same length",!pamCovers("NGA","NGG"));
+  ok("...nor one of another length",!pamCovers("NNGRRT","NGG")&&!pamCovers("NGG","NNGRRT"));
+  const meta=p=>readMeta(["# Genome hg38","# Position chr1:101-300","# PAM "+p]);
+  const want={species:"hg38",chrom:"chr1",from:100,to:300};
+  ok("the header is read at all",meta("NGG").pam==="NGG",meta("NGG"));
+  ok("a file searched under the configured PAM is accepted",
+     metaMismatch(meta("NGG"),Object.assign({pam:"NGG"},want))===null);
+  /* The case that motivated it: the file is narrower than the nuclease. */
+  const r=metaMismatch(meta("NGG"),Object.assign({pam:"NGN"},want));
+  ok("...one searched under a NARROWER PAM is refused, by name",
+     !!r&&r.kind==="pam"&&r.got==="NGG"&&r.want==="NGN",r);
+  /* ...and the other direction is sound: a wider search covered everything
+     the configured one would have, so refusing it would cost a re-run for
+     nothing. */
+  ok("...and one searched under a WIDER PAM is accepted",
+     metaMismatch(meta("NGN"),Object.assign({pam:"NGG"},want))===null);
+  /* A file with no PAM header is old, not wrong: the other checks still
+     apply and this one cannot. */
+  ok("a file that states no PAM is not refused for it",
+     metaMismatch(readMeta(["# Genome hg38"]),Object.assign({pam:"NGG"},want))===null);
+  /* The refusal has to reach the reader in both languages and say which PAM
+     to re-run under, or it is a dead end. */
+  const {F:FI}=await import("../js/core/i18n.js");
+  const L=globalThis.__lang;
+  for(const lang of ["fr","en"]){
+    const {S:ST}=await import("../js/core/state.js"); const keep=ST.lang; ST.lang=lang;
+    const msg=FI().wrongPam("NGG","NGN","SpG");
+    ok(`the refusal names both PAMs and the nuclease (${lang})`,
+       /NGG/.test(msg)&&/NGN/.test(msg)&&/SpG/.test(msg),msg.slice(0,70));
+    ST.lang=keep;
+  }
+  void FI; void L;
+}
+
+G("a ranking that rejected everything is not a ranking that has not run");
+/* Found by an outside review, and it is the one that reaches the order form.
+ * Both the Summary sheet and the export question fell back to "the first
+ * guide that passes the gates computable without a genome" whenever nothing
+ * was ranked. That covers two opposite states: CRISPOR has not been run, and
+ * CRISPOR ran and rejected every candidate. In the second, the workbook
+ * printed under "TO ORDER" a guide the off-target assessment had just thrown
+ * out, with no mark on it, in the one sheet a reader opens to find what to
+ * buy. */
+{
+  const {S:ST,assessed}=await import("../js/core/state.js");
+  const {projectSheets:PS}=await import("../js/io/project.js");
+  const keep={final:ST.final,guides:ST.guides,cfg:ST.cfg,primers:ST.primers,qpcr:ST.qpcr,exc:ST.exc,lang:ST.lang};
+  const SPACER="ACGTACGTACGTACGTACGT";
+  const guide={spacer:SPACER,pam:"AGG",fails:[],needG:true};
+  const sum=()=>{ const sh=PS().find(x=>/Résumé|Summary/.test(x.name));
+    return sh?sh.aoa.map(r=>r.join(" | ")).join("\n"):""; };
+  try{
+    ST.lang="en"; ST.cfg={gene:"TP53",species:"hg38"}; ST.primers=null; ST.qpcr=null; ST.exc=null;
+    /* Before any file: the fallback is right, and stays. */
+    ST.guides=[guide]; ST.final=[];
+    ok("before a CRISPOR file, assessed() is false and the fallback stands",
+       assessed()===false&&/sgRNA #1/.test(sum())&&sum().includes(SPACER),sum().slice(-200));
+    /* After a file that rejected everything: assessed() is true, and the
+       spacer must not appear as something to order. */
+    ST.final=[{spacer:SPACER,pam:"AGG",gateFail:"G1",cfd:10,S:0,strand:"+",gc:50,cut:100,fails:[],warns:[]}];
+    const after=sum();
+    ok("after one that rejected everything, assessed() is true",assessed()===true);
+    ok("...and no spacer is offered under TO ORDER",
+       !after.includes("sgRNA #1 | "+SPACER)&&!/sgRNA #1/.test(after),after.slice(-200));
+    ok("...and the sheet says why, rather than leaving the line out",
+       /rejected every candidate/.test(after),after.slice(-240));
+    /* And a ranking that DID rank something is unaffected. */
+    ST.final=[{spacer:SPACER,pam:"AGG",finalRank:1,needG:true,S:72,strand:"+",gc:50,cut:100,fails:[],warns:[]}];
+    ok("...while a ranked guide is still offered",
+       /sgRNA #1/.test(sum())&&sum().includes(SPACER),sum().slice(-200));
+  } finally { Object.assign(ST,keep); }
+  /* The export question reads from the same fact, in the same module, so the
+     two cannot answer differently. */
+  const sc=readFileSync("js/io/scope.js","utf8");
+  ok("the export question asks the same question, from the same place",
+     /assessed\(\)/.test(sc)&&/from "\.\.\/core\/state\.js"/.test(sc),
+     (sc.match(/assessed\(\)/g)||[]).length);
+  ok("...in both of its fallbacks, the candidate list and the run list",
+     (sc.match(/assessed\(\)/g)||[]).length>=2);
+}
+
+G("every sheet of the project workbook names the gene it is about");
+/* Found by an outside review. The Summary takes its gene and assembly from
+ * S.cfg; the Sanger, qPCR and Excision sheets were built with neither, and
+ * the tabs keep their own results - so a reader who designs primers on one
+ * gene and then changes gene gets one workbook naming the second while
+ * carrying the first's oligos, with the first gene's name appearing nowhere
+ * in the file. */
+{
+  const {S:ST}=await import("../js/core/state.js");
+  const {projectSheets:PS}=await import("../js/io/project.js");
+  const keep={cfg:ST.cfg,primers:ST.primers,qpcr:ST.qpcr,exc:ST.exc,final:ST.final,guides:ST.guides,lang:ST.lang};
+  const P=s0=>({seq:s0,tm:60,gc:50,run:2,clamp:true,ok:true});
+  try{
+    ST.lang="en"; ST.cfg={gene:"TP53",species:"hg38"}; ST.final=[]; ST.guides=[];
+    ST.qpcr=null; ST.exc=null;
+    ST.primers={gene:"CFTR",species:"hg38",spacer:"ACGTACGTACGTACGTACGT",
+      picked:[{F:P("ACGTGGCATTACCGAGTTCA"),R:P("TCAGGTTACCAGCATTGCAC"),
+               amp:500,cutF:200,ta:60,independent:true}]};
+    const sh=PS().find(x=>/Sanger/.test(x.name));
+    const txt=sh?sh.aoa.map(r=>r.join(" | ")).join("\n"):"";
+    ok("the Sanger sheet exists in the fixture",!!sh,PS().map(x=>x.name).join(", "));
+    ok("...and it names its OWN gene, not the project's",
+       /CFTR/.test(txt),txt.split("\n").slice(0,6).join(" / "));
+    ok("...and says plainly that it is not the project's gene",
+       /not the project gene/.test(txt)&&/TP53/.test(txt),
+       txt.split("\n").slice(0,4).join(" / "));
+    ok("...and names the assembly it was designed on",
+       /Assembly for this sheet/.test(txt)&&/hg38/.test(txt));
+    /* No warning when they agree: a file that shouts on every sheet teaches
+       the reader to skip the shouting. */
+    ST.primers.gene="TP53";
+    const same=PS().find(x=>/Sanger/.test(x.name)).aoa.map(r=>r.join(" | ")).join("\n");
+    ok("...and says nothing of the sort when the genes agree",
+       !/not the project gene/.test(same)&&/TP53/.test(same),same.split("\n")[0]);
+  } finally { Object.assign(ST,keep); }
+}
+
+G("the screening PCR is exported with the oligos that produce it");
+/* Found by an outside review. The project's Excision sheet printed the
+ * wild-type and deleted product sizes and neither primer, nor either Tm -
+ * and they appear nowhere else in that workbook, so the whole-project route
+ * delivered the predicted result of the screening experiment with no way to
+ * order it. */
+{
+  const {S:ST}=await import("../js/core/state.js");
+  const {projectSheets:PS}=await import("../js/io/project.js");
+  const {sharedPcr,repeatedPcrSite}=await import("../js/tabs/excision.js");
+  const keep={cfg:ST.cfg,exc:ST.exc,primers:ST.primers,qpcr:ST.qpcr,final:ST.final,guides:ST.guides,lang:ST.lang};
+  const pr=(s0,tm)=>({seq:s0,tm,gc:50,run:2,clamp:true,ok:true});
+  const g=(sp,cut)=>({spacer:sp,pam:"AGG",strand:"+",gc:50,cut,needG:false});
+  const FSEQ="ACGTGGCATTACCGAGTTCA", RSEQ="TCAGGTTACCAGCATTGCAC";
+  try{
+    ST.lang="en"; ST.cfg={gene:"TP53",species:"hg38"};
+    ST.primers=null; ST.qpcr=null; ST.final=[]; ST.guides=[];
+    ST.exc={gene:"TP53",species:"hg38",chrom:"chr17",prev:{n:4},next:{n:6},
+      picked:[{g1:g("AAAACCCCGGGGTTTTACGT",100),g2:g("TTTTGGGGCCCCAAAATGCA",800),del:700,
+               pcr:{F:pr(FSEQ,61.2),R:pr(RSEQ,60.4),wt:900,mut:200}}]};
+    const sh=PS().find(x=>/Excision/.test(x.name));
+    const txt=sh?sh.aoa.map(r=>r.join(" | ")).join("\n"):"";
+    ok("the Excision sheet exists in the fixture",!!sh,PS().map(x=>x.name).join(", "));
+    ok("...and it carries both screening oligos",
+       txt.includes(FSEQ)&&txt.includes(RSEQ),txt.slice(-260));
+    ok("...with the Tm each was judged on",
+       /61\.2/.test(txt)&&/60\.4/.test(txt),txt.slice(-260));
+    ok("...and the concentration those Tm were computed at",
+       /Primer concentration/.test(txt),txt.split("\n").slice(0,8).join(" / "));
+    ok("...and still carries the two product sizes",
+       /900/.test(txt)&&/200/.test(txt));
+  } finally { Object.assign(ST,keep); }
+
+  /* Equal oligos do not establish equal products. sharedPcr compared the two
+     sequences and handed back the FIRST pair's pcr, while the panel states
+     its wt as "the wild-type band is common to all" - so two pairs whose
+     search windows select different occurrences of the same primer sequence
+     were announced as one band. */
+  const mk=(wt,mut)=>({pcr:{F:pr(FSEQ,60),R:pr(RSEQ,60),wt,mut}});
+  ok("the same oligos with the same product are still shared",
+     !!sharedPcr([mk(800,350),mk(800,450)]),sharedPcr([mk(800,350),mk(800,450)]));
+  ok("...and the same oligos with DIFFERENT products are not",
+     sharedPcr([mk(800,350),mk(700,450)])===null);
+  ok("...and that case is named rather than left silent",
+     repeatedPcrSite([mk(800,350),mk(700,450)])===true
+     &&repeatedPcrSite([mk(800,350),mk(800,450)])===false,
+     [repeatedPcrSite([mk(800,350),mk(700,450)]),repeatedPcrSite([mk(800,350),mk(800,450)])]);
+  ok("...in both languages, where the reader is looking",
+     /deux produits sauvages/.test(readFileSync("js/tabs/excision.js","utf8"))
+     &&/two different wild-type products/.test(readFileSync("js/tabs/excision.js","utf8")));
 }
 
 console.log(`\n${p}/${n} passed`);

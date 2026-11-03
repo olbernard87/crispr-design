@@ -4,7 +4,7 @@
    and the RT-qPCR tab, whose export is its own code because it writes only the
    pairs the user ticked. A copy in each would be three chances to drift. */
 import {$} from "../core/dom.js";
-import {S} from "../core/state.js";
+import {S, assessed} from "../core/state.js";
 import {exportProject, projectSheets} from "./project.js";
 
 /* "Export" meant two different things depending on which button you happened to
@@ -68,14 +68,17 @@ function candidates(){
     label:(fr?`Choix n° ${g.finalRank}`:`Choice #${g.finalRank}`)+" — "+g.spacer}));
   /* Before a CRISPOR file has been read there is no ranking, only the guides
      that pass the gates computable without a genome. Offer those rather than
-     nothing: the hand-off worked from them already. */
+     nothing: the hand-off worked from them already. After one has been read
+     and ranked nothing, there is nothing to offer, and saying so is the
+     answer. */
+  if(assessed()) return [];
   return (S.guides||[]).filter(g=>!g.fails.length).slice(0,12)
     .map((g,i)=>({spacer:g.spacer, label:(fr?`Candidat ${i+1}`:`Candidate ${i+1}`)+" — "+g.spacer}));
 }
 
 function runnable(){
   const g=(S.final||[]).find(x=>x.finalRank===1)
-        ||(S.guides||[]).find(x=>!x.fails.length);
+        ||(assessed()?null:(S.guides||[]).find(x=>!x.fails.length));
   if(!g) return [];
   const fr=S.lang==="fr";
   return RUN_ORDER.filter(k=>!RUNS[k].done()).map(k=>({kind:k,

@@ -2,7 +2,7 @@ import {primerNmNow, primerNmWords} from "../ui/primer-conc.js";
 import {SITE} from "../core/site.js";
 import {buildExonModel, CATALOGUE, LOCUS_PAD} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
-import {dimer3, endPenalty, PRIMER_GC, primerStats, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
+import {dimerRisk, endPenalty, hairpinUnchecked, PRIMER_GC, primerStats, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
 import {ARM_5P_MIN, ARM_BLOCK, ARM_PRIMES, TA_QPCR, TM_MARGIN,
         badGdna, gClass, gVerdict, gWords, gdnaCall} from "../bio/gdna.js";
 /* Re-exported so the suite and the other tabs keep one import path, while the
@@ -178,7 +178,7 @@ export function verifyPair(T,F,R,dna,msk){
           arm3:G?G.arm3:null, run3:G?G.run3:null, tmRun:G?G.tmRun:null,
           gTm:G?G.gTm:false, gBlock:G?G.gBlock:false, gPartial:G?G.gPartial:false,
           gSize:G?G.gSize:amp,
-          dimer:dimer3(F,R)};
+          dimer:(()=>{const d=dimerRisk(F,R);return d.hot||d.end;})()};
 }
 
 
@@ -415,7 +415,9 @@ export async function designQpcr(){
           for(const {P:R2,rs} of revs){
             if(rs<=fs+fl){ gate.order++; continue; }
             if(Math.abs(F2.tm-R2.tm)>Q_DTM_MAX){ gate.dTm++; continue; }
-            if(dimer3(F2.seq,R2.seq)){ gate.dimer++; continue; }
+            /* dimerRisk, not dimer3: see js/bio/primers.js - the old test
+               could only see two 3' ends meeting. */
+            { const d=dimerRisk(F2.seq,R2.seq); if(d.hot||d.end){ gate.dimer++; continue; } }
             /* Keep the reverse primer that MATCHES the forward one best, not
                the first length that happens to pass. The loop used to break on
                the first hit, which is always the shortest acceptable primer and
@@ -620,6 +622,7 @@ export function renderQpcr(){
     <div class="note warn">${fr
       ?`<b>La RT-qPCR ne démontre pas un knock-out.</b> Elle mesure la quantité d'ARNm, pas la protéine. Un indel décalant le cadre crée un codon stop prématuré que le NMD dégrade, d'où la baisse attendue — c'est pourquoi ces amorces sont placées en aval de la coupure. Mais un indel en phase, ou situé dans le dernier exon, échappe au NMD : l'ARNm reste normal alors que la protéine peut être perdue. L'inverse existe aussi, un ARNm effondré avec une protéine tronquée encore active. Confirmez toujours au niveau protéique.`
       :`<b>RT-qPCR does not demonstrate a knockout.</b> It measures mRNA, not protein. A frameshifting indel creates a premature stop codon that NMD degrades, hence the expected drop — which is why these primers sit downstream of the cut. But an in-frame indel, or one in the last exon, escapes NMD: the mRNA stays normal while the protein may be lost. The reverse happens too, a collapsed mRNA with a still-active truncated protein. Always confirm at the protein level.`}</div>
+    <div class="note warn" style="margin-top:12px">${hairpinUnchecked(fr)}</div>
     ${Q.nIndependent<Q.picked.length?`<div class="note warn">${fr
       ?`<b>Ces paires ne sont pas des replis indépendants.</b> ${Q.nCand} paires satisfont tous les critères, mais leurs amorces sens démarrent toutes à moins de ${FS_SEP} nt les unes des autres : ${Q.gene} n'offre qu'une fenêtre étroite en aval de la coupure, le plus souvent parce qu'une seule jonction exon-exon s'y trouve. Les paires au-delà de la n° ${Q.nIndependent} sont donc des <b>variantes du même amplicon</b> : si la première échoue pour une raison liée à la région — SNP, structure secondaire, bloc GC — les autres échoueront aussi. Pour un vrai repli, ciblez une autre jonction dans la liste ci-dessous.`
       :`<b>These pairs are not independent fallbacks.</b> ${Q.nCand} pairs meet every criterion, but their forward primers all start within ${FS_SEP} nt of one another: ${Q.gene} offers only a narrow window downstream of the cut, usually because just one exon-exon junction lies there. Pairs beyond number ${Q.nIndependent} are therefore <b>variants of the same amplicon</b>: if the first fails for a reason tied to the region — a SNP, secondary structure, a GC block — the others will fail too. For a genuine fallback, target another junction from the list below.`}</div>`:""}

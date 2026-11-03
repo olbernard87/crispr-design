@@ -514,10 +514,21 @@ add("the question is asked in English too",
   const idx=bk2?bk2.sheets.findIndex(nm=>/Primers Sanger|Sanger primers/.test(nm)):-1;
   add("the project workbook carries more than the one tab",
       !!bk2&&bk2.sheets.length>1,bk2&&bk2.sheets);
-  add("...and its primer sheet opens by naming the guide, on row 0",
-      idx>=0&&!!sel.spacer&&((bk2.head[idx]||[])[0]||[]).join(" | ").includes(sel.spacer),
-      JSON.stringify({sheet:bk2&&bk2.sheets[idx],spacer:sel.spacer,
-                      row0:bk2&&(bk2.head[idx]||[])[0]}));
+  /* The lead block, not row 0. An outside review pointed out that the
+     validated guide names a SPACER and says nothing about which gene it sits
+     in - so a workbook whose Summary says one gene could carry another
+     gene's primers with that gene's name nowhere in the file. The sheet now
+     opens with its own gene and assembly and names the guide after them, and
+     what has to hold is that both are there before the table starts. */
+  const leadOf=i=>{ const rows=(bk2&&bk2.rows&&bk2.rows[i])||[];
+    const h=rows.findIndex(r=>/^(Paire|Pair)$/.test(String((r||[])[0])));
+    return rows.slice(0,h<0?Math.min(rows.length,8):h); };
+  add("...and its primer sheet names the guide and the gene before the table",
+      idx>=0&&!!sel.spacer
+      &&leadOf(idx).some(r=>(r||[]).join(" | ").includes(sel.spacer))
+      &&leadOf(idx).some(r=>/Gène de cette feuille|Gene for this sheet/.test(String((r||[])[0]))
+                           &&String((r||[])[1]||"").length>0),
+      JSON.stringify({sheet:bk2&&bk2.sheets[idx],spacer:sel.spacer,lead:leadOf(idx)}).slice(0,320));
 
   /* The Summary sheet of the workbook a COLLEAGUE receives. The per-tab
      Design sheet has carried the day UCSC was read since the exonic floor
