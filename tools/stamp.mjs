@@ -18,6 +18,7 @@
 import {createHash} from "crypto";
 import {readFileSync, writeFileSync, readdirSync, statSync} from "fs";
 import path from "path";
+import {pathToFileURL} from "url";
 
 const ROOT=process.cwd();
 export const VERSION_FILE="js/version.js";
@@ -66,7 +67,19 @@ export function storedVersion(){
   }catch(e){ return null; }
 }
 
-if(import.meta.url===`file://${process.argv[1]}`){
+/* "Was this file run directly?" - and the obvious spelling of that question,
+   `file://${process.argv[1]}`, is wrong on Windows and silently so. There
+   argv[1] is C:\\Users\\...\\tools\\stamp.mjs, so the template makes
+   "file://C:\\Users\\..." while import.meta.url is "file:///C:/Users/...":
+   drive letter, slashes and the third slash all differ, the test is false,
+   and the whole block below is skipped. `node tools/stamp.mjs` then exits 0
+   having printed nothing and written nothing.
+   Measured: on the Windows checkout the stamp had never once been written -
+   every build id this repository carries was produced on Linux - and the
+   owner hit it as "1344/1345, ...and matches the current source" with no way
+   to re-stamp. A no-op that exits 0 is the worst shape a build step can
+   take. pathToFileURL does the conversion the platform needs. */
+if(import.meta.url===pathToFileURL(process.argv[1]).href){
   const want=buildHash();
   const have=storedVersion();
   const ver=pkgVersion();

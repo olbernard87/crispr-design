@@ -4782,6 +4782,34 @@ G("Build stamp: a result can be attributed to the code that produced it");
    recomputing it here, so a source change that ships unstamped fails rather
    than publishing a workbook that names the wrong version. */
 {
+  /* HOW a tool decides it was run directly, which is not a detail: the
+     obvious spelling, `file://` concatenated onto process.argv[1], is true on
+     Linux and false on Windows, where argv[1] is C:\Users\...\x.mjs and
+     import.meta.url is file:///C:/Users/.../x.mjs. The guard then fails, the
+     script's whole body is skipped, and it exits 0 having done nothing.
+     stamp.mjs carried exactly that for the life of this repository: every
+     build id here was written on Linux, and on the Windows checkout
+     `node tools/stamp.mjs` had never once written the file. It surfaced as
+     "...and matches the current source" failing with no way to re-stamp.
+     A build step that silently no-ops and exits 0 is worse than one that
+     crashes, so the rule is stated rather than the instance: no tool in this
+     repository builds a file:// URL by hand. pathToFileURL exists for it. */
+  {
+    const strip=t=>t.replace(/\/\*[\s\S]*?\*\//g,"").replace(/(?<!:)\/\/[^\n]*/g,"");
+    const scan=d=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
+      e.isDirectory()?scan(d+"/"+e.name):(/\.(mjs|js)$/.test(e.name)?[d+"/"+e.name]:[]));
+    const files=scan("tools").concat(scan("js"));
+    ok("the tool scan found files to look at",files.length>20,files.length);
+    const hand=files.filter(f=>/file:\/\/\$\{|"file:\/\/"\s*\+|'file:\/\/'\s*\+/
+      .test(strip(readFileSync(f,"utf8"))));
+    ok("no tool builds a file:// URL by hand, which is wrong on Windows",
+       hand.length===0,
+       hand.join(", ")+" - use pathToFileURL(p).href, or fileURLToPath to go the other way");
+    const stamp=readFileSync("tools/stamp.mjs","utf8");
+    ok("...and stamp.mjs asks pathToFileURL whether it was run directly",
+       /pathToFileURL\(process\.argv\[1\]\)\.href/.test(stamp)
+       &&/import\s*\{[^}]*pathToFileURL[^}]*\}\s*from\s*"url"/.test(stamp),"");
+  }
   const want=buildHash(), have=storedVersion();
   ok("js/version.js exists and parses",!!have,have);
   ok("...and matches the current source",have&&have.build===want,{stored:have&&have.build,source:want});
