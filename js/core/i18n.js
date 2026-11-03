@@ -156,6 +156,10 @@ export function siteWhy(r,gene,fr){
     return fr
       ? `sgRNA de longueur inattendue : ${r.len} nt. Un spacer fait ${r.lens.join(", ")} nt selon la nucl\u00e9ase \u2014 ${r.lens.join("/")} pour SpCas9, SaCas9 et Cas12a respectivement. Collez le spacer seul, sans son PAM.`
       : `sgRNA of unexpected length: ${r.len} nt. A spacer is ${r.lens.join(", ")} nt depending on the nuclease \u2014 ${r.lens.join("/")} for SpCas9, SaCas9 and Cas12a respectively. Paste the spacer alone, without its PAM.`;
+  if(r.why==="letters")
+    return fr
+      ? `sgRNA contenant des lettres qui ne sont pas des bases : ${r.bad}. Un spacer ne s'\u00e9crit qu'avec A, C, G et T \u2014 le U de l'ARN est accept\u00e9 et lu comme un T. Un N ou un code IUPAC ne peut pas \u00eatre plac\u00e9 sur le g\u00e9nome : ces lettres \u00e9taient autrefois supprim\u00e9es en silence, ce qui raccourcissait le spacer et en faisait un autre guide. Collez la s\u00e9quence exacte du protospacer.`
+      : `sgRNA contains letters that are not bases: ${r.bad}. A spacer is written with A, C, G and T only \u2014 RNA U is accepted and read as T. An N or an IUPAC code cannot be placed on the genome: these letters used to be deleted silently, which shortened the spacer into a different guide. Paste the exact protospacer sequence.`;
   if(r.why==="absent")
     return fr
       ? `sgRNA absent de ${gene}. La coupure ne peut pas \u00eatre plac\u00e9e. V\u00e9rifiez le g\u00e8ne, l'esp\u00e8ce et la s\u00e9quence.`

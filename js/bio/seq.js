@@ -45,6 +45,15 @@ export function baeOOF(seq,cutIdx){
   const a=Math.max(0,cutIdx-W), b=Math.min(seq.length,cutIdx+W);
   const s=seq.slice(a,b), left=cutIdx-a;
   if(s.length<30||left<6||left>s.length-6) return null;
+  /* An ambiguous window has no repair prediction. The enumeration below
+     compares substrings, so N matches N and the scoring step then gives
+     those positions the same weight as a real A/T pair: baeOOF("N"x60,30)
+     returned 64.91, a confident-looking figure built entirely out of
+     assembly gap. The PAM scanner refuses a spacer containing N but says
+     nothing about the 60 nt of flank this window reads, which is where a
+     reference gap actually turns up. null is what every caller already
+     handles for a window too short to score. */
+  if(/[^ACGT]/.test(s)) return null;
   const r=baeSplit(s,left);
   return r?r.oof:null;
 }

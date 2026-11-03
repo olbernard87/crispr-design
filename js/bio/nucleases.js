@@ -98,7 +98,22 @@ export function dedupeSites(hits){
 export const SPACER_LENGTHS=[...new Set(Object.keys(NUCLEASES).map(k=>NUCLEASES[k].spacer))]
                               .sort((a,b)=>a-b);
 export function identifySite(dna,raw){
-  const seq=String(raw||"").toUpperCase().replace(/[^ACGT]/g,"");
+  /* Formatting is removed; LETTERS are not. The line used to be
+     .replace(/[^ACGT]/g,""), which deleted every character it did not
+     recognise before the length checks below ever ran - so a 21 nt paste
+     ending in N became a 20 nt spacer and was accepted as SpCas9, and an
+     internal N was deleted with its flanks spliced together into a guide the
+     user never pasted. identifySite(dna, spacer+"N") returned ok:true.
+     That defeats the two checks immediately below, whose whole point is to
+     say "21 nt is not a spacer length" rather than guess.
+     Whitespace, digits and 5'/3' decoration cannot be bases, so they go. U is
+     the RNA spelling of the same spacer and is read as T. Anything else left
+     standing is a base this code cannot place, and is refused by name. */
+  const seq=String(raw||"").toUpperCase()
+    .replace(/[\s\d'\u2019\u2032\-\u2013\u2014:.,]/g,"")
+    .replace(/U/g,"T");
+  const bad=[...new Set(seq.match(/[^ACGT]/g)||[])];
+  if(bad.length) return {ok:false,why:"letters",bad:bad.join(" "),len:seq.length};
   /* Length first, so "21 nt is not a spacer length" is said as that, and not
      as "no PAM borders it" - the two send the user to different mistakes. */
   /* Too short and wrong length are different mistakes: below the shortest

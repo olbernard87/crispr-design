@@ -4777,6 +4777,66 @@ G("An exonic off-target is a name AND a number");
      &&exonView(raw,null).exonN!==exonView(raw,0).exonN);
 }
 
+G("A pasted spacer: formatting may be stripped, letters may not");
+/* Found by an outside review. identifySite began with
+ *   .replace(/[^ACGT]/g,"")
+ * which deleted every unrecognised character BEFORE the length checks that
+ * follow it - and those checks exist precisely so that "21 nt is not a
+ * spacer length" is said rather than guessed. A 21 nt paste ending in N was
+ * silently shortened to 20 and accepted as SpCas9; an internal N was deleted
+ * and its flanks spliced together into a guide nobody pasted. The reviewer's
+ * input was identifySite(spacer+"AGG", spacer+"N") -> ok:true.
+ * The rule: a character that cannot be a base is removed only when it cannot
+ * be a base ANYWHERE - whitespace, digits, 5'/3' decoration. A letter is
+ * refused by name. U is the RNA spelling of the same spacer, so it is read
+ * as T rather than refused. */
+{
+  const {identifySite}=await import("../js/bio/nucleases.js");
+  const SP="ACGTACGTACGTACGTACGA", DNA=SP+"AGG";
+  ok("a clean spacer is still placed",identifySite(DNA,SP).ok,"");
+  const trailing=identifySite(DNA,SP+"N");
+  ok("a 21-mer ending in N is refused, not shortened into a 20-mer",
+     !trailing.ok,JSON.stringify(trailing));
+  ok("...and refused for its letters rather than its length",
+     trailing.why==="letters"&&/N/.test(trailing.bad||""),JSON.stringify(trailing));
+  const inner=identifySite(DNA,SP.slice(0,10)+"N"+SP.slice(10));
+  ok("an internal N is refused rather than spliced out",!inner.ok,JSON.stringify(inner));
+  ok("an IUPAC code is refused too, and named",
+     (()=>{const r=identifySite(DNA,SP.slice(0,10)+"R"+SP.slice(10));
+       return !r.ok&&r.why==="letters"&&/R/.test(r.bad||"");})(),"");
+  /* The convenience that must survive: these characters cannot be bases. */
+  ok("whitespace and 5'/3' decoration are still stripped",
+     identifySite(DNA,"5'- "+SP.slice(0,10)+" "+SP.slice(10)+" -3'").ok,"");
+  ok("...and an RNA spacer is read as its DNA spelling",
+     (()=>{const r=identifySite(DNA,SP.replace(/T/g,"U"));
+       return r.ok&&r.cut===identifySite(DNA,SP).cut;})(),"");
+  /* Every refusal reaches a sentence, in both languages. */
+  const {siteWhy}=await import("../js/core/i18n.js");
+  for(const fr of [true,false]){
+    const t=siteWhy(trailing,"SYNTH",fr);
+    ok(`the letters refusal has a ${fr?"French":"English"} sentence naming the letter`,
+       /N/.test(t)&&t.length>80,t.slice(0,70));
+  }
+}
+
+G("An ambiguous window has no repair prediction");
+/* Found by the same review: baeOOF("N".repeat(60),30) returned 64.91. The
+ * enumeration compares substrings, so N matches N and the scoring step gives
+ * those positions the weight of a real A/T pair - a confident number built
+ * out of assembly gap. scanPAM refuses a spacer containing N, but says
+ * nothing about the 60 nt of flank baeOOF reads, which is where a reference
+ * gap actually appears. */
+{
+  const {baeOOF}=await import("../js/bio/seq.js");
+  ok("a window that is all N scores nothing instead of 64.91",
+     baeOOF("N".repeat(60),30)===null,baeOOF("N".repeat(60),30));
+  const clean="ACGTTGCATGCAATGCCATGGACTTGCAAG"+"TTGCAATGCATGCATGGCATTGCAAGTTCA";
+  ok("...while a clean window of the same size still scores",
+     typeof baeOOF(clean,30)==="number",baeOOF(clean,30));
+  ok("...and a single N anywhere in that window is enough to withhold it",
+     baeOOF(clean.slice(0,5)+"N"+clean.slice(6),30)===null,"");
+}
+
 G("One bond, two strands: the cut coordinate cannot depend on which side found it");
 /* Found by an outside review of js/bio/, and it had been wrong since the
  * scanner was written. scanPAM mapped the reverse-strand cut with n-1-k, the
