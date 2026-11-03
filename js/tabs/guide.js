@@ -52,9 +52,17 @@ export function guideGeom(dna,spacer,nucKey){
   const pam=plus
     ? (nz.side===3 ? dna.slice(pos+SL,pos+SL+PL) : dna.slice(Math.max(0,pos-PL),pos))
     : (nz.side===3 ? RC(dna.slice(Math.max(0,pos-PL),pos)) : RC(dna.slice(pos+SL,pos+SL+PL)));
-  // nz.cut is the offset of the cut from the spacer's own 5' end, so on the
-  // minus strand it is measured back from the far end of the footprint.
-  const cutLocal=plus ? pos+nz.cut : pos+SL-1-nz.cut;
+  /* nz.cut is the offset of the cut from the spacer's own 5' end, so on the
+     minus strand it is measured back from the far end of the footprint - but
+     it counts a BOUNDARY between two bases, not a base, so the reflection is
+     SL-cut and not SL-1-cut. This line was the fourth copy of that same
+     off-by-one: js/bio/nucleases.js had it in scanPAM and in identifySite,
+     verify.js reproduced it from its own derivation, and the round-trip
+     assertion in tools/test.mjs compared two of the four and passed. Four
+     agreeing derivations of one misconception. What broke the tie was a
+     sequence holding a single bond reachable from both strands: the two
+     guides named 17 and 16. */
+  const cutLocal=plus ? pos+nz.cut : pos+SL-nz.cut;
   return {plus,pos,pam,cutLocal,nHits,fwd,rev,
           validPam:pam.length===PL&&pamRegex(nz.pam).test(pam)};
 }

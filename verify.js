@@ -333,7 +333,13 @@
     const psFwd = plus
       ? (z.side === 3 ? g.gStart : g.gStart + z.pam.length)
       : (z.side === 3 ? g.gStart + unitLen - 1 : g.gStart + unitLen - 1 - z.pam.length);
-    const cutFwd = plus ? psFwd + z.cut : psFwd - z.cut;
+    /* psFwd is the forward coordinate of the protospacer's 5' base. The cut
+       is the boundary before protospacer base z.cut, which on the minus
+       strand sits between forward psFwd-z.cut and psFwd-z.cut+1: the +1 is
+       what makes a boundary rather than the base below it, and matches the
+       plus branch. Without it this harness reproduced js/bio/nucleases.js's
+       own off-by-one and confirmed it. */
+    const cutFwd = plus ? psFwd + z.cut : psFwd - z.cut + 1;
     return spacer === g.spacer && pam === g.pam && cutFwd === g.cut
         && iupacRe(z.pam).test(g.pam)
         && g.spacer.length === z.spacer && g.pam.length === z.pam.length;

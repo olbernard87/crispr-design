@@ -60,12 +60,17 @@ function locatePlus(sp,pm,nucKey){
   return null;
 }
 /* Minus strand, written out rather than squeezed into the line above: the
-   protospacer occupies [i, i+L-1] on the plus strand read in reverse, so
-   position 18 from its own 5' end is at plus coordinate i+L-1-nz.cut. */
+   protospacer occupies [i, i+L-1] on the plus strand read in reverse, so the
+   cut - the BOUNDARY before its own base nz.cut, not that base - is at plus
+   coordinate i+L-nz.cut.
+   This harness carried i+L-1-nz.cut, the fifth independent copy of one
+   off-by-one: js/bio/nucleases.js twice, js/tabs/guide.js, verify.js and
+   here. Each was derived separately and all five agreed, which is exactly
+   why none of them caught it. */
 function locateMinus(sp,pm,nucKey){
   const nz=NUCLEASES[nucKey], L=nz.spacer, PL=nz.pam.length, r=RC(sp);
   for(let i=CHR.indexOf(r);i>=0;i=CHR.indexOf(r,i+1))
-    if(i>=PL&&RC(CHR.slice(i-PL,i))===pm) return i+L-1-nz.cut;
+    if(i>=PL&&RC(CHR.slice(i-PL,i))===pm) return i+L-nz.cut;
   return null;
 }
 const cutOf=(g,nucKey)=> g.strand==="+" ? locatePlus(g.spacer,g.pam,nucKey)

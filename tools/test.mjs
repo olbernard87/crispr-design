@@ -4777,6 +4777,55 @@ G("An exonic off-target is a name AND a number");
      &&exonView(raw,null).exonN!==exonView(raw,0).exonN);
 }
 
+G("One bond, two strands: the cut coordinate cannot depend on which side found it");
+/* Found by an outside review of js/bio/, and it had been wrong since the
+ * scanner was written. scanPAM mapped the reverse-strand cut with n-1-k, the
+ * reflection a BASE index needs. cutLocal is not a base: it is the boundary
+ * BEFORE base cutLocal - for SpCas9 the gap between protospacer bases 16 and
+ * 17, three from the PAM - and reflecting a boundary takes n-k.
+ *
+ * Every minus-strand cut the site published was therefore one base to the
+ * left of the bond the nuclease actually breaks. identifySite carried the
+ * same formula, and verify.js - the independent harness - reproduced it from
+ * its own derivation, so all three agreed and a round trip through any of
+ * them proved nothing. That is the shape of defect this file's MIRROR DEBT
+ * header is about.
+ *
+ * What settles it needs no external authority and no convention argument:
+ * build a sequence holding ONE phosphodiester bond reachable from both
+ * strands, and the two guides must name the same cut. They named 17 and 16.
+ *
+ *   plus : spacer [0..19], PAM AGG at [20..22] -> cuts between 16 and 17
+ *   minus: spacer [14..33], PAM CCA at [11..13] -> the same gap, from the
+ *          other side (RC("CCA") is TGG, so its PAM reads NGG on the minus
+ *          strand, and 14+20-17 = 17)
+ */
+{
+  const {scanPAM, identifySite}=await import("../js/bio/nucleases.js");
+  const seq="ATATATATATA"+"CCA"+"TATTAT"+"AGG"+"TATATATATAT"+"TTT";
+  const hits=scanPAM(seq,0,0,seq.length,"wt");
+  const plus=hits.find(h=>h.strand==="+"), minus=hits.find(h=>h.strand==="-");
+  ok("the fixture offers the same bond from both strands",!!plus&&!!minus,
+     JSON.stringify(hits.map(h=>[h.strand,h.cut])));
+  ok("...and the scanner names one cut for it, not two",
+     plus&&minus&&plus.cut===minus.cut,
+     JSON.stringify({plus:plus&&plus.cut,minus:minus&&minus.cut}));
+  ok("...at the gap three bases from the PAM, which is where SpCas9 cuts",
+     plus&&plus.cut===17,plus&&plus.cut);
+  /* identifySite is the inverse and carried the same formula, so it is asked
+     the same question rather than trusted to agree. */
+  ok("...and identifySite agrees with the scanner on both strands",
+     plus&&minus
+     &&identifySite(seq,plus.spacer).cut===plus.cut
+     &&identifySite(seq,minus.spacer).cut===minus.cut,
+     JSON.stringify({p:plus&&identifySite(seq,plus.spacer).cut,
+                     m:minus&&identifySite(seq,minus.spacer).cut}));
+  /* The independent harness must not reproduce the bug either. */
+  const vsrc=readFileSync("verify.js","utf8");
+  ok("...and verify.js reflects a boundary, not a base",
+     /psFwd - z\.cut \+ 1/.test(vsrc),"verify.js checkGuide still uses psFwd - z.cut");
+}
+
 G("Build stamp: a result can be attributed to the code that produced it");
 /* The whole point of a build id is that it is never stale. Checked by
    recomputing it here, so a source change that ships unstamped fails rather

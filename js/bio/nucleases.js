@@ -87,8 +87,14 @@ export function dedupeSites(hits){
 
    Coordinates are mirrored from scanStrand so the two cannot drift:
      plus  cut = pos + z.cut            (protospacer starts at pos)
-     minus cut = pos + z.spacer - 1 - z.cut
-   the minus form being n-1-(ps_r+z.cut) rewritten with ps_r = n-sl-pos. */
+     minus cut = pos + z.spacer - z.cut
+   The minus form is n-(ps_r+z.cut) rewritten with ps_r = n-sl-pos. It was
+   n-1-(ps_r+z.cut): the reflection a BASE index needs, applied to a value
+   that is a boundary between two bases. Both this function and scanPAM
+   carried it, so they agreed with each other and a round trip proved
+   nothing - which is why it survived. What found it was a sequence holding
+   one bond reachable from both strands: the two guides must name the same
+   cut, and they named 17 and 16. */
 export const SPACER_LENGTHS=[...new Set(Object.keys(NUCLEASES).map(k=>NUCLEASES[k].spacer))]
                               .sort((a,b)=>a-b);
 export function identifySite(dna,raw){
@@ -121,7 +127,7 @@ export function identifySite(dna,raw){
         const pam=strand==="+"?slice:RC(slice);
         if(!rx.test(pam)) continue;
         hits.push({nuc:key,strand,pos,pam,
-                   cut:strand==="+"?pos+z.cut:pos+sl-1-z.cut,
+                   cut:strand==="+"?pos+z.cut:pos+sl-z.cut,
                    gA:Math.min(pos,pamStart), gB:Math.max(pos+sl,pamStart+pl)});
       }
     }
@@ -158,11 +164,21 @@ export function scanPAM(seq,offset,exStart,exEnd,nucKey){
     out.push({spacer:h.spacer,pam:h.pam,cut,strand,gStart,nuc:nucKey});
   };
   scanStrand(seq,nz,rx).forEach(h=>push(h,offset+h.cutLocal,"+",offset+h.uStart));
-  // On the reverse strand, index k maps to forward index n-1-k, so a span
-  // [a..b] in the reverse complement occupies forward [n-1-b .. n-1-a].
+  /* On the reverse strand a BASE index k maps to forward index n-1-k, so a
+     span [a..b] in the reverse complement occupies forward [n-1-b .. n-1-a] -
+     and uStart below is a base, so it keeps that form.
+     cutLocal is NOT a base. It is the boundary BEFORE base cutLocal: the
+     plus branch above returns ps+z.cut, which for SpCas9 is the gap between
+     protospacer bases 16 and 17, three from the PAM. Reflecting a boundary
+     takes n-k, not n-1-k, and this line used n-1-k for years.
+     Measured with one phosphodiester bond reachable from both strands - a
+     plus site whose PAM follows it, and a minus site whose PAM precedes it,
+     arranged to cut the same gap: the scanner reported 17 for the plus guide
+     and 16 for the minus one. Every minus-strand cut this site has ever
+     published was one base to the left of the bond the nuclease breaks. */
   const r=RC(seq), n=seq.length;
   scanStrand(r,nz,rx).forEach(h=>
-    push(h, offset+(n-1-h.cutLocal), "-", offset+(n-h.uStart-unit)));
+    push(h, offset+(n-h.cutLocal), "-", offset+(n-h.uStart-unit)));
   return out;
 }
 
