@@ -31,13 +31,35 @@ export const RTT_MAX=74;
    protospacer-strand combinations.
    Returns null when nothing happened to the PAM, "weak" when the G became an A
    (SpCas9 tolerates NAG and NGA, so the PAM is hit rather than destroyed), and
-   "gone" otherwise. Exported so the nuclease dependence is testable. */
-export function pamDestroyed(pam,edPam,dEff,pamKind){
-  if(dEff!==5&&dEff!==6) return null;
-  const i=dEff-4;
-  if(!pam||!edPam||pam[i]!=="G"||edPam[i]==="G") return null;
+   "gone" otherwise. Exported so the nuclease dependence is testable.
+
+   It used to take the edit offset, demand it be 5 or 6, and then judge the ONE
+   base at that offset. Both halves were wrong for an edit longer than a base,
+   which is most of what this tab is for. A codon swap whose first change lands
+   on the PAM's N - AGG -> TTT - reported nothing at all, so a design that
+   destroys the PAM outright lost the green chip that is one of its selling
+   points; and AGG -> AAT reported "weak", printing "PAM hit (to A)" over a PAM
+   whose third base is a T. The edited PAM is already read back off the edited
+   strand by the caller, so it IS the evidence: comparing it with the original
+   needs no offset, and the parameter is gone rather than left to mislead.
+
+   "weak" is a claim about a measured tolerance - SpCas9 still uses NAG and NGA,
+   badly - and the test for it is a property of the EDITED PAM, not of which
+   bases moved: the PAM is one restored G away from working, at a position
+   holding an A. NAA is not NAG and gets no credit; CAG is, even though the N
+   also changed, because the N was never required. Written as a probe against
+   the nuclease's own pattern so SpG and SpRY answer for themselves. The chip
+   is green for "gone" and amber for "weak", so over-reporting weakness is not
+   the safe direction either - it withholds a real advantage of the design. */
+export function pamDestroyed(pam,edPam,pamKind){
+  if(!pam||!edPam||edPam===pam) return null;
+  if(!pamOk(pam,pamKind)) return null;           // nothing was there to destroy
   if(pamOk(edPam,pamKind)) return null;          // still a substrate
-  return edPam[i]==="A" ? "weak" : "gone";
+  for(let i=0;i<edPam.length;i++){
+    if(edPam[i]!=="A") continue;
+    if(pamOk(edPam.slice(0,i)+"G"+edPam.slice(i+1),pamKind)) return "weak";
+  }
+  return "gone";
 }
 
 /* The PE3 secondary-nick window, and the strip inside it the 2022 protocol
@@ -49,6 +71,112 @@ export function pamDestroyed(pam,edPam,dEff,pamKind){
                        the 2022 protocol tightened the optimum.
    PE3b has no window at all - see the comment at the guard. */
 export const PE3_MIN=40, PE3_MAX=90, PE3_GOOD_MIN=50;
+
+/* Where the edit sits in each of the two windows the PE3 scanner reads.
+ *
+ * The anchor gEdit is the first edited base IN THE GENE'S DIRECTION, so on a
+ * minus-strand gene it is the HIGHEST forward coordinate of the edit - and
+ * applyEdit knows that: it writes a codon from at-2, and splices an insertion
+ * in BEFORE at where the plus strand splices it in after. This used to be
+ * re-derived by mapping the anchor forward by the insertion length, which
+ * landed on the first base AFTER the insert on a minus-strand gene, on the
+ * base before it on a plus-strand one, and on the wrong end of a minus-strand
+ * codon. A PE3b guide whose spacer really does cover the inserted bases was
+ * then tested against an interval that misses them, and vanished - the quiet
+ * direction, since the better design is the one that disappears.
+ *
+ * Two windows, two spans, because an insertion exists in one and not the
+ * other. In the edited window the insert occupies [spliceAt, spliceAt+len-1];
+ * in the reference there is nothing there yet and what a PE3 guide must stay
+ * clear of is the junction it will be spliced into, so the span is the pair
+ * of bases around it. A deletion is the mirror: n bases in the reference, a
+ * junction in the edited window.
+ *
+ * spliceAt, delta and gone are applyEdit's own splice point, length change
+ * and deleted count, passed in rather than recomputed.
+ */
+export function editSpans({kind,atRef,spliceAt,delta,gone,geneMinus}){
+  const span=(a0,n0)=>({at:Math.max(0,a0),len:Math.max(1,n0)});
+  const codonAt = geneMinus?atRef-2:atRef;
+  return {
+    editEd:  kind==="ins"   ? span(spliceAt,delta)
+           : kind==="del"   ? span(spliceAt-1,2)
+           : kind==="codon" ? span(codonAt,3)
+           :                  span(atRef,1),
+    editRef: kind==="ins"   ? span(spliceAt-1,2)
+           : kind==="del"   ? span(spliceAt,gone)
+           : kind==="codon" ? span(codonAt,3)
+           :                  span(atRef,1)
+  };
+}
+
+/* The PE3 / PE3b secondary-nick scanner.
+ *
+ * Lifted out of designPrime and exported, because two coordinate conventions
+ * met inside it and nothing could assert the result. The suite's own header
+ * counts nine blocks that re-implement production logic locally; the reason
+ * is always the same, a pure rule living inside a DOM-bound entry point. This
+ * one is pure, so it is a function.
+ *
+ * Two geometries it has to get right, both found by an outside review:
+ *
+ *  - The nick scales. A plus-strand protospacer is stored here by the LAST
+ *    BASE 5' of its nick; a minus-strand one by the BOUNDARY itself. The
+ *    secondary guide is always on the opposite strand to the pegRNA, so the
+ *    distance always crossed the two conventions and was always one out: a
+ *    guide at exactly PE3_MAX read as PE3_MAX+1 and was dropped, one at
+ *    PE3_MIN read as PE3_MIN-1 and was dropped. Both are converted to the
+ *    boundary here before anything is subtracted.
+ *
+ *  - WHERE the edit is. `edit` is a half-open-free {at,len} span in the
+ *    window being scanned, and the caller supplies a different one for the
+ *    edited window and the reference - an insertion exists in one and not the
+ *    other. It used to be derived by mapping the reference anchor forward,
+ *    which pointed past the insert on a minus-strand gene and before it on a
+ *    plus-strand one.
+ *
+ * Returns the candidates in window order; the caller ranks them.
+ */
+export function scanNick2({win,nickIdx,nickStrand,edit,opp,pamKind,refWin,fromEdited}){
+  const out=[];
+  const nickB = nickStrand==="+" ? nickIdx+1 : nickIdx;
+  const editIdx=edit.at, editLen=edit.len;
+  for(let i=0;i+23<=win.length;i++){
+    let sp,pm,nick2;
+    if(opp==="+"){ sp=win.slice(i,i+20); pm=win.slice(i+20,i+23); nick2=i+17; }
+    else{ sp=RC(win.slice(i+3,i+23)); pm=RC(win.slice(i,i+3)); nick2=i+6; }
+    if(/[^ACGT]/.test(sp)||!pamOk(pm,pamKind)) continue;
+    const spLo=opp==="+"?i:i+3, spHi=opp==="+"?i+19:i+22;   // spacer span in window
+    const covers = editIdx+editLen-1>=spLo && editIdx<=spHi;
+    if(fromEdited!==covers) continue;        // PE3b from edited, PE3 from reference
+    const dist=Math.abs(nick2-nickB);
+    /* PE3: Doman 2022 gives "the optimal secondary nick is 50-90 nt
+       upstream or downstream of the epegRNA-guided nick" - 40 was the
+       2019 figure. 40-50 is kept but ranked below the recommended band
+       rather than accepted silently.
+       PE3b: the protocol gives NO distance window. Its only rule is to
+       position the protospacer so it "overlaps with the edited base(s)",
+       and it recommends trying PE3b "whenever possible". The old 15 nt
+       floor came from double-strand-break reasoning that does not apply
+       here - a PE3b guide can only anneal once the edit is installed, so
+       the two nicks are not contemporaneous, which is the whole mechanism
+       by which PE3b lowers indels. Worse, the d/6 term favours small
+       nick-to-edit distances, where almost every PE3b offset fell under
+       15: the tool preferred pegRNAs for which it then reported no PE3b.
+       The 100 nt cap was unreachable anyway and is gone. */
+    if(!fromEdited&&(dist<PE3_MIN||dist>PE3_MAX)) continue;
+    /* A PE3b guide is only PE3b if its spacer cannot anneal to the UNEDITED
+       allele. Covering the edit is not enough: inserting into a homopolymer,
+       or a change inside a repeat, can leave the edited spacer still present
+       in the reference. Then it cuts both alleles and is just a badly placed
+       PE3 guide. */
+    if(fromEdited&&refWin&&(refWin.indexOf(sp)>=0||refWin.indexOf(RC(sp))>=0)) continue;
+    out.push({spacer:sp,pam:pm,strand:opp,dist,pe3b:fromEdited,
+              needG:sp[0]!=="G", tRun:tMax(sp),
+              offBand:!fromEdited&&(dist<PE3_GOOD_MIN)});
+  }
+  return out;
+}
 
 /* The three PBS lengths the protocol prescribes, hoisted out of designPrime
    and exported: the x.pbslen tooltip restates them as "10, 13 et 15 nt" in
@@ -130,10 +258,24 @@ export function parseEdit(txt,cds){
   let m;
   if((m=/^c\.(\d+)([ACGT])>([ACGT])$/i.exec(t)))
     return {kind:"sub",cdsPos:+m[1],ref:m[2].toUpperCase(),alt:m[3].toUpperCase()};
-  if((m=/^c\.(\d+)_?(\d+)?ins([ACGT]+)$/i.exec(t)))
-    return {kind:"ins",cdsPos:+m[1],ins:m[3].toUpperCase()};
-  if((m=/^c\.(\d+)_(\d+)del$/i.exec(t)))
-    return {kind:"del",cdsPos:+m[1],cdsEnd:+m[2]};
+  if((m=/^c\.(\d+)_?(\d+)?ins([ACGT]+)$/i.exec(t))){
+    const a=+m[1], b=m[2]===undefined?null:+m[2];
+    /* HGVS writes an insertion between the two FLANKING nucleotides, so the
+       second coordinate is the first plus one and nothing else. The regex
+       captured it and the code then threw it away, so c.400_900insATG came
+       back as an ordinary insertion after c.400: a contradictory request
+       silently reinterpreted into a design that looks entirely normal, which
+       is the worst way to be wrong here. Refused by name instead. */
+    if(b!==null&&b!==a+1) return {err:"ins-span",from:a,to:b};
+    return {kind:"ins",cdsPos:a,ins:m[3].toUpperCase()};
+  }
+  if((m=/^c\.(\d+)_(\d+)del$/i.exec(t))){
+    const a=+m[1], b=+m[2];
+    /* A reversed range parsed, and the negative length it implies travelled
+       downstream rather than stopping here. */
+    if(b<a) return {err:"del-reversed",from:a,to:b};
+    return {kind:"del",cdsPos:a,cdsEnd:b};
+  }
   if((m=/^c\.(\d+)del$/i.exec(t)))
     return {kind:"del",cdsPos:+m[1],cdsEnd:+m[1]};
   if((m=/^p\.([A-Z][a-z]{2}|[A-Z])(\d+)([A-Z][a-z]{2}|[A-Z]|\*)$/.exec(t))){
@@ -203,11 +345,15 @@ export async function designPrime(){
             ? `L'acide aminé demandé ne correspond pas à la protéine : le codon à cette position est <b>${ed.cod}</b>, soit ${ed.found}. Vérifiez la numérotation, qui dépend du transcrit de référence (${ref.name}).`
             : ed&&ed.err==="aa-range" ? `Position hors de la séquence codante : le transcrit ${ref.name} code ${Math.floor(C.seq.length/3)-1} acides aminés.`
             : ed&&ed.err==="bad-aa" ? `<b>${ed.which}</b> n'est pas un acide aminé. Utilisez le code à une lettre (R, H, W…) ou à trois lettres (Arg, His, Trp…), ou <code>*</code> pour un codon stop.`
+            : ed&&ed.err==="ins-span" ? `Une insertion se note entre les deux nucléotides qui l'encadrent, donc deux positions consécutives : <code>c.${ed.from}_${ed.from+1}ins…</code>. <code>c.${ed.from}_${ed.to}ins…</code> ne décrit pas une insertion. Précisez où elle doit tomber.`
+            : ed&&ed.err==="del-reversed" ? `Intervalle inversé : <code>c.${ed.from}_${ed.to}del</code> finit avant de commencer. Écrivez <code>c.${ed.to}_${ed.from}del</code> si c'est bien cette délétion que vous voulez.`
             : "Syntaxe non reconnue. Formats acceptés : <code>c.400G&gt;A</code>, <code>p.R133H</code>, <code>c.400_401insATG</code>, <code>c.400_405del</code>.")
         : (ed&&ed.err==="aa-mismatch"
             ? `The requested amino acid does not match the protein: the codon at that position is <b>${ed.cod}</b>, i.e. ${ed.found}. Check the numbering, which depends on the reference transcript (${ref.name}).`
             : ed&&ed.err==="aa-range" ? `Position outside the coding sequence: transcript ${ref.name} codes for ${Math.floor(C.seq.length/3)-1} amino acids.`
             : ed&&ed.err==="bad-aa" ? `<b>${ed.which}</b> is not an amino acid. Use the one-letter code (R, H, W…) or the three-letter code (Arg, His, Trp…), or <code>*</code> for a stop codon.`
+            : ed&&ed.err==="ins-span" ? `An insertion is written between the two nucleotides that flank it, so two consecutive positions: <code>c.${ed.from}_${ed.from+1}ins…</code>. <code>c.${ed.from}_${ed.to}ins…</code> does not describe an insertion. Say where it should land.`
+            : ed&&ed.err==="del-reversed" ? `Reversed interval: <code>c.${ed.from}_${ed.to}del</code> ends before it starts. Write <code>c.${ed.to}_${ed.from}del</code> if that is the deletion you meant.`
             : "Unrecognised syntax. Accepted: <code>c.400G&gt;A</code>, <code>p.R133H</code>, <code>c.400_401insATG</code>, <code>c.400_405del</code>.")}</div>`;
       return;
     }
@@ -425,7 +571,7 @@ export async function designPrime(){
             const edSeed = strandSeq.slice(nickIdx,nickIdx+3);
             const unSeed = unStrand.slice(nickIdx,nickIdx+3);
             const reNick = pamOk(edPam,pamKind) && edSeed===unSeed;
-            const pamState= pamDestroyed(pam,edPam,dEff,pamKind);
+            const pamState= pamDestroyed(pam,edPam,pamKind);
             const pamG    = !!pamState;
             const pamWeak = pamState==="weak";
             const extGC=GC(ext);
@@ -562,48 +708,32 @@ export async function designPrime(){
       }
       const nickIdxEd = nickIdxRef>=spliceAt+gone ? nickIdxRef+delta
                       : nickIdxRef<spliceAt ? nickIdxRef : spliceAt;
-      const atEd = atRef>=spliceAt+gone ? atRef+delta
-                 : atRef<spliceAt ? atRef : spliceAt;
-      const out=[];
-      const scan=(win,nickIdx,editIdx,editLen,fromEdited)=>{
-        for(let i=0;i+23<=win.length;i++){
-          let sp,pm,nick2;
-          if(opp==="+"){ sp=win.slice(i,i+20); pm=win.slice(i+20,i+23); nick2=i+16; }
-          else{ sp=RC(win.slice(i+3,i+23)); pm=RC(win.slice(i,i+3)); nick2=i+6; }
-          if(/[^ACGT]/.test(sp)||!pamOk(pm,pamKind)) continue;
-          const spLo=opp==="+"?i:i+3, spHi=opp==="+"?i+19:i+22;   // spacer span in window
-          const covers = editIdx+editLen-1>=spLo && editIdx<=spHi;
-          if(fromEdited!==covers) continue;        // PE3b from edited, PE3 from reference
-          const dist=Math.abs(nick2-nickIdx);
-          /* PE3: Doman 2022 gives "the optimal secondary nick is 50-90 nt
-             upstream or downstream of the epegRNA-guided nick" - 40 was the
-             2019 figure. 40-50 is kept but ranked below the recommended band
-             rather than accepted silently.
-             PE3b: the protocol gives NO distance window. Its only rule is to
-             position the protospacer so it "overlaps with the edited base(s)",
-             and it recommends trying PE3b "whenever possible". The old 15 nt
-             floor came from double-strand-break reasoning that does not apply
-             here - a PE3b guide can only anneal once the edit is installed, so
-             the two nicks are not contemporaneous, which is the whole mechanism
-             by which PE3b lowers indels. Worse, the d/6 term favours small
-             nick-to-edit distances, where almost every PE3b offset fell under
-             15: the tool preferred pegRNAs for which it then reported no PE3b.
-             The 100 nt cap was unreachable anyway and is gone. */
-          if(!fromEdited&&(dist<PE3_MIN||dist>PE3_MAX)) continue;
-          // A PE3b guide is only PE3b if its spacer cannot anneal to the
-          // UNEDITED allele. Covering the edit is not enough: inserting into
-          // a homopolymer, or a change inside a repeat, can leave the edited
-          // spacer still present in the reference. Then it cuts both alleles
-          // and is just a badly placed PE3 guide.
-          if(fromEdited&&(refWin.indexOf(sp)>=0||refWin.indexOf(RC(sp))>=0)) continue;
-          out.push({spacer:sp,pam:pm,strand:opp,dist,pe3b:fromEdited,
-                    needG:sp[0]!=="G", tRun:tMax(sp),
-                    offBand:!fromEdited&&(dist<PE3_GOOD_MIN)});
-        }
-      };
-      const editLenEd = ed.kind==="ins"?ed.ins.length : ed.kind==="codon"?3 : ed.kind==="del"?1 : 1;
-      scan(edWin,nickIdxEd,atEd,editLenEd,true);                  // PE3b candidates
-      scan(refWin,nickIdxRef,atRef,ed.kind==="del"?(ed.cdsEnd-ed.cdsPos+1):editLenEd,false); // PE3
+      /* WHERE THE EDIT IS, in each window, taken from applyEdit's own splice
+         point rather than re-derived from the anchor a second time.
+         The anchor gEdit is the first edited base IN THE GENE'S DIRECTION, so
+         on a minus-strand gene it is the HIGHEST forward coordinate of the
+         edit, and applyEdit knows that: it writes a codon from at-2 and
+         splices an insertion in BEFORE at, where the plus strand splices it
+         in after. Mapping the anchor forward by the insertion length and
+         calling the result the start of the inserted interval therefore
+         pointed at the first base AFTER the insert on a minus-strand gene,
+         and at the base before it on a plus-strand one - and at the wrong end
+         of a minus-strand codon. A PE3b guide whose spacer covers the
+         inserted bases was tested against an interval that misses them and
+         vanished from the list, which is the quiet direction: the better
+         design is the one that disappears.
+         The two windows need two spans. In the edited window the insert
+         exists and occupies [spliceAt, spliceAt+len-1]; in the reference it
+         does not exist at all, and what a PE3 guide must stay clear of is the
+         junction it will be spliced into, so the span is the pair of bases
+         around it. A deletion is the mirror: n bases in the reference, a
+         junction in the edited window. */
+      const {editEd,editRef}=editSpans({kind:ed.kind,atRef,spliceAt,delta,gone,geneMinus});
+      const out=[]
+        .concat(scanNick2({win:edWin, nickIdx:nickIdxEd, nickStrand:p.strand,
+                           edit:editEd,  opp, pamKind, refWin, fromEdited:true}))
+        .concat(scanNick2({win:refWin,nickIdx:nickIdxRef,nickStrand:p.strand,
+                           edit:editRef, opp, pamKind, refWin, fromEdited:false}));
       // Show both regimes: PE3b first because it is the better compromise,
       // but always keep one plain PE3 option so the user is not left without
       // a fallback when the PE3b guide has a poor spacer.

@@ -10,12 +10,12 @@ import {ARM_5P_MIN, ARM_BLOCK, ARM_PRIMES, TA_QPCR, TM_MARGIN,
    without closing a cycle. */
 export {ARM_5P_MIN, ARM_BLOCK, ARM_PRIMES, TA_QPCR, TM_MARGIN,
         badGdna, gVerdict, gWords, gdnaCall};
-import {RC, RCk} from "../bio/seq.js";
+import {RC, RCk, cleanSeq} from "../bio/seq.js";
 import {chip, legend as glLegend} from "../core/glossary.js";
 import {END_RUN_MIN} from "../bio/primers.js";
 import {identifySite} from "../bio/nucleases.js";
 import {$, copy, needGene, say, today} from "../core/dom.js";
-import {F, L, T, bp, coord, qty, siteCompat, siteGeom, siteWhy} from "../core/i18n.js";
+import {F, L, T, badLetters, bp, coord, qty, siteCompat, siteGeom, siteWhy} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 import {askScope} from "../io/scope.js";
@@ -222,9 +222,30 @@ export function pickPairs(cands,want){
   return {picked,nIndependent};
 }
 
-function genomicToMrna(T,g){
-  for(const b of T.blocks) if(g>=b.gStart&&g<b.gEnd)
-    return T.minus ? b.mStart+(b.gEnd-1-g) : b.mStart+(g-b.gStart);
+/* A cut is a BOUNDARY between two bases, not a base - and junc.at is one too,
+   being a cumulative length - so the two are only comparable if this maps a
+   boundary as well. It mapped a base.
+   On the plus strand the arithmetic is the same either way: both coordinates
+   count the bases lying before the point. On the minus strand it is not.
+   Transcript position k holds forward base gEnd-1-k, so the boundary at
+   forward g - the bond between forward bases g-1 and g - falls after
+   transcript base gEnd-1-g, which is mStart+(gEnd-g). Mapping it as a base
+   put every minus-strand cut one base towards the 3' end, and the boundary at
+   an exon's own gEnd fell outside the half-open range entirely and came back
+   -1. The caller reads -1 as "intronic position": the downstream search then
+   started at 0 and `J.at > cutM` passed for every junction, so a cut at the
+   very end of an exon was designed around as if it were not on the mRNA.
+   Both ends are inclusive here, which is right rather than sloppy: a junction
+   is one boundary with two spellings - the left exon's gEnd and the right
+   exon's gStart - and both must map to the same transcript boundary. They do.
+   A boundary strictly inside an intron matches no block and is still -1.
+   Exported so the assertion runs against this function rather than a copy of
+   it: the suite's own header counts nine blocks that mirror production logic
+   because it was not exported, and this is the kind of arithmetic where two
+   derivations of the same misconception agree with each other. */
+export function genomicToMrna(T,g){
+  for(const b of T.blocks) if(g>=b.gStart&&g<=b.gEnd)
+    return T.minus ? b.mStart+(b.gEnd-g) : b.mStart+(g-b.gStart);
   return -1;
 }
 
@@ -286,13 +307,20 @@ export function emptyWhy(gate,mlen,cutM,fr,nJunc,nDown){
 export async function designQpcr(){
   const fr=S.lang==="fr";
   let gene=$("qGene").value.trim(), species=$("qSpecies").value;
-  const raw=$("qSeq").value.toUpperCase().replace(/[^ACGT]/g,"");
+  /* Stripped of formatting, NOT of letters. These four handlers used to run
+     .replace(/[^ACGT]/g,"") on the textarea, which deleted an N and spliced
+     its flanks together - so everything downstream, identifySite included,
+     searched for a molecule the user never pasted, and the refusal
+     identifySite had been given could never fire. cleanSeq reports what it
+     cannot place and the run stops on it. */
+  const {seq:raw,bad:rawBad}=cleanSeq($("qSeq").value);
   $("qOut").innerHTML="";
   /* Cleared before the run, so a failure cannot leave the previous result in
      state. applyLang re-renders every tab that holds one, so a language switch
      after a failed run used to paint the old success back over the error. */
   S.qpcr=null; S.qpcrRun=null;
   if(!gene){ needGene("stQ"); return; }
+  if(rawBad.length){ say("stQ",(fr)=>badLetters(fr,rawBad,"spacer"),true); return; }
   /* Kept whole: raw.slice(0,20) used to cut a SaCas9 or Cas12a guide down to
      SpCas9 length, and the cut it then placed fed J.at > cutM below - a
      discrete test, where 2 nt can change which junction is offered. */
@@ -392,8 +420,18 @@ export async function designQpcr(){
                the first length that happens to pass. The loop used to break on
                the first hit, which is always the shortest acceptable primer and
                therefore the coolest one in the 58-63 window - a systematic bias
-               against the term this ranking weights most heavily. */
-            if(best&&Math.abs(F2.tm-R2.tm)>=Math.abs(F2.tm-best.R.tm)) continue;
+               against the term this ranking weights most heavily.
+               That cure was then applied TWICE, and the second copy ran first.
+               A dTm pre-selection stood here, above gdnaCall, so a reverse
+               primer a fraction worse on dTm but which BLOCKS amplification
+               from genomic DNA was discarded before its discrimination was
+               ever measured - and the penalty below, which exists to rank
+               exactly that, could not reach it. Found by an outside review,
+               with a pair scoring 8.07 kept over one scoring 4.07.
+               dTm is already a term in that penalty, weighted 3 and weighted
+               most heavily of all, which is where the shortest-primer bias is
+               really cured. Every reverse primer that passes the gates is now
+               measured, and the lowest penalty wins. */
             const G=gdnaCall(T.junc,fs,fs+fl-1,rs,re,amp,mr,primerNmNow());
             if(!G){ gate.junction++; continue; }
             const J=G.J, gSize=G.gSize;
@@ -416,6 +454,7 @@ export async function designQpcr(){
               +(G.gBlock?0:G.gPartial?3:gSize>=2000?1:8)
               +ends
               +(dCut!=null&&dCut>=0?Math.min(dCut,2000)/800:4);
+            if(best&&pen>=best.pen) continue;
             best={F:F2,R:R2,amp,fs,re,J,spanning:G.spanning,arm3:G.arm3,run3:G.run3,
                   tmRun:G.tmRun,gTm:G.gTm,
                   gBlock:G.gBlock,gPartial:G.gPartial,gSize,dCut,pen};
@@ -791,12 +830,14 @@ export async function verifyPrimers(){
   const fr=S.lang==="fr";
   let gene=$("vGene").value.trim();
   const species=$("vSpecies").value;
-  const F=$("vF").value.toUpperCase().replace(/[^ACGT]/g,"");
-  const R=$("vR").value.toUpperCase().replace(/[^ACGT]/g,"");
+  const {seq:F,bad:fBad}=cleanSeq($("vF").value);
+  const {seq:R,bad:rBad}=cleanSeq($("vR").value);
+  const vBad=[...new Set(fBad.concat(rBad))];
   $("vOut").innerHTML="";
   S.verify=null;
   if(!gene){ needGene("stV"); return; }
   if(!F||!R){ say("stV",(fr)=>fr?"Collez les deux amorces.":"Paste both primers.",true); return; }
+  if(vBad.length){ say("stV",(fr)=>badLetters(fr,vBad,"primer"),true); return; }
   $("goVerify").disabled=true;
   try{
     say("stV",(fr)=>fr?"Construction de l'ARNm…":"Building the mRNA…");

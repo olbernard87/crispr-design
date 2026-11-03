@@ -239,11 +239,23 @@ async function runCase({label,minus,kind,cdsIdx,altCds,insCds,delN,pam:pamKind='
   if(!n2){ add(`${label}: PE3 pass produced a design`,false); return; }
 
   /* Locate a guide in a genome from its own sequence, and derive its nick
-     from its PAM: position 17 of the protospacer, i.e. 3 nt 5' of the PAM. */
+     from its PAM.
+     The nick is a BOND, between protospacer positions 17 and 18, so what is
+     returned is the boundary between two forward bases and not a base index.
+     This harness used to return the base for a plus-strand guide and the
+     boundary for a minus-strand one, which is the same mix the production
+     file carried - so the two agreed and this check proved nothing about the
+     one thing it exists to check. It is the lesson the minus-strand cut
+     taught across five implementations, met again in a sixth.
+     Plus strand: the protospacer occupies [i,i+20) and its PAM [i+20,i+23);
+     position 17 is base i+16, position 18 is i+17, so the bond is at i+17.
+     Minus strand: the protospacer occupies forward [i,i+20) read right to
+     left, its PAM forward [i-3,i); position 17 is forward base i+3 and
+     position 18 is forward i+2, so the bond is at forward boundary i+3. */
   const locate=(genome,sp,pm,strand)=>{
     if(strand==="+"){
       for(let i=genome.indexOf(sp);i>=0;i=genome.indexOf(sp,i+1))
-        if(genome.slice(i+20,i+23)===pm) return i+16;
+        if(genome.slice(i+20,i+23)===pm) return i+17;
     }else{
       const r=RC(sp);
       for(let i=genome.indexOf(r);i>=0;i=genome.indexOf(r,i+1))
@@ -251,6 +263,11 @@ async function runCase({label,minus,kind,cdsIdx,altCds,insCds,delN,pam:pamKind='
     }
     return null;
   };
+  /* The pegRNA's own nick, on the same scale. nickPlus is reported by the
+     tab, and the tab stores the BASE 5' of the nick for a plus-strand
+     protospacer and the BOUNDARY for a minus-strand one - the asymmetry this
+     check must not inherit. */
+  const nickBond=ps=>ps.strand==="+" ? ps.nickPlus+1 : ps.nickPlus;
   const occurs=(genome,sp)=>genome.includes(sp)||genome.includes(RC(sp));
 
   let nTot=0,n3=0,n3b=0; const nb=[];
@@ -273,7 +290,7 @@ async function runCase({label,minus,kind,cdsIdx,altCds,insCds,delN,pam:pamKind='
            genomic distance when the edit changes no lengths. Checked where it
            is exact rather than approximated elsewhere. */
         if(lenChange===0){
-          const real=Math.abs(at-ps.nickPlus);
+          const real=Math.abs(at-nickBond(ps));
           if(real!==g.dist) nb.push(`PE3 ${g.spacer}: reports ${g.dist} nt but the nicks are ${real} nt apart`);
         }
       }

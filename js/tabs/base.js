@@ -36,6 +36,27 @@ export const BE_SPACER=20;
    target is scored, counted and exported whatever is on screen. */
 export const BASE_PREVIEW=12;
 
+/* Is this exon-exon junction worth destroying, for a KNOCKOUT?
+ *
+ * Only if coding sequence lies on both sides of it: that is the condition
+ * under which mis-splicing there alters the reading frame. The loop used to
+ * ask only whether the exon codes anywhere (e.cl>0), which is a different
+ * question and answers yes for the exon that holds the natural stop. A
+ * penultimate exon with 30 coding nt and 200 nt of 3' UTR has cl>0 and a
+ * donor site 70 nt past the stop; destroying it cannot abolish a protein that
+ * has already finished, and the site was being offered as a knockout target
+ * and could rank first. Read the other way the same test drops a junction
+ * upstream of the ATG, in the 5' UTR, for the same reason.
+ *
+ * x is the genomic boundary - an exon's start or its end, zero-based and
+ * half-open, as the transcript record gives them. Strict on both sides: a
+ * junction exactly at cdsEnd has the stop codon ending on it, so there is
+ * still nothing downstream to lose. Exported because this is the rule, and
+ * the loop that applies it is bound to the DOM. */
+export function codingJunction(ref,x){
+  return ref.cdsStart<x && x<ref.cdsEnd;
+}
+
 export function pamOk(p,kind){ const rx=PAM_RX[kind]; return !!p&&p.length===3&&rx.test(p); }
 
 /* The four codons a C-to-T editor can turn into a stop, and where.
@@ -157,6 +178,18 @@ export async function designBase(){
            No fixture caught it: tools/fixture-locus.mjs gives all three of its
            exons a coding length. */
         if(!(e.cl>0)) return;
+        /* ...and the coding-length guard is not enough on its own, found by
+           an outside review. e.cl>0 says SOMEWHERE in this exon codes; it
+           says nothing about the junction. A penultimate exon that holds the
+           natural stop and then 200 nt of 3' UTR has cl>0 and a donor site
+           70 nt past the stop: destroying it cannot abolish the protein,
+           because there is no protein left downstream to lose. It was offered
+           as a knockout target and could rank first.
+           The rule a junction has to meet is that coding sequence lies on
+           BOTH sides of it - only then does mis-splicing there alter the ORF.
+           In genomic coordinates that is cdsStart < x < cdsEnd for the
+           boundary x, which also drops a junction sitting upstream of the
+           ATG, in the 5' UTR, for the same reason read the other way. */
         const addSite=(g1,g2,what)=>{
           for(const g of [g1,g2]){
             const ch=dna[g-a]; if(!ch) continue;
@@ -166,8 +199,8 @@ export async function designBase(){
             if(editor==="abe"&&ch==="T") cands.push({g,exon:e.n,strand:"-",kind:"splice",label:what+" T→C (antisens)"});
           }
         };
-        if(k>0) addSite(e.start-2,e.start-1, geneMinus?L_DON:L_ACC);
-        if(k<byPos.length-1) addSite(e.end,e.end+1, geneMinus?L_ACC:L_DON);
+        if(k>0&&codingJunction(ref,e.start)) addSite(e.start-2,e.start-1, geneMinus?L_DON:L_ACC);
+        if(k<byPos.length-1&&codingJunction(ref,e.end)) addSite(e.end,e.end+1, geneMinus?L_ACC:L_DON);
       });
     }
     if(!cands.length){

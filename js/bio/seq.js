@@ -12,6 +12,31 @@ export const RCk=s=>s.split("").reverse()
 
 export const GC=s=>100*((s.match(/[GC]/g)||[]).length)/s.length;
 
+/* One sanitiser for every pasted sequence, because there were five.
+ *
+ * identifySite was fixed to refuse a letter it cannot place rather than
+ * delete it - a 21 nt paste ending in N became a 20 nt spacer and was
+ * accepted - and the fix could not bite, because four callers in three tabs
+ * ran .toUpperCase().replace(/[^ACGT]/g,"") on the textarea FIRST. By the
+ * time identifySite saw the value the N was gone, so the check it had just
+ * grown had nothing left to refuse. The repository has paid for a rule
+ * written out by hand in several places before; this one is written once.
+ *
+ * Whitespace, digits and 5'/3' decoration cannot be bases, so they go. U is
+ * the RNA spelling of the same sequence and is read as T. Everything else
+ * left standing is reported, never removed: deleting it would splice the
+ * flanks together into a sequence the user never pasted, which is the one
+ * outcome worse than refusing.
+ *
+ * Returns {seq, bad} - bad is the distinct unplaceable letters, empty when
+ * the whole paste was understood. */
+export function cleanSeq(raw){
+  const seq=String(raw||"").toUpperCase()
+    .replace(/[\s\d'\u2019\u2032\-\u2013\u2014:.,]/g,"")
+    .replace(/U/g,"T");
+  return {seq,bad:[...new Set(seq.match(/[^ACGT]/g)||[])]};
+}
+
 /* Bae 2014 microhomology out-of-frame score, Supplementary File 1.
  *
  * This is a faithful port, not a paraphrase, and it replaces one that was

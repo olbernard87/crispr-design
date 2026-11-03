@@ -188,6 +188,11 @@ const SELECT_CACHE=new Map();
    rather than per window: the answer is a property of the assembly, so asking
    again for the next exon of the same gene buys nothing. */
 const NO_SELECT=new Set();
+/* UCSC answers an unknown track with 400; 404 and 410 are the other two
+   statuses that say the thing asked for does not exist. Anything else - 403,
+   429, every 5xx, a dropped connection - is the request not getting through,
+   and is retried. */
+const NO_SUCH_TRACK=new Set([400,404,410]);
 
 async function refseqSelect(genome,chrom,start,end){
   const key=[genome,chrom,start,end].join(":");
@@ -206,7 +211,12 @@ async function refseqSelect(genome,chrom,start,end){
        session - the MANE / RefSeq Select flag quietly gone, with a re-run
        giving the same wrong answer because the cache answered first. So a
        transient failure caches nothing and the next call asks again. */
-    if(e&&e.status>=400&&e.status<500){ NO_SELECT.add(genome); return new Set(); }
+    /* Not every 4xx says the track is absent. 429 is rate limiting and 403
+       can be a refusal that lifts; caching either as "this assembly has no
+       Select track" would freeze the same wrong answer the per-window cache
+       used to, only for longer. Only the statuses that mean the REQUEST
+       named something that is not there are remembered. */
+    if(e&&NO_SUCH_TRACK.has(e.status)){ NO_SELECT.add(genome); return new Set(); }
     return new Set();
   }
   SELECT_CACHE.set(key,names);

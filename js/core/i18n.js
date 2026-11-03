@@ -147,6 +147,20 @@ export const bp=()=>S.lang==="fr"?"pb":"bp";
    pOut as HTML instead, where applyLang could not reach it - the message then
    stayed French under an English interface. Every branch names sgRNA, so the
    reader sees at a glance which field is at fault. */
+/* Letters a pasted sequence cannot contain, said in one place because four
+   fields take a sequence and all four used to delete the offending letter
+   instead of naming it. `what` picks the noun: a spacer and a primer are
+   refused for the same reason and the reader is sent to a different box.
+   siteWhy keeps its own "letters" branch, which says more about why a spacer
+   in particular cannot carry an N. */
+export function badLetters(fr,bad,what){
+  const L=(Array.isArray(bad)?bad:[bad]).join(" ");
+  const noun = what==="primer" ? (fr?"Amorce":"Primer") : (fr?"S\u00e9quence":"Sequence");
+  return fr
+    ? `${noun} contenant des lettres qui ne sont pas des bases : ${L}. Seuls A, C, G et T sont des bases \u2014 le U de l'ARN est accept\u00e9 et lu comme un T. Un N ou un code IUPAC ne peut pas \u00eatre plac\u00e9 sur le g\u00e9nome : ces lettres \u00e9taient autrefois supprim\u00e9es en silence, et leurs voisines recoll\u00e9es, ce qui faisait chercher une s\u00e9quence que personne n'avait coll\u00e9e. Corrigez la s\u00e9quence plut\u00f4t que de la laisser deviner.`
+    : `${noun} contains letters that are not bases: ${L}. Only A, C, G and T are bases \u2014 RNA U is accepted and read as T. An N or an IUPAC code cannot be placed on the genome: these letters used to be deleted silently and their neighbours spliced together, so the search ran on a sequence nobody had pasted. Fix the sequence rather than leave it to be guessed.`;
+}
+
 export function siteWhy(r,gene,fr){
   if(r.why==="short")
     return fr

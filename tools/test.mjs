@@ -904,11 +904,28 @@ const sangerSrc=readFileSync("js/tabs/primers.js","utf8");
   ok("...and no tab types the run threshold instead of reading it",
      typed.length===0,typed.join(", "));
 }
-/* The reverse primer is now chosen to match the forward one, not taken as the
-   first length that passes - which was always the shortest, hence the coolest
-   in a 58-63 window, hence the worst dTm. */
-ok("the reverse primer is chosen by dTm, not by the first length that passes",
-   /Math\.abs\(F2\.tm-R2\.tm\)>=Math\.abs\(F2\.tm-best\.R\.tm\)/.test(qpcrSrc));
+/* The reverse primer is now chosen on the WHOLE penalty, not on the first
+   length that passes - which was always the shortest, hence the coolest in a
+   58-63 window, hence the worst dTm - and not on dTm alone either.
+   That second cure was the interesting one, found by an outside review: a dTm
+   pre-selection had been added above gdnaCall, so a reverse primer a fraction
+   worse on dTm but which BLOCKS amplification from genomic DNA was dropped
+   before its discrimination was ever measured, and the penalty that exists to
+   rank exactly that could not reach it. dTm is a term in that penalty,
+   weighted 3; the pre-selection was a blunter copy of the same preference
+   that happened to run first. Asserted as the ORDER of the two steps, which
+   is the rule - the previous assertion here matched one exact expression and
+   so tested the spelling. */
+ok("dTm is still what weighs most in the reverse primer's penalty",
+   /Math\.abs\(F2\.tm-R2\.tm\)\*3/.test(qpcrSrc));
+ok("...but the keeper is chosen on the whole penalty, not on dTm alone",
+   /best&&pen>=best\.pen/.test(qpcrSrc)
+   &&!/Math\.abs\(F2\.tm-best\.R\.tm\)/.test(qpcrSrc),
+   (qpcrSrc.match(/best\.R\.tm/g)||[]).join(" "));
+ok("...and that choice is made AFTER the genomic-DNA call, never before it",
+   qpcrSrc.indexOf("const G=gdnaCall(")>0
+   &&qpcrSrc.indexOf("const G=gdnaCall(")<qpcrSrc.indexOf("if(best&&pen>=best.pen)"),
+   [qpcrSrc.indexOf("const G=gdnaCall("),qpcrSrc.indexOf("if(best&&pen>=best.pen)")]);
 ok("...and the old break-on-first-hit is gone",
    !/out\.push\(\{F:F2[\s\S]{0,120}\n\s*break;/.test(qpcrSrc));
 /* qPCR keeps a tight window for a real reason, unlike Sanger. */
@@ -4650,29 +4667,55 @@ G("\"PAM destroyed\" depends on the nuclease, not on a hardcoded G");
 /* The chip used to read `(d===5||d===6) && pam[d-4]==="G"`, with no reference
    to the PAM the user chose, and judged the G->A caveat from ed.alt, which is
    in cDNA orientation. Both are pinned here against the real patterns:
-   NGG /^.GG$/, NG /^.G./, NRN /^.[AG]./. */
+   NGG /^.GG$/, NG /^.G./, NRN /^.[AG]./.
+   The edit OFFSET then went too, found by an outside review: it gated on
+   d===5||d===6 and judged the single base at that offset, which is wrong for
+   any edit longer than one base - and multi-base edits are most of what this
+   tab is for. The edited PAM is read back off the edited strand by the caller
+   and is the whole evidence, so the comparison needs no offset at all. */
 ok("SpCas9: a G->A at PAM position 2 is hit, not cleanly destroyed",
-   pamDestroyed("AGG","AAG",5,"NGG")==="weak",pamDestroyed("AGG","AAG",5,"NGG"));
+   pamDestroyed("AGG","AAG","NGG")==="weak",pamDestroyed("AGG","AAG","NGG"));
 ok("SpCas9: a G->C at the same place destroys it outright",
-   pamDestroyed("AGG","ACG",5,"NGG")==="gone",pamDestroyed("AGG","ACG",5,"NGG"));
+   pamDestroyed("AGG","ACG","NGG")==="gone",pamDestroyed("AGG","ACG","NGG"));
 ok("SpCas9: position 3 counts too, and NGA is the tolerated form",
-   pamDestroyed("AGG","AGA",6,"NGG")==="weak",pamDestroyed("AGG","AGA",6,"NGG"));
+   pamDestroyed("AGG","AGA","NGG")==="weak",pamDestroyed("AGG","AGA","NGG"));
 ok("an unchanged PAM is never reported as destroyed",
-   pamDestroyed("AGG","AGG",5,"NGG")===null);
+   pamDestroyed("AGG","AGG","NGG")===null);
 ok("SpG only needs the G at position 2, so editing position 3 destroys nothing",
-   pamDestroyed("AGG","AGA",6,"NG")===null,pamDestroyed("AGG","AGA",6,"NG"));
+   pamDestroyed("AGG","AGA","NG")===null,pamDestroyed("AGG","AGA","NG"));
 ok("...but SpG does lose the PAM when that position-2 G goes",
-   pamDestroyed("AGG","AAG",5,"NG")==="weak",pamDestroyed("AGG","AAG",5,"NG"));
+   pamDestroyed("AGG","AAG","NG")==="weak",pamDestroyed("AGG","AAG","NG"));
 ok("SpRY accepts A or G at position 2, so a G->A leaves the PAM working",
-   pamDestroyed("AGG","AAG",5,"NRN")===null,pamDestroyed("AGG","AAG",5,"NRN"));
+   pamDestroyed("AGG","AAG","NRN")===null,pamDestroyed("AGG","AAG","NRN"));
 ok("...while a G->C does break SpRY",
-   pamDestroyed("AGG","ACG",5,"NRN")==="gone",pamDestroyed("AGG","ACG",5,"NRN"));
+   pamDestroyed("AGG","ACG","NRN")==="gone",pamDestroyed("AGG","ACG","NRN"));
 ok("SpRY leaves position 3 free, so an edit there is never a PAM kill",
-   pamDestroyed("AGG","AGA",6,"NRN")===null);
-ok("an edit that misses the PAM reports nothing",
-   pamDestroyed("AGG","AAG",4,"NGG")===null);
-ok("a PAM that never had a G at that position reports nothing",
-   pamDestroyed("AAG","AAA",5,"NGG")===null);
+   pamDestroyed("AGG","AGA","NRN")===null);
+ok("a PAM that was never a substrate has nothing to destroy",
+   pamDestroyed("AAG","AAA","NGG")===null);
+/* A codon swap spanning the PAM. The first changed base is the N, which the
+   motif never required, so the old offset gate returned null - and the chip
+   that says "PAM destroyed", the green one, is one of the reasons to prefer
+   such a design. Under-reporting an advantage is still being wrong. */
+ok("a multi-base edit whose first change lands on the N is still judged",
+   pamDestroyed("AGG","TTT","NGG")==="gone",pamDestroyed("AGG","TTT","NGG"));
+/* ...and the other half: the old code saw the first G->A, called it weak, and
+   never looked at the second base. The chip then read "PAM hit (to A)" over a
+   PAM whose third base is a T. */
+ok("...and every changed base counts, not only the first",
+   pamDestroyed("AGG","AAT","NGG")==="gone",pamDestroyed("AGG","AAT","NGG"));
+/* "weak" is a claim about a measured tolerance - SpCas9 still uses NAG and
+   NGA - so it is a property of the EDITED PAM, not of which bases moved. */
+ok("NAA is not NAG, so two Gs gone to A is gone, not weak",
+   pamDestroyed("AGG","AAA","NGG")==="gone",pamDestroyed("AGG","AAA","NGG"));
+ok("...while a change at the N alongside one G->A is still NAG, so still weak",
+   pamDestroyed("AGG","CAG","NGG")==="weak",pamDestroyed("AGG","CAG","NGG"));
+ok("...and a change at the N alone leaves a working PAM",
+   pamDestroyed("AGG","CGG","NGG")===null,pamDestroyed("AGG","CGG","NGG"));
+/* The nuclease answers for itself: SpG reads NGN, so the same edited PAM that
+   is weak for SpCas9 is a working PAM for SpG. */
+ok("the weak test is the nuclease's own pattern, not a hardcoded NAG",
+   pamDestroyed("AGG","AGA","NG")===null&&pamDestroyed("AGG","AGA","NGG")==="weak");
 
 G("An exonic off-target is a name AND a number");
 /* Measured on a real TUBB run: guide 2's TUBB4A hit scores CFD 0.000 and
@@ -7562,6 +7605,7 @@ G("a dropped connection does not mark every transcript non-canonical for the ses
       calls++;
       if(mode==="down") return {ok:false,status:503,json:async()=>({})};
       if(mode==="absent") return {ok:false,status:400,json:async()=>({})};
+      if(typeof mode==="number") return {ok:false,status:mode,json:async()=>({})};
       return json(SEL);
     }
     if(/ncbiRefSeqCurated/.test(url)) return json(TX);
@@ -7591,7 +7635,304 @@ G("a dropped connection does not mark every transcript non-canonical for the ses
     const c=await refseqTx("GENEX","hg38","chr1",400,500);
     ok("...and that memory does not spread to an assembly that has the track",
        c.length===1&&c[0].canon===true,c);
+    /* Not every 4xx says the track is absent. 429 is rate limiting and 403
+       can be a refusal that lifts: remembering either would freeze the same
+       wrong answer the per-window cache used to, only for longer. Asserted
+       per status, because the distinction is the whole point and "4xx" is
+       exactly the shortcut that was wrong. */
+    for(const [st,label] of [[429,"rate limiting"],[403,"a refusal"],[500,"a server error"]]){
+      mode=st; resetFetchCache();
+      const was=calls;
+      await refseqTx("GENEX","rn7","chr1",0,100);
+      await refseqTx("GENEX","rn7","chr1",0,100);
+      ok(`...and ${st} (${label}) is retried, not remembered as an absent track`,
+         calls-was===2,calls-was);
+    }
+    mode="absent"; resetFetchCache();
+    const was400=calls;
+    await refseqTx("GENEX","danRer11","chr1",0,100);
+    await refseqTx("GENEX","danRer11","chr1",0,100);
+    ok("...while 400, which names a track that is not there, is remembered",
+       calls-was400===1,calls-was400);
   } finally { globalThis.fetch=real; resetFetchCache(); }
+}
+
+G("a pasted sequence is stripped of formatting, never of letters");
+/* Found by an outside review, and it is the second half of a fix that could
+ * not bite. identifySite was taught to refuse a letter it cannot place - a
+ * 21 nt paste ending in N used to become a 20 nt spacer and be accepted as
+ * SpCas9 - but four handlers in three tabs ran
+ * .toUpperCase().replace(/[^ACGT]/g,"") on the textarea first. By the time
+ * identifySite saw the value the N was gone, so the refusal it had just
+ * grown had nothing to refuse, and an internal N had its flanks spliced
+ * together into a sequence nobody pasted. One sanitiser now, in js/bio. */
+{
+  const {cleanSeq}=await import("../js/bio/seq.js");
+  eq("formatting goes: whitespace, digits, quotes, dashes, punctuation",
+     cleanSeq(" 5'-ACGT acgt\n12:34 A.C,G-T-").seq,"ACGTACGTACGT");
+  eq("...and U is the RNA spelling of T, not an unplaceable letter",
+     [cleanSeq("ACGU").seq,cleanSeq("ACGU").bad],["ACGT",[]]);
+  /* The whole point: the letter is REPORTED, and the string keeps its length
+     so a length check downstream still says "21 nt is not a spacer length". */
+  const n21=cleanSeq("ACGTACGTACGTACGTACGTN");
+  eq("an N is kept and named, so the length check still sees 21 nt",
+     [n21.seq.length,n21.bad],[21,["N"]]);
+  const mid=cleanSeq("ACGTACGTACNGTACGTACGT");
+  ok("...and an internal one is not deleted with its flanks spliced together",
+     mid.seq==="ACGTACGTACNGTACGTACGT"&&mid.bad.join()==="N",mid);
+  eq("every unplaceable letter is named once, in the order met",
+     cleanSeq("ACGTRYKMN").bad,["R","Y","K","M","N"]);
+  eq("a clean sequence reports nothing",cleanSeq("acgtACGT").bad,[]);
+  /* The rule, not the four instances: a handler may not reach into a form
+     field and delete letters from it. Written against the source because
+     that is where the next copy would appear. */
+  for(const f of readdirSync("js/tabs")){
+    if(!f.endsWith(".js")) continue;
+    const c=readFileSync("js/tabs/"+f,"utf8")
+      .replace(/\/\*[\s\S]*?\*\//g,"").replace(/^\s*\/\/.*$/gm,"");
+    const bad=c.match(/\$\([^)]*\)\.value[^;]{0,80}\[\^ACGT\]/g)||[];
+    ok(`js/tabs/${f} does not delete letters out of a form field`,
+       bad.length===0,bad.join(" // "));
+  }
+  /* And the message says which letters, in both languages, naming the field
+     it came from - a spacer and a primer send the reader to different boxes. */
+  const {badLetters}=await import("../js/core/i18n.js");
+  for(const [fr,what,word] of [[true,"spacer","Séquence"],[false,"spacer","Sequence"],
+                               [true,"primer","Amorce"],[false,"primer","Primer"]])
+    ok(`the refusal names the letters and the field (${what}, ${fr?"fr":"en"})`,
+       badLetters(fr,["N","R"],what).startsWith(word)&&/N R/.test(badLetters(fr,["N","R"],what)),
+       badLetters(fr,["N","R"],what).slice(0,60));
+}
+
+G("an edit written with contradictory coordinates is refused, not reinterpreted");
+/* Found by an outside review. HGVS writes an insertion between the two
+ * FLANKING nucleotides, so the second coordinate is the first plus one.
+ * c.400_900insATG parsed, the 900 was captured and thrown away, and the
+ * design came back as an ordinary insertion after c.400 - a contradictory
+ * request silently turned into a normal-looking answer, which is the worst
+ * way to be wrong in a tab whose output someone orders. A reversed deletion
+ * range parsed too, and its negative length travelled downstream. */
+{
+  const {parseEdit}=await import("../js/tabs/prime.js");
+  const cds="ATG"+"AAA".repeat(400);
+  const e=t=>parseEdit(t,cds);
+  ok("a well-formed insertion between two consecutive bases is accepted",
+     e("c.400_401insATG").kind==="ins"&&e("c.400_401insATG").cdsPos===400,e("c.400_401insATG"));
+  ok("...and so is the short form with no second coordinate",
+     e("c.400insATG").kind==="ins"&&e("c.400insATG").cdsPos===400,e("c.400insATG"));
+  ok("a span that is not two consecutive bases is refused by name",
+     e("c.400_900insATG").err==="ins-span"&&e("c.400_900insATG").to===900,e("c.400_900insATG"));
+  ok("...including a span that goes backwards, and one of zero length",
+     e("c.900_400insATG").err==="ins-span"&&e("c.400_400insATG").err==="ins-span",
+     [e("c.900_400insATG"),e("c.400_400insATG")]);
+  ok("a deletion range is accepted in order and refused reversed",
+     e("c.400_405del").cdsEnd===405&&e("c.405_400del").err==="del-reversed",
+     [e("c.400_405del"),e("c.405_400del")]);
+  ok("...and a single-base deletion still names both ends as itself",
+     e("c.400del").cdsPos===400&&e("c.400del").cdsEnd===400,e("c.400del"));
+  /* The refusal has to reach the reader in both languages, or it is the same
+     silence under another name. Asserted on the source, because the message
+     is built inline in designPrime and there is no function to call. */
+  const src=readFileSync("js/tabs/prime.js","utf8");
+  for(const code of ["ins-span","del-reversed"])
+    ok(`the ${code} refusal is written in both languages`,
+       (src.match(new RegExp('err==="'+code+'"',"g"))||[]).length===2,
+       (src.match(new RegExp('err==="'+code+'"',"g"))||[]).length);
+}
+
+G("a splice site is a knockout target only where coding sequence flanks it");
+/* Found by an outside review. The loop had grown a guard - skip exons that
+ * code nowhere - after a junction lying wholly in the 3' UTR was offered as a
+ * knockout target and could rank first. The guard asks whether the EXON
+ * codes; the question is whether the JUNCTION does. A penultimate exon
+ * holding the natural stop and then 200 nt of 3' UTR passes the guard and
+ * still has a donor site 70 nt past the stop, where destroying the splice
+ * cannot abolish a protein that has already finished. Read the other way the
+ * same test drops a junction upstream of the ATG. */
+{
+  const {codingJunction}=await import("../js/tabs/base.js");
+  /* ChatGPT's fixture, as a transcript record: exons [0,100) and [200,300),
+     CDS 0..30, so exon 1 codes - cl is 30 - and its donor at 100 is 70 nt
+     downstream of the stop. */
+  const utr={cdsStart:0,cdsEnd:30};
+  ok("a donor downstream of the natural stop is not a knockout target",
+     codingJunction(utr,100)===false,codingJunction(utr,100));
+  const whole={cdsStart:0,cdsEnd:300};
+  ok("...while the same donor inside the CDS is",
+     codingJunction(whole,100)===true);
+  /* The 5' UTR is the mirror: an intron upstream of the ATG splices out of a
+     region that carries no reading frame. */
+  const late={cdsStart:210,cdsEnd:290};
+  ok("a junction upstream of the ATG is not one either",
+     codingJunction(late,200)===false&&codingJunction(late,250)===true,
+     [codingJunction(late,200),codingJunction(late,250)]);
+  /* Both ends strict, and said as the reason rather than as an off-by-one: a
+     junction exactly at cdsEnd has the stop codon finishing on it, so there
+     is nothing downstream left to lose; one exactly at cdsStart has the ATG
+     beginning after it. */
+  ok("the boundaries themselves are excluded, both of them",
+     codingJunction(whole,0)===false&&codingJunction(whole,300)===false,
+     [codingJunction(whole,0),codingJunction(whole,300)]);
+  /* And the rule is applied, not merely available: nothing in the tab may
+     call addSite without passing the junction through it. */
+  const bsrc=readFileSync("js/tabs/base.js","utf8")
+    .replace(/\/\*[\s\S]*?\*\//g,"").replace(/^\s*\/\/.*$/gm,"");
+  const calls=bsrc.match(/^\s*if\(.*addSite\(/gm)||[];
+  ok("every splice candidate in the tab is gated on it",
+     calls.length===2&&calls.every(c=>/codingJunction\(/.test(c)),calls.join(" // "));
+}
+
+G("the two nicks of a PE3 pair are measured on one scale");
+/* Found by an outside review. A plus-strand protospacer is stored here by the
+ * LAST BASE 5' of its nick; a minus-strand one by the BOUNDARY itself. The
+ * secondary guide is always on the opposite strand to the pegRNA, so the
+ * subtraction always crossed the two conventions: every PE3 distance the tool
+ * computed was one out, which silently costs the guides sitting exactly on
+ * either edge of the accepted band. */
+{
+  const {scanNick2,PE3_MIN:MN,PE3_MAX:MX}=await import("../js/tabs/prime.js");
+  /* A window of A, so the only PAM is the one placed deliberately and the
+     scan cannot answer with something else. */
+  const put=(arr,p,str)=>{ for(let k=0;k<str.length;k++) arr[p+k]=str[k]; };
+  const minusWin=(at)=>{ const w=new Array(300).fill("A");
+    put(w,at-3,"CCA");                      // reverse complement TGG: a valid NGG
+    put(w,at,"ACGTACGTACGTACGTACGT"); return w.join(""); };
+  const WANT=RC2("ACGTACGTACGTACGTACGT");
+  /* A minus-strand secondary guide whose protospacer begins at `at` nicks at
+     the boundary at-3+6. Placed so the physical separation from a plus-strand
+     primary nick is exactly MX, then exactly MN - the two values the band
+     accepts and the old arithmetic reported as MX+1 and MN-1. */
+  const run=(sep)=>{
+    const nickIdx=99;                        // plus-strand primary: boundary 100
+    /* minusWin(at) puts the reverse PAM at at-3, so the scan reads it at
+       i=at-3 and nicks at i+6 = at+3. The primary boundary is nickIdx+1. */
+    const at=(nickIdx+1)+sep-3;
+    const win=minusWin(at);
+    return scanNick2({win,nickIdx,nickStrand:"+",edit:{at:5,len:1},
+                      opp:"-",pamKind:"NGG",refWin:"",fromEdited:false})
+             .find(o=>o.spacer===WANT);
+  };
+  ok(`a secondary nick exactly ${MX} nt away measures ${MX}, and is kept`,
+     run(MX)&&run(MX).dist===MX,run(MX));
+  ok(`...and one exactly ${MN} nt away measures ${MN}`,
+     run(MN)&&run(MN).dist===MN,run(MN));
+  ok("...and the band is still closed on both sides",
+     !run(MX+1)&&!run(MN-1),[run(MX+1),run(MN-1)]);
+  /* The mirror: a plus-strand secondary guide under a minus-strand pegRNA,
+     which is where the other half of the asymmetry lived. */
+  const plusWin=(at)=>{ const w=new Array(300).fill("A");
+    put(w,at,"ACGTACGTACGTACGTACGT"); put(w,at+20,"TGG"); return w.join(""); };
+  const runP=(sep)=>{
+    const nickIdx=100;                       // minus-strand primary: boundary IS 100
+    const at=nickIdx+sep-17;                 // plus secondary nicks at at+17
+    return scanNick2({win:plusWin(at),nickIdx,nickStrand:"-",edit:{at:5,len:1},
+                      opp:"+",pamKind:"NGG",refWin:"",fromEdited:false})
+             .find(o=>o.spacer==="ACGTACGTACGTACGTACGT");
+  };
+  ok(`the mirror case measures ${MX} and ${MN} too`,
+     runP(MX)&&runP(MX).dist===MX&&runP(MN)&&runP(MN).dist===MN,
+     [runP(MX),runP(MN)]);
+  ok("...and is closed on both sides as well",!runP(MX+1)&&!runP(MN-1));
+}
+
+G("the edit is looked for where applyEdit actually put it");
+/* Found by an outside review. The anchor gEdit is the first edited base in
+ * the GENE'S direction, so on a minus-strand gene it is the highest forward
+ * coordinate of the edit - and applyEdit knows that: it writes a codon from
+ * at-2 and splices an insertion in before at, where the plus strand splices
+ * it in after. The PE3b scan re-derived the interval from the anchor instead,
+ * landing past the insert on a minus-strand gene, before it on a plus-strand
+ * one, and on the wrong end of a minus-strand codon. A PE3b guide that really
+ * does cover the inserted bases was then tested against an interval that
+ * misses them and disappeared - the quiet direction, because what vanishes is
+ * the better design. */
+{
+  const {editSpans}=await import("../js/tabs/prime.js");
+  const S3=o=>editSpans(Object.assign({atRef:100,spliceAt:100,delta:0,gone:0,geneMinus:false},o));
+  /* An insertion occupies the splice point itself in the edited window, on
+     both strands, because spliceAt is already the strand-aware value. */
+  eq("a minus-strand insertion starts at the splice point, not after it",
+     S3({kind:"ins",spliceAt:100,delta:3,geneMinus:true}).editEd,{at:100,len:3});
+  eq("...and a plus-strand one starts there too",
+     S3({kind:"ins",spliceAt:101,delta:3}).editEd,{at:101,len:3});
+  /* In the REFERENCE the inserted bases do not exist, so what a PE3 guide
+     must stay clear of is the junction they will be spliced into. */
+  eq("...while in the reference the span is the junction, not the insert",
+     S3({kind:"ins",spliceAt:101,delta:3}).editRef,{at:100,len:2});
+  /* The codon, which is the case the anchor got backwards. */
+  eq("a minus-strand codon runs back from the anchor",
+     S3({kind:"codon",atRef:102,geneMinus:true}).editEd,{at:100,len:3});
+  eq("...and a plus-strand codon runs forward from it",
+     S3({kind:"codon",atRef:100}).editEd,{at:100,len:3});
+  /* A deletion is the insertion mirrored: n bases in the reference, a
+     junction in the edited window. */
+  eq("a deletion spans its bases in the reference",
+     S3({kind:"del",spliceAt:100,delta:-4,gone:4}).editRef,{at:100,len:4});
+  eq("...and its junction in the edited window",
+     S3({kind:"del",spliceAt:100,delta:-4,gone:4}).editEd,{at:99,len:2});
+  eq("a substitution is one base, the same in both",
+     [S3({kind:"sub"}).editEd,S3({kind:"sub"}).editRef],[{at:100,len:1},{at:100,len:1}]);
+  /* The span is what decides whether a guide is PE3b, so the geometry is
+     carried through the real scanner rather than left as arithmetic. */
+  const {scanNick2}=await import("../js/tabs/prime.js");
+  const w=new Array(300).fill("A");
+  for(let k=0;k<20;k++) w[100+k]="ACGT"[k%4];
+  w[120]="T"; w[121]="G"; w[122]="G";          // plus-strand PAM after [100,120)
+  const win=w.join("");
+  const sp="ACGTACGTACGTACGTACGT";
+  const cov=at=>!!scanNick2({win,nickIdx:300,nickStrand:"-",edit:{at,len:3},
+      opp:"+",pamKind:"NGG",refWin:"GGGG",fromEdited:true}).find(o=>o.spacer===sp);
+  ok("a span inside the protospacer makes the guide PE3b",cov(110));
+  ok("...and one just past its 3' end does not",!cov(120));
+  ok("...nor one ending just before its 5' end",!cov(97));
+  ok("...while one overlapping that 5' end by a base does",cov(98));
+}
+
+G("a cut is a boundary on the transcript as well as on the genome");
+/* Found by an outside review. designQpcr hands genomicToMrna an interbase cut
+ * coordinate, and junc.at is interbase too - a cumulative length - so the two
+ * are only comparable if the mapping treats the cut as a boundary. It treated
+ * it as a base. On the plus strand that is harmless, both counting the bases
+ * before the point; on the minus strand it shifted every cut one base, and a
+ * cut on an exon's own last boundary fell outside the half-open range and
+ * came back -1. The caller reads -1 as "intronic position": the downstream
+ * search then started at 0 and every junction filter passed, so a cut at the
+ * end of an exon was designed around as though it were not on the mRNA. */
+{
+  const {genomicToMrna,splice}=await import("../js/tabs/qpcr.js");
+  /* Built through splice() from a transcript record, so the blocks are the
+     ones production makes rather than ones written here to suit the answer. */
+  const rec=(strand)=>({exonStarts:"100,300,",exonEnds:"200,400,",strand});
+  const dna="N".repeat(500);
+  for(const strand of ["+","-"]){
+    const T=splice(rec(strand),dna,0);
+    const J=T.junc[0].at;
+    ok(`${strand} strand: the junction has one value, from either exon`,
+       genomicToMrna(T,strand==="+"?200:300)===J
+       &&genomicToMrna(T,strand==="+"?300:200)===J,
+       [genomicToMrna(T,200),genomicToMrna(T,300),J]);
+    ok(`${strand} strand: the transcript's own ends map, they are not -1`,
+       genomicToMrna(T,strand==="+"?100:400)===0
+       &&genomicToMrna(T,strand==="+"?400:100)===T.mrna.length,
+       [genomicToMrna(T,100),genomicToMrna(T,400),T.mrna.length]);
+    ok(`${strand} strand: a boundary inside the intron is still -1`,
+       genomicToMrna(T,250)===-1);
+    /* The direction of the old error, pinned: one step along the genome is
+       one step along the transcript, forwards on the plus strand and
+       backwards on the minus one. */
+    const mid=genomicToMrna(T,150);
+    ok(`${strand} strand: one base along the genome is one along the mRNA`,
+       genomicToMrna(T,151)===mid+(strand==="+"?1:-1),
+       [mid,genomicToMrna(T,151)]);
+  }
+  /* And the comparison the caller actually makes: a cut exactly on a junction
+     is not downstream of it, on either strand. */
+  for(const strand of ["+","-"]){
+    const T=splice(rec(strand),dna,0);
+    const cutM=genomicToMrna(T,strand==="+"?200:300);
+    ok(`${strand} strand: a cut on the junction is not counted downstream of it`,
+       T.junc.filter(J=>cutM<0||J.at>cutM).length===0,[cutM,T.junc.map(J=>J.at)]);
+  }
 }
 
 console.log(`\n${p}/${n} passed`);

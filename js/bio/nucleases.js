@@ -1,4 +1,4 @@
-import {GC, RC} from "./seq.js";
+import {GC, RC, cleanSeq} from "./seq.js";
 
 const IUPAC={A:"A",C:"C",G:"G",T:"T",R:"[AG]",Y:"[CT]",S:"[GC]",W:"[AT]",
              K:"[GT]",M:"[AC]",B:"[CGT]",D:"[AGT]",H:"[ACT]",V:"[ACG]",N:"[ACGT]"};
@@ -108,11 +108,12 @@ export function identifySite(dna,raw){
      say "21 nt is not a spacer length" rather than guess.
      Whitespace, digits and 5'/3' decoration cannot be bases, so they go. U is
      the RNA spelling of the same spacer and is read as T. Anything else left
-     standing is a base this code cannot place, and is refused by name. */
-  const seq=String(raw||"").toUpperCase()
-    .replace(/[\s\d'\u2019\u2032\-\u2013\u2014:.,]/g,"")
-    .replace(/U/g,"T");
-  const bad=[...new Set(seq.match(/[^ACGT]/g)||[])];
+     standing is a base this code cannot place, and is refused by name.
+     The rule itself lives in cleanSeq, in js/bio/seq.js, because the tabs
+     have to apply it to the textarea before this function ever runs - they
+     used to strip the N themselves and hand over a sequence with nothing
+     left to refuse. */
+  const {seq,bad}=cleanSeq(raw);
   if(bad.length) return {ok:false,why:"letters",bad:bad.join(" "),len:seq.length};
   /* Length first, so "21 nt is not a spacer length" is said as that, and not
      as "no PAM borders it" - the two send the user to different mistakes. */

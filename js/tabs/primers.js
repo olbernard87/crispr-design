@@ -1,10 +1,10 @@
 import {primerNmNow} from "../ui/primer-conc.js";
 import {AFTER_MIN, AMP_BAND, END_RUN_MIN, FAR_BAND, FAR_REV, REPEAT_REFUSE, REV_BAND, TOCUT_BAND, dimer3, endPenalty, primerStats, taBoost, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
-import {RC} from "../bio/seq.js";
+import {RC, cleanSeq} from "../bio/seq.js";
 import {identifySite} from "../bio/nucleases.js";
 import {$, esc, needGene, say} from "../core/dom.js";
-import {F, L, bp, coord, qty, siteCompat, siteGeom, siteWhy} from "../core/i18n.js";
+import {F, L, badLetters, bp, coord, qty, siteCompat, siteGeom, siteWhy} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {jget, locateGene} from "../data/ucsc.js";
@@ -16,13 +16,20 @@ export async function designPrimers(){
   const gene=$("pGene").value.trim();
   const species=$("pSpecies").value;
   const pol=$("pPol").value;
-  const raw=$("pSeq").value.toUpperCase().replace(/[^ACGT]/g,"");
+  /* Stripped of formatting, NOT of letters. These four handlers used to run
+     .replace(/[^ACGT]/g,"") on the textarea, which deleted an N and spliced
+     its flanks together - so everything downstream, identifySite included,
+     searched for a molecule the user never pasted, and the refusal
+     identifySite had been given could never fire. cleanSeq reports what it
+     cannot place and the run stops on it. */
+  const {seq:raw,bad:rawBad}=cleanSeq($("pSeq").value);
   $("pOut").innerHTML="";
   /* Cleared before the run, so a failure cannot leave the previous result in
      state. applyLang re-renders every tab that holds one, so a language switch
      after a failed run used to paint the old success back over the error. */
   S.primers=null;
   if(!gene){ needGene("stP"); return; }
+  if(rawBad.length){ say("stP",(fr)=>badLetters(fr,rawBad,"spacer"),true); return; }
   /* raw.slice(0,20) used to stand here, silently cutting a 23 nt Cas12a
      crRNA down to a 20 nt SpCas9 one. The pasted sequence is now kept whole
      and identifySite reads the nuclease off its length and flanking PAM. */

@@ -1,13 +1,13 @@
 import {LOCUS_PAD, bestExon, buildExonModel} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {NUC, pamRegex, tRun} from "../bio/nucleases.js";
-import {GC, RC, baeOOF} from "../bio/seq.js";
+import {GC, RC, baeOOF, cleanSeq} from "../bio/seq.js";
 import {appliesTo, explainIndel, forecastGuide} from "../bio/forecast.js";
 import {CFD_MIN} from "../bio/score.js";
 import {exonView, guideRows, guidesExport, lookupRow, metaMismatch, offtargetExport, offtargetRows, ownExport, readMeta} from "../bio/crispor-rows.js";
 import {fileToText} from "../io/crispor.js";
 import {$, copy, esc, needGene, say} from "../core/dom.js";
-import {F, assemblyWords, coord, exonWords, specWords} from "../core/i18n.js";
+import {F, assemblyWords, badLetters, coord, exonWords, specWords} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {dropZone, showClear, showName, wireClear, wireDrop} from "../ui/dropzone.js";
@@ -225,7 +225,13 @@ export async function revLookup(){
   const deliv=$("revDeliv").value;
   const nucKey=$("revNuc").value, nz=NUC(nucKey);
   const SL=nz.spacer, PL=nz.pam.length, pamRe=pamRegex(nz.pam);
-  const raw=$("revSeq").value.toUpperCase().replace(/[^ACGT]/g,"");
+  /* Stripped of formatting, NOT of letters. These four handlers used to run
+     .replace(/[^ACGT]/g,"") on the textarea, which deleted an N and spliced
+     its flanks together - so everything downstream, identifySite included,
+     searched for a molecule the user never pasted, and the refusal
+     identifySite had been given could never fire. cleanSeq reports what it
+     cannot place and the run stops on it. */
+  const {seq:raw,bad:rawBad}=cleanSeq($("revSeq").value);
   $("revOut").innerHTML="";
   /* Cleared with the pane: a stale closure would redraw the PREVIOUS guide
      on the next language switch, which is the same stale-state defect the
@@ -243,6 +249,7 @@ export async function revLookup(){
   const specId=[gene,raw,species].join("|");
   if(!(S.revSpec&&S.revSpec.forGuide===specId)) S.revSpec=null;
   if(!gene){ needGene("stRev"); return; }
+  if(rawBad.length){ say("stRev",(fr)=>badLetters(fr,rawBad,"spacer"),true); return; }
   if(raw.length<SL){ say("stRev",(fr)=>fr?`Séquence trop courte : ${raw.length} nt utilisables, ${SL} minimum pour ${nz.label}.`:`Sequence too short: ${raw.length} usable nt, ${SL} required for ${nz.label}.`,true); return; }
   $("goRev").disabled=true;
   try{
