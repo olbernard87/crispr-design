@@ -4777,6 +4777,120 @@ G("An exonic off-target is a name AND a number");
      &&exonView(raw,null).exonN!==exonView(raw,0).exonN);
 }
 
+G("The pair is judged on the primer that fails first, measured not guessed");
+/* Found by an outside review. gdnaCall chose the governing primer by run
+ * LENGTH and then measured the Tm of that one alone. Two rules stated in the
+ * same function say otherwise: the pair is judged on whichever primer fails
+ * first, and the threshold applies to the measured run because the run is
+ * what a polymerase sees. Length is a proxy for stability, and the Tm
+ * override exists precisely because the proxy fails.
+ *
+ * The reported case: a 10 nt forward run at 53.4 C beside an 11 nt reverse
+ * run at 2.8 C. The shorter run won the selection, its Tm cleared the
+ * override, and the pair was announced as priming on genomic DNA - taking the
+ * STRONGER verdict from the weaker-looking primer, while the reverse primer,
+ * which cannot prime at all, was never measured.
+ *
+ * Each primer is now classified from its own run and its own Tm, and the pair
+ * takes the less permissive of the two. The governing record carries its own
+ * junction, arm, run and Tm together, so the screen cannot name one junction
+ * beside another primer's measurement. */
+{
+  const {gdnaCall,gVerdict}=await import("../js/bio/gdna.js");
+  /* AT everywhere, with ten GC bases placed so the FORWARD primer's run is
+     short and stable and the REVERSE primer's is longer and unstable. */
+  let mr="AT".repeat(60);
+  mr=mr.slice(0,10)+"GCGCGCGCGC"+mr.slice(20);
+  const J=[{at:10,intron:100},{at:81,intron:100}];
+  const r=gdnaCall(J,0,19,70,89,90,mr);
+  ok("both primers span a junction in the fixture",r&&r.spanning===true,JSON.stringify(r));
+  ok("the weaker primer governs, not the one with the shorter run",
+     r&&r.run3===11,JSON.stringify({run3:r&&r.run3,tm:r&&r.tmRun}));
+  ok("...so the pair is partial rather than priming",
+     r&&r.gPartial===true&&r.gTm===false,
+     JSON.stringify({gPartial:r&&r.gPartial,gTm:r&&r.gTm}));
+  ok("...and the verdict follows it",gVerdict(r)==="partial",gVerdict(r));
+  /* The measurements must describe ONE oligo: the junction reported is the
+     governing primer's own, not the other one's. */
+  ok("the junction named belongs to the primer measured",
+     r&&r.J&&r.J.at===81,JSON.stringify({at:r&&r.J&&r.J.at,run3:r&&r.run3}));
+  ok("...and its Tm is the Tm of that primer's run",
+     r&&r.tmRun!==null&&r.tmRun<10,r&&r.tmRun);
+  /* The other direction: when the longer run is the stable one, the pair must
+     not be rescued by the weaker short run either. The rule is symmetric. */
+  let mr2="AT".repeat(60);
+  mr2=mr2.slice(0,70)+"GCGCGCGCGCG"+mr2.slice(81);
+  const r2=gdnaCall(J,0,19,70,89,90,mr2);
+  ok("with the stability on the other primer the weaker one still governs",
+     r2&&r2.gTm===false,JSON.stringify({run3:r2&&r2.run3,tm:r2&&r2.tmRun,gTm:r2&&r2.gTm}));
+  /* A pair where neither primer spans anything is unchanged by all of this. */
+  ok("a pair spanning no junction still returns nothing to judge",
+     gdnaCall([],0,19,70,89,90,mr)===null,"");
+}
+
+G("NMD escape is a distance to the junction, not a length of coding sequence");
+/* Found by an outside review, and argued through before changing. The flag
+ * means the exon ESCAPES decay: a frameshift there is not degraded, the
+ * knockout may not be null, so the exon is scored to zero to steer the user
+ * off it. The rule is that a premature stop within about NMD_PENULT_NT of the
+ * LAST exon-exon junction escapes, because the junction complex is already
+ * gone by the time the ribosome arrives.
+ *
+ * The test used the exon's CODING length. That equals the distance to the
+ * junction only when the exon codes all the way to it. Whenever the normal
+ * stop sits in the penultimate exon - which is where 3' UTR comes from - the
+ * coding part is short while the real span to the junction is long, and the
+ * exon was excluded on a number that described something else.
+ *
+ * Direction of the error: it discarded a usable exon rather than recommending
+ * a bad one, which is why no user ever reported it.
+ *
+ * The span is measured in transcript orientation from the exon's first coding
+ * base to its downstream junction, 3' UTR included, 5' UTR excluded - the
+ * latter cannot enlarge what is targetable. 50 nt is kept deliberately:
+ * 50-55 describes an approximate biological boundary, not a correction of 50,
+ * and widening the window would broaden an exclusion that zeroes a score. */
+{
+  const {buildExonModel,NMD_PENULT_NT}=await import("../js/bio/model.js");
+  const row=(tx,n)=>buildExonModel(tx).rows[n-1];
+  /* Penultimate exon: 30 nt coding, then 200 nt of 3' UTR before its junction. */
+  const utr=[{strand:"+",exonStarts:"0,200,500",exonEnds:"100,430,600",
+              cdsStart:0,cdsEnd:230}];
+  const p2=row(utr,2);
+  ok("the penultimate exon's span reaches its junction, UTR included",
+     p2.escSpan===230,JSON.stringify({escSpan:p2.escSpan,cl:p2.cl}));
+  ok("...so a short CDS behind a long UTR is no longer excluded",
+     p2.nmdRisk===false,JSON.stringify({nmdRisk:p2.nmdRisk,cl:p2.cl}));
+  ok("...and it keeps a score instead of being zeroed",p2.score>0,p2.score);
+  /* A fully coding penultimate exon must behave exactly as before: span is
+     its own length, and under the window it is still excluded. */
+  const tight=[{strand:"+",exonStarts:"0,200,500",exonEnds:"100,230,600",
+                cdsStart:0,cdsEnd:600}];
+  const t2=row(tight,2);
+  ok("a fully coding penultimate exon spans its own length",
+     t2.escSpan===t2.cl&&t2.escSpan===30,JSON.stringify({escSpan:t2.escSpan,cl:t2.cl}));
+  ok("...and under the window it is still set aside, as before",
+     t2.nmdRisk===true&&t2.score===0,JSON.stringify({nmdRisk:t2.nmdRisk,score:t2.score}));
+  /* Long and fully coding: untouched either way. */
+  const longx=[{strand:"+",exonStarts:"0,200,500",exonEnds:"100,400,600",
+                cdsStart:0,cdsEnd:600}];
+  ok("a long fully coding penultimate exon is not set aside",
+     row(longx,2).nmdRisk===false,JSON.stringify(row(longx,2).escSpan));
+  /* The minus strand measures from the other end, and must give the same
+     answer for the mirrored geometry. */
+  const minus=[{strand:"-",exonStarts:"0,200,500",exonEnds:"100,430,600",
+                cdsStart:370,cdsEnd:600}];
+  const m2=row(minus,2);
+  ok("the minus strand measures its span from the other end",
+     m2.escSpan===230,JSON.stringify({escSpan:m2.escSpan,cl:m2.cl}));
+  ok("...and reaches the same verdict as the mirrored plus-strand gene",
+     m2.nmdRisk===false,JSON.stringify(m2.nmdRisk));
+  /* The last exon escapes whatever its geometry, which is not in question. */
+  ok("the last exon is still set aside on every transcript",
+     row(utr,3).nmdRisk&&row(tight,3).nmdRisk&&row(minus,3).nmdRisk,"");
+  ok("the window is the one constant, unchanged at 50",NMD_PENULT_NT===50,NMD_PENULT_NT);
+}
+
 G("A pasted spacer: formatting may be stripped, letters may not");
 /* Found by an outside review. identifySite began with
  *   .replace(/[^ACGT]/g,"")

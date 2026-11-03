@@ -140,27 +140,41 @@ export function gdnaCall(junc,fs,fEnd,rs,re,amp,mr,nM){
      to the reverse primer at junction 3-4, and both Excel writers inherited the
      mismatch. */
   const span=[sf,sr].filter(Boolean);
-  const gov=span.length?span.reduce((a,b)=>b.run3<a.run3?b:a):null;
+  /* WHICH primer governs. It used to be the one with the shorter run, and the
+     Tm was then measured for that one alone - which contradicts the two rules
+     stated below it: that the pair is judged on whichever primer fails first,
+     and that the threshold applies to the measured run because the run is what
+     a polymerase sees. Run LENGTH is a proxy for stability, and the Tm
+     override exists precisely because the proxy fails: a short GC-rich run
+     can prime where a longer AT-rich one cannot.
+     Reported case: a 10 nt forward run at 53.4 C beside an 11 nt reverse run
+     at 2.8 C. The shorter run won the selection, its Tm cleared the override,
+     and the pair was announced as priming on genomic DNA - inheriting the
+     STRONGER verdict from the weaker-looking primer while the reverse primer,
+     which cannot prime at all, was never measured.
+     So each primer is now measured and classified on its own, and the pair
+     takes the LESS permissive of the two. The governing record keeps its own
+     J, arm3, run3 and tmRun together: taking independent minima across the
+     two primers is what once made the screen read "junction 2-3" beside a run
+     belonging to the other primer. */
+  for(const x of span){
+    x.runSeq = mr ? (x===sf ? mr.slice(fEnd-x.run3+1,fEnd+1)
+                            : RC(mr.slice(rs,rs+x.run3))) : "";
+    x.tmRun = (x.runSeq.length===x.run3&&!/N/.test(x.runSeq))
+                ? primerTm(x.runSeq,nM) : null;
+    /* Least permissive first: a primer that cannot prime kills the product,
+       whatever the other one does. */
+    x.tm  = x.tmRun!==null&&x.tmRun>TA_QPCR-TM_MARGIN;
+    x.rank = x.tm ? 2 : (x.run3<=ARM_BLOCK ? 0 : (x.run3<ARM_PRIMES ? 1 : 2));
+  }
+  const gov=span.length?span.reduce((a,b)=>b.rank<a.rank?b:a):null;
   const J=(gov&&gov.J)||jin;
   if(!J) return null;
-  /* Either primer being unable to prime kills the product, so the pair is
-     judged on the SHORTER of the two 3' arms. */
-  const arms=span.map(x=>x.arm3);
-  const arm3=arms.length?Math.min.apply(null,arms):null;
-  /* Thresholds apply to the MEASURED run, not to the arm: the run is what a
-     polymerase sees. Judged on the shorter of the two primers' runs, since
-     either one failing to prime kills the product. */
-  const runs=span.map(x=>x.run3);
-  const run3=runs.length?Math.min.apply(null,runs):null;
-  /* The sequence of the governing run, so its stability can be measured rather
-     than inferred. A forward primer's run ends at its 3' base; a reverse
-     primer's 3' base is the LOWEST mRNA coordinate, so its run is read forward
-     from rs and complemented. */
-  let runSeq="", tmRun=null;
-  if(gov&&mr){
-    runSeq=(gov===sf)?mr.slice(fEnd-gov.run3+1,fEnd+1):RC(mr.slice(rs,rs+gov.run3));
-    if(runSeq.length===gov.run3&&!/N/.test(runSeq)) tmRun=primerTm(runSeq,nM);
-  }
+  /* Every reported measurement belongs to the governing primer, so the arm,
+     the run, the Tm and the junction all describe the same oligo. */
+  const arm3=gov?gov.arm3:null;
+  const run3=gov?gov.run3:null;
+  const tmRun=gov?gov.tmRun:null;
   /* A GC-rich short run can be as stable as a long one, so stability overrides
      the length bands - never the reverse. */
   const gTm=tmRun!==null&&tmRun>TA_QPCR-TM_MARGIN;

@@ -149,11 +149,34 @@ export function buildExonModel(tx){
     const pos=totalCds? (before+cl/2)/totalCds : 0;
     const len=e.end-e.start;
     const mod3=cl>0 ? (cl%3!==0) : (len%3!==0);
-    const nmdRisk=isLast || (isPenult && cl>0 && cl<NMD_PENULT_NT);
+    /* The distance that decides NMD escape runs from the premature stop to
+       the LAST exon-exon junction, and for a stop inside the penultimate exon
+       that is everything downstream of it IN that exon - 3' UTR included.
+       This test used the exon's CODING length, which is the same number only
+       when the exon is coding all the way to its junction. Give the
+       penultimate exon 30 nt of CDS followed by 200 nt of 3' UTR, as happens
+       whenever the normal stop sits there, and the real span is 230 nt: well
+       outside the window, yet the exon was flagged as escaping and scored to
+       zero. The error threw away a usable exon rather than recommending a bad
+       one, which is why nothing complained.
+       Measured in transcript orientation from the first coding base of the
+       exon to its downstream junction, so a fully coding exon keeps exactly
+       the span it had. The 5' UTR is excluded: it cannot enlarge the
+       targetable region.
+       What a short span supports is the WHOLE-EXON exclusion - every stop the
+       exon can produce lies inside the escape window. A long span only means
+       that blanket exclusion is unsupported; individual guides cutting close
+       to the junction can still escape, which is a per-guide question this
+       flag does not answer. */
+    const escSpan = cl>0
+      ? (minus ? Math.min(e.end,ref.t.cdsEnd)-e.start
+               : e.end-Math.max(e.start,ref.t.cdsStart))
+      : 0;
+    const nmdRisk=isLast || (isPenult && cl>0 && escSpan<NMD_PENULT_NT);
     let sc=0.5*frac + 0.3*(mod3?1:0) + 0.2*posTerm(pos);
     if(nmdRisk) sc=0;
     if(cl===0) sc=0;
-    return {n:i+1,start:e.start,end:e.end,len,cl,nTx,nTot:withLen.length,frac,pos,mod3,isLast,nmdRisk,
+    return {n:i+1,start:e.start,end:e.end,len,cl,escSpan,nTx,nTot:withLen.length,frac,pos,mod3,isLast,nmdRisk,
             cdsBefore:before,score:sc,base:sc,dom:[],afterAll:false};
   });
   return {ref:ref.t,rows,all:withLen,totalCds,refHow:pick.how};
