@@ -48,13 +48,24 @@ function guideStatus(R,fr){
      the added U6 G would all be borrowed from a guide it is not. */
   const mine=!!R&&(!R.gene||!pg||R.gene===pg)&&(!R.species||!pa||R.species===pa);
   const fin=mine?((S.final||[]).find(g=>g.spacer===sp)||null):null;
-  const cand=mine&&!fin?((S.guides||[]).find(g=>g.spacer===sp)||null):null;
-  const g=fin||cand;
-  const fails=(cand&&cand.fails&&cand.fails.length)?cand.fails.join(", "):"";
+  /* Looked up INDEPENDENTLY of the imported file, not only when the file has
+     nothing: a guide can be in both lists, unscored by CRISPOR and already
+     failing a gate computable here, and the second fact was disappearing
+     behind the first. Found by an outside review. */
+  const loc=mine?((S.guides||[]).find(g=>g.spacer===sp)||null):null;
+  const cand=fin?null:loc;
+  const g=fin||loc;
+  const fails=(loc&&loc.fails&&loc.fails.length)?loc.fails.join(", "):"";
   const local=fails?(fr?" Il échoue par ailleurs des critères calculables ici : "+fails+"."
                        :" It also fails gates computable here: "+fails+".")
                    :"";
-  const out={label:"sgRNA",seq:sp,pam:(g&&g.pam)||"",needG:!!(g&&g.needG),status:""};
+  /* The sequence TO ORDER, which is the spacer plus the g the U6 promoter
+     needs - not the raw spacer. Splitting the old cell into lines dropped
+     the prefix while the next line went on saying it was included, and the
+     ranked-guides sheet still printed it: two sheets, two sequences, one
+     order. `raw` keeps the genomic spacer for anything matching on identity. */
+  const out={label:"sgRNA",raw:sp,seq:(g&&g.needG?"g":"")+sp,
+             pam:(g&&g.pam)||"",needG:!!(g&&g.needG),status:""};
   if(!sp){ out.status=fr?"source non enregistrée pour ces amorces — voir la feuille de l'analyse"
                         :"source not recorded for these primers — see the analysis sheet"; return out; }
   if(fin&&fin.finalRank){
@@ -64,15 +75,15 @@ function guideStatus(R,fr){
     return out;
   }
   if(fin&&fin.notScored){
-    out.status=fr?"présent dans le fichier CRISPOR, mais aucune colonne de score n'a pu être lue : spécificité NON évaluée. Ce n'est pas un rejet."
-                 :"present in the CRISPOR file, but no score column could be read: specificity NOT assessed. This is not a rejection.";
+    out.status=(fr?"présent dans le fichier CRISPOR, mais aucune colonne de score n'a pu être lue : spécificité NON évaluée. Ce n'est pas un rejet."
+                  :"present in the CRISPOR file, but no score column could be read: specificity NOT assessed. This is not a rejection.")+local;
     return out;
   }
   if(fin){
-    out.status=fr?"ÉCARTÉ par le fichier CRISPOR"+(fin.gateFail?" — "+fin.gateFail:"")
-                  +" : ne pas commander sans relire la raison"
-                 :"REJECTED by the CRISPOR file"+(fin.gateFail?" — "+fin.gateFail:"")
-                  +": do not order without reading the reason";
+    out.status=(fr?"ÉCARTÉ par le fichier CRISPOR"+(fin.gateFail?" — "+fin.gateFail:"")
+                   +" : ne pas commander sans relire la raison"
+                  :"REJECTED by the CRISPOR file"+(fin.gateFail?" — "+fin.gateFail:"")
+                   +": do not order without reading the reason")+local;
     return out;
   }
   if(cand&&assessed()){
@@ -175,9 +186,17 @@ function summarySequences(fr){
     if(qOk) groups.push({R:Q,rows:pair(QPCR,Q.picked[0])});
   }
 
-  if(groups.length>1) out.push([fr?"ATTENTION":"WARNING",fr
-    ? "les amorces Sanger et les amorces RT-qPCR n'appartiennent pas à la même conception. Ce sont deux expériences distinctes : commander les deux guides n'en fait pas une, il en fait deux, chacune à moitié."
-    : "the Sanger primers and the RT-qPCR primers do not belong to the same design. These are two separate experiments: ordering both guides does not make one, it makes two, each half-ordered."]);
+  /* Two reasons to split, and they are not the same claim. Two KNOWN and
+     different guides really are two designs. Two designs one of which did
+     not record its guide establishes uncertainty, not a second experiment -
+     saying "two separate experiments" there asserts something the workbook
+     does not know. Found by an outside review. */
+  if(groups.length>1) out.push([fr?"ATTENTION":"WARNING",
+    (pOk&&qOk&&P.spacer&&Q.spacer)
+    ? (fr?"les amorces Sanger et les amorces RT-qPCR ne sont pas dessinées depuis le même guide. Ce sont deux conceptions distinctes : le guide de chacune n'est validé que par l'essai imprimé avec lui."
+         :"the Sanger primers and the RT-qPCR primers are not designed from the same guide. These are two separate designs: each guide is validated only by the assay printed with it.")
+    : (fr?"ces essais sont listés séparément parce qu'une source commune n'a pas pu être établie : au moins une conception n'a pas enregistré le guide dont elle vient."
+         :"these assays are listed separately because a shared design source could not be established: at least one design did not record the guide it came from.")]);
 
   if(groups.length){
     groups.forEach(G0=>{ push(guideBlock(G0.R)); push(G0.rows); });
@@ -187,11 +206,26 @@ function summarySequences(fr){
     /* Said here rather than only pointed at: the rejected-guides sheet is
        offered UNTICKED, so the workbook a colleague receives may not contain
        the reasons this line sends them to. Found by an outside review. */
-    const why=[...new Set((S.final||[]).map(g=>g.gateFail).filter(Boolean))];
-    out.push([fr?"sgRNA":"sgRNA",(fr
-      ? "aucun — le fichier CRISPOR a écarté tous les candidats de cet exon"
-      : "none — the CRISPOR file rejected every candidate in this exon")
-      +(why.length?(fr?" (motifs : ":" (reasons: ")+why.join(", ")+")":"")
+    /* "Rejected everything" and "could assess nothing" are opposite
+       accounts of the same empty ranking, and the line said the first
+       whatever had happened. A reader who abandons a locus because the
+       specificity came back bad, when in fact no score column could be
+       read, has abandoned it for a reason that does not exist. Found by an
+       outside review. */
+    const outs=(S.final||[]).filter(g=>!g.finalRank);
+    const uns=outs.filter(g=>g.notScored);
+    const rej=outs.filter(g=>!g.notScored);
+    const why=[...new Set(rej.map(g=>g.gateFail).filter(Boolean))];
+    const because=why.length?(fr?" (motifs : ":" (reasons: ")+why.join(", ")+")":"";
+    const head=(uns.length&&rej.length)
+      ? (fr?`aucun — sur ${outs.length} candidats, ${rej.length} ont été écartés par le fichier CRISPOR${because} et ${uns.length} n'ont pas pu être évalués du tout : aucune colonne de score n'a été lue pour eux`
+           :`none — of ${outs.length} candidates, ${rej.length} were rejected by the CRISPOR file${because} and ${uns.length} could not be assessed at all: no score column was read for them`)
+      : (uns.length
+        ? (fr?"aucun — aucun candidat n'a pu être évalué : le fichier CRISPOR les porte, mais aucune colonne de score n'a pu être lue. Rien n'a été écarté ; l'évaluation n'a pas eu lieu"
+             :"none — no candidate could be assessed: the CRISPOR file carries them, but no score column could be read. Nothing was rejected; the assessment did not happen")
+        : (fr?"aucun — le fichier CRISPOR a écarté tous les candidats de cet exon"+because
+             :"none — the CRISPOR file rejected every candidate in this exon"+because));
+    out.push([fr?"sgRNA":"sgRNA",head
       +(fr?". Rien à commander. La feuille des guides écartés, si elle a été cochée à l'export, donne la raison ligne par ligne."
           :". Nothing to order. The rejected-guides sheet, if it was ticked at export, gives the reason row by row.")]);
   }else{
@@ -244,6 +278,18 @@ export function projectSheets(){
      nor transcript cannot be read six months later, and an exon number means
      nothing without the catalogue it was numbered in. Found by an outside
      review. */
+  /* Which design spacers may be marked in THIS project's guide tables. The
+     green fill says "the primers in this workbook were built from this row",
+     so a design belonging to another gene or assembly must not colour a row
+     here: the colour asserts a provenance, and asserting the wrong one is
+     worse than asserting none. The order block already applied this rule;
+     the highlighting did not. Found by an outside review. */
+  const sameCtx=()=>{
+    const pa=(S.cfg&&S.cfg.species)||"";
+    const fit=R=>!!R&&(!R.gene||!gene||R.gene===gene)&&(!R.species||!pa||R.species===pa);
+    return [fit(S.primers)&&S.primers.spacer, fit(S.qpcr)&&S.qpcr.spacer];
+  };
+
   const idLead=()=>[
     [fr?"Gène":"Gene",gene],
     [fr?"Espèce":"Species",(S.cfg&&S.cfg.species)||($("species")&&$("species").value)||""],
@@ -320,7 +366,7 @@ export function projectSheets(){
        spacer, not on the cell text, which carries a leading "g" when the U6
        promoter needs one. */
     const kept=S.final.filter(g=>g.finalRank);
-    const from=[S.primers&&S.primers.spacer,S.qpcr&&S.qpcr.spacer].filter(Boolean);
+    const from=sameCtx().filter(Boolean);
     const gPaint=[];
     kept.forEach((g,i)=>{ if(from.indexOf(g.spacer)>=0) gPaint.push({r:i+1,c:2,level:"pass"}); });
     const L=gLead();
@@ -337,7 +383,7 @@ export function projectSheets(){
      only guide table the workbook has, and the reader's question is identical:
      which of these lines did the primers come from. */
   if(!(S.final&&S.final.length)&&S.guides&&S.guides.length){
-    const from=[S.primers&&S.primers.spacer,S.qpcr&&S.qpcr.spacer].filter(Boolean);
+    const from=sameCtx().filter(Boolean);
     const cPaint=[];
     S.guides.forEach((g,i)=>{ if(from.indexOf(g.spacer)>=0) cPaint.push({r:i+1,c:2,level:"pass"}); });
     /* Said on the sheet itself, because a reader who meets this table alone
@@ -355,15 +401,25 @@ export function projectSheets(){
         ? "non évaluée — aucun fichier CRISPOR n'a été lu. Aucune ligne de cette feuille n'est prête à être commandée."
         : "not assessed — no CRISPOR file has been read. No row on this sheet is cleared to order."],
       [fr?"Lecture de la colonne Critères":"Reading the Gates column",fr
-        ? "cette feuille liste TOUS les candidats, échecs compris : « ok » signifie qu'aucun critère calculable sans génome n'est en défaut, tout autre contenu nomme ceux qui le sont."
-        : "this sheet lists EVERY candidate, failures included: \"ok\" means no gate computable without a genome is in default, anything else names the ones that are."],
+        ? "cette feuille liste TOUS les candidats, échecs compris. « ok » : aucun critère calculable sans génome n'est en défaut. « échec : … » nomme ceux qui le sont, et disqualifie la ligne. « attention : … » nomme une réserve, qui ne disqualifie pas."
+        : "this sheet lists EVERY candidate, failures included. \"ok\": no gate computable without a genome is in default. \"fail: …\" names the ones that are, and disqualifies the row. \"warn: …\" names a caution, which does not disqualify."],
       []]);
     add(fr?"Guides candidats":"Candidate guides",
       L.concat(
       [[fr?"Rang":"Rank",fr?"Brin":"Strand",
         `Spacer ${nz.spacer} nt`,
         `PAM — ${fr?"NE PAS COMMANDER":"DO NOT ORDER"}`,"GC %","OOF",fr?"Coupure":"Cut",fr?"Critères":"Gates"]],
-      S.guides.map(g=>[g.rank,g.strand,(g.needG?"g":"")+g.spacer,g.pam,Math.round(g.gc),g.oof==null?"":Math.round(g.oof),g.cut+1,(g.fails.concat(g.warns||[]).join(",")||"ok")])),
+      /* Failures and cautions were poured into one cell, so a candidate with
+         no failure and one caution read, by this sheet's own instructions,
+         as one that had failed a gate - and the reader discards it. Found by
+         an outside review. */
+      S.guides.map(g=>{
+        const f=(g.fails||[]).length?(fr?"échec : ":"fail: ")+g.fails.join(","):"";
+        const w=(g.warns||[]).length?(fr?"attention : ":"warn: ")+g.warns.join(","):"";
+        return [g.rank,g.strand,(g.needG?"g":"")+g.spacer,g.pam,Math.round(g.gc),
+                g.oof==null?"":Math.round(g.oof),g.cut+1,
+                [f,w].filter(Boolean).join(" — ")||"ok"];
+      })),
       false,cPaint.map(p0=>({r:p0.r+L.length,c:p0.c,level:p0.level})));
   }
 

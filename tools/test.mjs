@@ -8404,7 +8404,7 @@ G("the order block names the guide the designs actually rest on");
     /* Two designs on two guides. Ordering both buys half of each. */
     ST.qpcr=qp(A); t=sum();
     ok("two designs on two guides are not printed as one order",
-       /WARNING/.test(t)&&/two separate experiments/.test(t),t);
+       /WARNING/.test(t)&&/two separate designs/.test(t),t);
     ok("...and each guide is printed beside its own assay",
        t.indexOf("sgRNA #3")>=0&&t.indexOf("sgRNA #1")>t.indexOf("sgRNA #3"),t);
 
@@ -8465,7 +8465,7 @@ G("the order block names the guide the designs actually rest on");
     ST.primers=sang(X); ST.qpcr=qp(X); ST.qpcr.species="mm39";
     t=sum();
     ok("one spacer on two assemblies is not one order",
-       /WARNING/.test(t)&&/two separate experiments/.test(t),t);
+       /WARNING/.test(t)&&/two separate designs/.test(t),t);
     ok("...and the ranking of this project is not attached to the other one",
        (t.match(/sgRNA #3/g)||[]).length===1,t);
 
@@ -8474,8 +8474,14 @@ G("the order block names the guide the designs actually rest on");
     ST.primers=sang(X); delete ST.primers.spacer;
     ST.qpcr=qp(A); delete ST.qpcr.spacer;
     t=sum();
+    /* And the warning claims only what is established: a design that did
+       not record its guide makes the source UNCERTAIN, it does not prove a
+       second experiment. */
     ok("two designs with no recorded guide are not merged into one",
        /WARNING/.test(t)&&(t.match(/source not recorded/g)||[]).length===2,t);
+    ok("...and the reason given is uncertainty, not a second experiment",
+       /shared design source could not be established/.test(t)
+       &&!/two separate designs/.test(t),t);
 
     /* The order cell is the sequence and nothing else. It used to read
        "gACGT... (PAM AGG)" plus prose, which is a cell pasted whole into a
@@ -8490,6 +8496,118 @@ G("the order block names the guide the designs actually rest on");
        /PAM — do not order \| AGG/.test(t),t);
     ok("...and the added U6 base is explained where it is read",
        /Added G \(U6 promoter\)/.test(t)&&/absent from the genome/.test(t),t);
+    /* Round three. Splitting the cell into lines dropped the g from the
+       sequence while the line below went on saying it was included, and the
+       ranked-guides sheet still printed it: two sheets, two sequences, one
+       order. */
+    ok("...and the sequence to order really carries that base",
+       /to order 5'->3' \| gGGGGTTTTAAAACCCCTGCA/.test(t),
+       (t.split("\n").find(r=>/to order/.test(r))||""));
+    ok("...the same sequence the guide table prints for that row",
+       (()=>{const gs=PS().find(x=>/Ranked|class/.test(x.name));
+         const txt=gs?gs.aoa.map(r=>r.join(" | ")).join("\n"):"";
+         return txt.includes("gGGGGTTTTAAAACCCCTGCA");})(),"ranked sheet");
+
+    /* A guide the file could not score AND which already fails a local gate:
+       the second fact was disappearing behind the first, because the local
+       list was only consulted when the imported one had nothing. */
+    ST.final=[{spacer:X,pam:"AGG",notScored:true,needG:false,S:0,strand:"+",
+               gc:50,cut:100,fails:[],warns:[]}];
+    ST.guides=[{spacer:X,pam:"AGG",needG:false,fails:["GC"],warns:[]}];
+    ST.primers=sang(X); ST.qpcr=null; t=sum();
+    ok("an unscored guide that already fails a local gate still says which",
+       /not a rejection/i.test(t)&&/fails gates computable here/.test(t)&&/GC/.test(t),t);
+
+    /* An empty ranking has two opposite causes and the line said one of them
+       whatever had happened. */
+    ST.guides=[]; ST.primers=null; ST.qpcr=null;
+    ST.final=[{spacer:X,pam:"AGG",notScored:true,S:0,strand:"+",gc:50,cut:100,fails:[],warns:[]},
+              {spacer:A,pam:"AGG",notScored:true,S:0,strand:"+",gc:50,cut:100,fails:[],warns:[]}];
+    t=sum();
+    ok("an exon where nothing could be scored is not reported as rejected",
+       /no candidate could be assessed/.test(t)&&/Nothing was rejected/.test(t)
+       &&!/rejected every candidate/.test(t),t);
+    ST.final=[{spacer:X,pam:"AGG",gateFail:"G1",S:0,strand:"+",gc:50,cut:100,fails:[],warns:[]},
+              {spacer:A,pam:"AGG",notScored:true,S:0,strand:"+",gc:50,cut:100,fails:[],warns:[]}];
+    t=sum();
+    ok("...and a mixed outcome counts each kind rather than choosing one",
+       /1 were rejected/.test(t)&&/1 could not be assessed/.test(t),t);
+    ST.final=[{spacer:X,pam:"AGG",gateFail:"G1",S:0,strand:"+",gc:50,cut:100,fails:[],warns:[]}];
+    t=sum();
+    ok("...while a ranking that really rejected everything still says so",
+       /rejected every candidate/.test(t)&&/G1/.test(t),t);
+  } finally { Object.assign(ST,keep); }
+}
+
+G("the candidate sheet tells a failed criterion from a caution");
+/* Found by an outside review. The Gates cell poured g.fails and g.warns
+ * into one list, and the sheet's own explanation said anything other than
+ * "ok" names a criterion in default. A candidate with no failure and one
+ * caution therefore read, by the sheet's instructions, as one that had
+ * failed a gate - and the reader discards an eligible guide. */
+{
+  const {S:ST}=await import("../js/core/state.js");
+  const {projectSheets:PS}=await import("../js/io/project.js");
+  const keep={cfg:ST.cfg,ref:ST.ref,exon:ST.exon,final:ST.final,guides:ST.guides,
+              primers:ST.primers,qpcr:ST.qpcr,exc:ST.exc,lang:ST.lang};
+  const g=(sp,fails,warns)=>({spacer:sp,pam:"AGG",strand:"+",gc:50,oof:60,cut:100,
+                              rank:1,needG:false,fails:fails,warns:warns});
+  try{
+    ST.lang="en"; ST.cfg={gene:"TP53",species:"hg38",n:3}; ST.final=[];
+    ST.primers=null; ST.qpcr=null; ST.exc=null;
+    ST.ref={name:"NM_000546",chrom:"chr17"}; ST.exon={n:4};
+    ST.guides=[g("AAAACCCCGGGGTTTTACGT",[],[]),
+               g("TTTTGGGGCCCCAAAATGCA",[],["T3"]),
+               g("GGGGTTTTAAAACCCCTGCA",["GC"],["T3"])];
+    const sh=PS().find(x=>/Candidate|candidats/.test(x.name));
+    ok("the candidate sheet is in the workbook",!!sh,PS().map(x=>x.name).join(", "));
+    const head=sh.aoa.find(r=>Array.isArray(r)&&r.indexOf("Gates")>=0);
+    const col=head.indexOf("Gates");
+    const body=sh.aoa.slice(sh.aoa.indexOf(head)+1);
+    ok("a candidate with nothing against it reads ok",body[0][col]==="ok",String(body[0][col]));
+    ok("...one carrying only a caution is not called a failure",
+       body[1][col]==="warn: T3",String(body[1][col]));
+    ok("...and one with both says which is which",
+       body[2][col]==="fail: GC — warn: T3",String(body[2][col]));
+    const txt=sh.aoa.map(r=>r.join(" | ")).join("\n");
+    ok("...and the sheet explains the three, including that a caution does not disqualify",
+       /does not disqualify/.test(txt)&&/disqualifies the row/.test(txt),
+       (txt.split("\n").find(r=>/Reading the Gates/.test(r))||"absent"));
+    ok("...and nothing on that sheet is headed as ready to order",
+       !/TO ORDER/.test(head.join(" | "))&&/DO NOT ORDER/.test(head.join(" | ")),
+       head.join(" | "));
+  } finally { Object.assign(ST,keep); }
+}
+
+G("the green mark asserts a provenance, so it must not assert the wrong one");
+/* Found by an outside review. The fill in the Spacer column says "the
+ * primers in this workbook were built from this row". It was matched on the
+ * spacer string alone, so a design belonging to another gene or assembly
+ * coloured a row of THIS project's table - the colour asserting a
+ * provenance that is not true. The order block already refused that
+ * association; the highlighting did not. */
+{
+  const {S:ST}=await import("../js/core/state.js");
+  const {projectSheets:PS}=await import("../js/io/project.js");
+  const keep={cfg:ST.cfg,ref:ST.ref,exon:ST.exon,final:ST.final,guides:ST.guides,
+              primers:ST.primers,qpcr:ST.qpcr,exc:ST.exc,lang:ST.lang};
+  const P=s0=>({seq:s0,tm:60,gc:50,run:2,clamp:true,ok:true});
+  const X="GGGGTTTTAAAACCCCTGCA";
+  try{
+    ST.lang="en"; ST.cfg={gene:"TP53",species:"hg38",n:3}; ST.guides=[];
+    ST.qpcr=null; ST.exc=null; ST.ref={name:"NM_000546",chrom:"chr17"}; ST.exon={n:4};
+    ST.final=[{spacer:X,pam:"AGG",finalRank:1,needG:false,S:70,strand:"+",
+               gc:50,cut:100,fails:[],warns:[]}];
+    ST.primers={gene:"TP53",species:"hg38",spacer:X,pol:"q5",nM:250,
+      picked:[{F:P("ACGTGGCATTACCGAGTTCA"),R:P("TCAGGTTACCAGCATTGCAC"),
+               amp:500,toCut:200,independent:true}]};
+    const marks=()=>{const sh=PS().find(x=>/Ranked|class/.test(x.name));
+      return (sh&&sh.paint)?sh.paint.length:0;};
+    ok("a design in this project's own context marks its row",marks()===1,marks());
+    ST.primers.species="mm39";
+    ok("...and the same spacer on another assembly marks nothing",marks()===0,marks());
+    ST.primers.species="hg38"; ST.primers.gene="CFTR";
+    ok("...nor the same spacer on another gene",marks()===0,marks());
   } finally { Object.assign(ST,keep); }
 }
 
