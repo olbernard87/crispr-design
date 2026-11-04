@@ -18,6 +18,7 @@ import {fillPrimerConc, wirePrimerConc} from "./ui/primer-conc.js";
 import {$, copy, say, setStep} from "./core/dom.js";
 import {F, toTsv} from "./core/i18n.js";
 import {S} from "./core/state.js";
+import {SITE} from "./core/site.js";
 import {rememberPrefill} from "./ui/handoff.js";
 import {initValidate, remountAll, unmountAll} from "./validate.js";
 import {VERSION} from "./version.js";
@@ -440,7 +441,7 @@ wireGeneMemory();
 {
   const a=$("f-contact");
   if(a){
-    const user="olbernard87", host="gmail.com";
+    const user="contact", host=SITE;
     const subject=encodeURIComponent("crispr-design");
     a.href=`mailto:${user}@${host}?subject=${subject}`;
   }

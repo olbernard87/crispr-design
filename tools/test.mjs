@@ -1902,9 +1902,19 @@ G("Finding the gene: suggestions from the failed lookup, and nothing stored");
      one thing to change if it ever moves. */
   {
     const html=readFileSync("index.html","utf8"), app=readFileSync("js/app.js","utf8");
-    const ADDR="olbernard87"+"@"+"gmail.com";
-    ok("the contact address is not sitting in the served HTML",!html.includes(ADDR));
-    ok("...nor spelled out whole in the script",!app.includes(ADDR));
+    /* The address is read out of the code, not named here. A literal in the
+       test goes stale the day the address changes, and a stale literal makes
+       "not in the served HTML" pass by checking a string nothing uses. */
+    const parts=app.match(/const user="([^"]+)", host=SITE;/);
+    ok("the local part is in app.js and the domain comes from the SITE constant",
+       !!parts,parts?parts[1]+"@ SITE":"no `const user=\"...\", host=SITE;` in app.js");
+    ok("...and app.js really imports that constant",
+       /import \{SITE\} from "\.\/core\/site\.js"/.test(app));
+    const domain=(readFileSync("js/core/site.js","utf8")
+                  .match(/export const SITE="([^"]+)"/)||[])[1]||"";
+    const ADDR=parts&&domain?parts[1]+"@"+domain:"";
+    ok("the contact address is not sitting in the served HTML",!!ADDR&&!html.includes(ADDR));
+    ok("...nor spelled out whole in the script",!!ADDR&&!app.includes(ADDR));
     ok("...but the link is built from its parts",
        /mailto:\$\{user\}@\$\{host\}/.test(app));
     ok("the credit names the author in both languages",
