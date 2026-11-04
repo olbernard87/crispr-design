@@ -105,6 +105,12 @@ const ALLOW=[
    why:"the ends of a scale, not a measurement: 0 and 100 are what the score "+
        "runs between, and a scale that named its bounds from a constant would "+
        "be naming them twice"},
+  {re:/1[.,]4 ?% (?:of cells|des cellules)|Genome Biol 24:89/,
+   why:"Glaser 2023's measured translocation frequency in multiplex-edited "+
+       "cells, and its citation. It is there to withdraw a claim this site "+
+       "used to make - \"no indels, no translocations, a deterministic "+
+       "outcome\" - and a measurement quoted to refute a promise has to be "+
+       "the published number, not one this tool computes"},
   {re:/fewer than 13 nt/,      why:"verbatim quotation from Doman 2022, inside quotation marks; the code's MMR_MAX_NT is pinned to it by the test suite"},
   {re:/moins de 13 nt/,        why:"the same quotation, in the French sentence that introduces it"},
   {re:/10 to 74 nt/,           why:"quoted RTT range from Doman 2022"},

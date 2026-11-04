@@ -8535,5 +8535,166 @@ G("a check box that is replaced releases whoever was waiting on it");
   } finally { globalThis.document=realDoc; realS.qpcr=keepQ; }
 }
 
+G("base editing is not promised to be clean, because it is not");
+/* Found by an outside review, and it is the only scientific claim in this
+ * repository that was simply false. The Base editing tab opened with "No
+ * indels, no translocations, a deterministic outcome" in both languages -
+ * three guarantees, offered before the reader has chosen a target.
+ * A base editor avoids a PROGRAMMED double-strand break; it does not
+ * guarantee a single clean outcome. The nickase cuts one strand, base-excision
+ * repair of the uracil intermediate leaves indels at the target site, and
+ * under multiplex editing translocations have been measured: Glaser et al.
+ * 2023 (Genome Biol 24:89) report 1.4 % of cells with translocations when a
+ * base editor runs alongside a nuclease, and small insertions and deletions
+ * at the base-editing target sites themselves.
+ * The assertion is about the CLAIM, not about the wording, so it is written
+ * as what the paragraph may not say. */
+{
+  const {T:TT}=await import("../js/core/i18n.js");
+  const {S:ST}=await import("../js/core/state.js");
+  const keep=ST.lang;
+  for(const lang of ["fr","en"]){
+    ST.lang=lang; const t=TT[lang].tbp;
+    ok(`the base-editing intro no longer promises no indels (${lang})`,
+       !/Pas d'indels|No indels/.test(t),t.slice(0,120));
+    ok(`...nor no translocations (${lang})`,
+       !/pas de translocations|no translocations/.test(t),t.slice(0,120));
+    ok(`...nor a deterministic outcome (${lang})`,
+       !/r[ée]sultat d[ée]terministe|a deterministic outcome/.test(t),t.slice(0,160));
+    /* And it says the true thing in its place, with the measurement that
+       withdraws the old claim. A paragraph that merely dropped the promise
+       would leave the reader with no reason to sequence. */
+    ok(`...and names the published counterexample instead (${lang})`,
+       /Glaser/.test(t)&&/1[.,]4 ?%/.test(t),t.slice(-200));
+    ok(`...and tells the reader to sequence the amplicon (${lang})`,
+       /S[ée]quencez l'amplicon|Sequence the amplicon/.test(t),t.slice(-120));
+  }
+  ST.lang=keep;
+  /* The figure is a quotation, so it is typed - and tools/prose.mjs has to
+     know that on purpose rather than by accident. */
+  ok("the quoted figure is allowed by name in the prose guard, with its reason",
+     /Glaser 2023's measured translocation frequency/.test(readFileSync("tools/prose.mjs","utf8")));
+}
+
+G("a verdict that has no model score does not quote one");
+/* Found by an outside review. The two-mismatch branch of specWords
+ * interpolated the CFD and concluded "off-target activity is low" without
+ * checking that a CFD had been read - and `loaded` is set by EITHER CRISPOR
+ * file, so a reader who drops only the Off-targets one, which the second
+ * drop zone explicitly invites, was told "a CFD of undefined" and handed the
+ * conclusion anyway. The two branches below it had already been fixed for
+ * exactly this, on the same field. */
+{
+  const {specWords,assemblyWords}=await import("../js/core/i18n.js");
+  const spec=o=>Object.assign({loaded:true,cfdMin:50,row:null,
+    ot:{counts:[0,0,1,0],total:1,exonN:0,exonHits:[],exonGenes:[]}},o);
+  for(const fr of [true,false]){
+    const w=specWords(spec({}),fr);
+    ok(`no CFD read: the word undefined never reaches the reader (${fr?"fr":"en"})`,
+       !/undefined/.test(w.html+w.lead),(w.html+w.lead).match(/.{0,40}undefined.{0,40}/)||"");
+    ok(`...and no conclusion is drawn from a score that was not read (${fr?"fr":"en"})`,
+       !/activit[ée] hors cible faible|off-target activity is low/.test(w.html),w.html.slice(0,140));
+    ok(`...while the sites that WERE counted are still reported (${fr?"fr":"en"})`,
+       /1 site/.test(w.lead)&&w.level==="warn",w.lead.slice(0,120));
+    ok(`...and the reader is sent for the file that carries the score (${fr?"fr":"en"})`,
+       /fichier Guides|Guides file/.test(w.html),w.html.slice(-140));
+  }
+  /* The same fixture WITH a score keeps the sentence it was written for. */
+  const withCfd=specWords(spec({row:{cfd:88}}),false);
+  ok("with a CFD present the count-versus-model sentence is unchanged",
+     /a CFD of 88/.test(withCfd.lead)&&/off-target activity is low/.test(withCfd.html),
+     withCfd.lead.slice(0,120));
+  /* A null CFD is the same absence as a missing row: it was substituted and
+     the conclusion survived. */
+  ok("...and an explicit null reads as absent, not as a value",
+     !/undefined|null/.test(specWords(spec({row:{cfd:null}}),false).html),
+     specWords(spec({row:{cfd:null}}),false).html.slice(0,120));
+
+  /* An overlapping coordinate string cannot establish its assembly: the same
+     chr1:100-200 exists in hg19 and hg38 and names different bases. The
+     branch fired on EITHER check and then printed "the right genome"
+     whatever the genome check said. */
+  const asm=(gen,loc,fr)=>assemblyWords({loaded:true,checked:{genome:gen,locus:loc}},
+                                        {species:"hg38",locus:"chr1:100-200"},fr);
+  for(const fr of [true,false]){
+    const lo=asm(false,true,fr);
+    ok(`a checked locus is not reported as a checked assembly (${fr?"fr":"en"})`,
+       !/Assemblage v[ée]rifi[ée]\.|Assembly checked\./.test(lo.html)
+       &&!/le bon g[ée]nome|the right genome/.test(lo.html),lo.html.slice(0,110));
+    ok(`...and it is a warning, because the thing that matters was not checked (${fr?"fr":"en"})`,
+       lo.warn===true,lo.warn);
+    ok(`...and it says to check the assembly on the CRISPOR page (${fr?"fr":"en"})`,
+       /CRISPOR/.test(lo.html)&&/hg38/.test(lo.html),lo.html.slice(-120));
+    const both=asm(true,true,fr), gen=asm(true,false,fr);
+    ok(`both checked is still reported as checked, and is no warning (${fr?"fr":"en"})`,
+       both.warn===false&&/hg38/.test(both.html));
+    ok(`...and a genome checked without a locus is too (${fr?"fr":"en"})`,
+       gen.warn===false&&/hg38/.test(gen.html)&&/Position/.test(gen.html),gen.html.slice(0,110));
+  }
+}
+
+G("a design that failed keeps the message that says why");
+/* Found by an outside review. The hand-off from the final table ran the
+ * design and then overwrote the status line unconditionally with a count.
+ * S.primers is null both when the run kept no pair AND when it never got
+ * that far, so a UCSC failure - which the tab reports with its own message
+ * and its own error state - was replaced a moment later by "No pair kept on
+ * this guide": a retrieval failure dressed as a design limitation, with the
+ * reason to retry removed. */
+{
+  const asrc=readFileSync("js/app.js","utf8");
+  ok("the Sanger hand-off only reports a count when the design produced one",
+     /if\(S\.primers\) say\("stP"/.test(asrc),
+     (asrc.match(/say\("stP"[^\n]{0,40}/g)||[]).join(" // "));
+  ok("...and the RT-qPCR hand-off follows the same rule",
+     /if\(q\) say\("stQ"/.test(asrc),
+     (asrc.match(/say\("stQ"[^\n]{0,40}/g)||[]).join(" // "));
+  /* The thing that makes the guard sound: the designers set their result
+     object only once they have one, and null it at the start. */
+  ok("...and both designers really do clear their result before running",
+     /^\s*S\.primers=null;/m.test(readFileSync("js/tabs/primers.js","utf8"))
+     &&/S\.qpcr=null; S\.qpcrRun=null;/.test(readFileSync("js/tabs/qpcr.js","utf8")));
+  ok("...and set it only on the path that completed",
+     (readFileSync("js/tabs/primers.js","utf8").match(/S\.primers=\{/g)||[]).length===1
+     &&(readFileSync("js/tabs/qpcr.js","utf8").match(/S\.qpcr=\{/g)||[]).length===1);
+}
+
+G("the copy button comes back in the language it is wearing now");
+/* Found by an outside review. flash() stored the button's label in
+ * dataset.orig the first time only, so the first language a button was
+ * copied in became its label for the life of the page: copy in French,
+ * switch to English, copy again, and the button comes back reading "Copier
+ * le tableau". An outstanding timer could also restore a label the
+ * translator had just replaced. say() solved this for status lines by
+ * remembering a thunk; the button was the path nobody had looked at. */
+{
+  const dsrc=readFileSync("js/core/dom.js","utf8");
+  const body=dsrc.slice(dsrc.indexOf("function flash(btn,msg){"),
+                        dsrc.indexOf("export function copy("));
+  ok("the label is captured on every flash, not only the first",
+     !/dataset\.orig==null/.test(body)&&/!btn\.classList\.contains\("ok"\)/.test(body),
+     body.slice(0,200));
+  ok("...and is forgotten once it has been put back",
+     /delete btn\.dataset\.orig;/.test(body),body.slice(-200));
+  /* Behaviour, on a button-shaped object: copy, let the timer run, relabel,
+     copy again, and the second restore must give the NEW label. */
+  const cls=new Set();
+  const btn={textContent:"Copier le tableau",dataset:{},
+    classList:{add:c=>cls.add(c),remove:c=>cls.delete(c),contains:c=>cls.has(c)}};
+  const run=new Function("btn","msg","clearTimeout","setTimeout",
+    body.replace(/^function flash\(btn,msg\)\{/,"").replace(/\}\s*$/,""));
+  const timers=[];
+  const fakeSet=(fn)=>{timers.push(fn);return timers.length;};
+  run(btn,"Copié",()=>{},fakeSet);
+  ok("the button shows the confirmation while it flashes",btn.textContent==="Copié",btn.textContent);
+  timers.pop()();
+  ok("...and comes back to the label it had",btn.textContent==="Copier le tableau",btn.textContent);
+  btn.textContent="Copy table";                       // the language switch
+  run(btn,"Copied",()=>{},fakeSet);
+  timers.pop()();
+  ok("...and after a language switch, to the NEW label, not the first one",
+     btn.textContent==="Copy table",btn.textContent);
+}
+
 console.log(`\n${p}/${n} passed`);
 process.exit(p===n?0:1);

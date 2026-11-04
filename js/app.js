@@ -70,8 +70,16 @@ async function handOff(kind,spacer){
     say("stP",(fr)=>fr?`Depuis le guide ${spacer} — conception en cours…`
                 :`From guide ${spacer} — designing…`);
     await designPrimers();
+    /* Only overwrite the status when the design actually FINISHED. It was
+       unconditional, and S.primers is null both when the run kept no pair and
+       when it never got that far - so a UCSC failure, which the tab reports
+       with its own message and its own error state, was replaced a moment
+       later by "No pair kept on this guide": a retrieval failure dressed as a
+       design limitation, with the reason to retry removed. Found by an
+       outside review. The tab's own zero-pair message is longer and names the
+       constraint that emptied the pool, so leaving it standing is no loss. */
     const n=(S.primers&&S.primers.picked&&S.primers.picked.length)||0;
-    say("stP",(fr)=>n
+    if(S.primers) say("stP",(fr)=>n
       ? (fr?`${n} paire${n>1?"s":""} conçue${n>1?"s":""} autour de la coupure, depuis le guide ${spacer}.`
           : `${n} pair${n>1?"s":""} designed around the cut, from guide ${spacer}.`)
       : (fr?"Aucune paire retenue sur ce guide." : "No pair kept on this guide."));
@@ -86,7 +94,9 @@ async function handOff(kind,spacer){
     await designQpcr();
     const q=S.qpcr, np=(q&&q.picked&&q.picked.length)||0,
           nj=(q&&q.okJunc&&q.okJunc.length)||0;
-    say("stQ",(fr)=>np
+    /* Same rule as the Sanger branch above: a design that never completed
+       keeps the message that says why. */
+    if(q) say("stQ",(fr)=>np
       ? (fr?`${np} paire${np>1?"s":""} RT-qPCR conçue${np>1?"s":""} sur jonction exon-exon, depuis le guide ${spacer}.`
           : `${np} RT-qPCR pair${np>1?"s":""} designed across an exon-exon junction, from guide ${spacer}.`)
       : nj

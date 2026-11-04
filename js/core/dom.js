@@ -83,13 +83,28 @@ export const needGene=id=>say(id,(fr)=>fr?"Renseignez un g\u00e8ne.":"Enter a ge
 export const esc=s=>String(s).replace(/&/g,"&amp;").replace(/"/g,"&quot;")
                              .replace(/</g,"&lt;").replace(/>/g,"&gt;");
 
+/* The label is captured EACH TIME, unless the button is already flashing.
+   dataset.orig was set once and never refreshed, so the first language a
+   button was copied in became its label for the life of the page: copy in
+   French, switch to English, copy again, and the button comes back reading
+   "Copier le tableau". An outstanding timer could also restore a label the
+   translator had just replaced. say() remembers its message as a thunk and
+   re-runs it on a language switch, which is the same problem solved for
+   status lines; this path is the button, and it was not. Found by an outside
+   review. The guard is the flashing class rather than a flag, because that
+   is the state that says "textContent is mine, not the page's", and the
+   restore clears it so the next copy reads the label as it is then. */
 function flash(btn,msg){
   if(!btn) return;
-  if(btn.dataset.orig==null) btn.dataset.orig=btn.textContent;
+  if(!btn.classList.contains("ok")) btn.dataset.orig=btn.textContent;
   btn.textContent=msg;
   btn.classList.add("ok");
   clearTimeout(btn._t);
-  btn._t=setTimeout(()=>{btn.textContent=btn.dataset.orig;btn.classList.remove("ok");},2200);
+  btn._t=setTimeout(()=>{
+    btn.textContent=btn.dataset.orig;
+    delete btn.dataset.orig;
+    btn.classList.remove("ok");
+  },2200);
 }
 
 export function copy(txt,statusId,btn){
