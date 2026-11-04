@@ -187,3 +187,34 @@ guessed.
 - **The Dons tab still says the sponsorship is not active.** That notice lives
   in one place so it comes out in one edit when GitHub Sponsors onboarding
   completes; check it before announcing the site.
+
+## Deploying
+
+The host is OVH shared hosting; the site is static, so a deploy is a file
+copy over SFTP into `/home/crisprc/www`. `tools/deploy.mjs` does it:
+
+    node tools/deploy.mjs --dry-run    list what would go, touch nothing
+    node tools/deploy.mjs              upload, with the preview gate ON
+    node tools/deploy.mjs --go         upload and REMOVE the gate: public
+    node tools/deploy.mjs --lock       put the gate back, upload nothing
+
+Two things are worth knowing before the first run.
+
+**The list is a whitelist, on purpose.** Three crawler-and-page files at the
+root, the licences, and `css/ js/ data/ vendor/` - 78 files. What is NOT in
+it is the point: `.git` holds a GitHub token on both development machines,
+and `tools/`, `logs/`, `node_modules/` and `crisporPaper/` have no business
+at a web root. A file with an unexpected extension under one of the four
+directories stops the deploy rather than riding along.
+
+**The domain already resolves to this hosting**, so the first file written
+into `www/` is live to the internet, and `robots.txt` says `Allow: /`. Until
+the site is meant to be public, every deploy therefore also writes an
+`.htaccess` that asks for a password over the whole tree. Publishing is then
+one deliberate act - `--go`, which deletes the gate - rather than a side
+effect of uploading.
+
+Credentials live in `deploy.secrets` at the repository root, copied from
+`deploy.secrets.example` and git-ignored. On Linux the SFTP password reaches
+ssh through `SSH_ASKPASS`, so it is never an argument and never appears in a
+process list; on Windows, `sftp` prompts in the terminal instead.

@@ -21,3 +21,7 @@ logs/
 # tables nobody should commit by accident. VALIDATION.md has the clone.
 crisporPaper/
 crisporpaper/
+
+# SFTP and preview-gate passwords for tools/deploy.mjs. Copied from
+# deploy.secrets.example and filled in locally; never committed.
+deploy.secrets
