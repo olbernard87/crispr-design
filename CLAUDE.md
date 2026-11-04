@@ -108,13 +108,6 @@ every push would have spent a month's allowance in about a week.
 So the full suite on your own machine or container before pushing is not
 optional - CI does not do it for you on a push.
 
-**Check the Actions tab before believing a green push.** The workflow was
-disabled by hand after its only run, on 2026-10-13, was refused for billing
-("recent account payments have failed or your spending limit needs to be
-increased"). The allowance comes back at the start of each month, but a
-workflow disabled by hand does not re-enable itself: Actions, CI, "Enable
-workflow".
-
 ## What the suite will refuse
 
 - **The author's name** outside the places a byline belongs (README, NOTICE,
