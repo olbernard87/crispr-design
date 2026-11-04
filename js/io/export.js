@@ -146,6 +146,37 @@ export function xlRow(kind,fr){
   </div>`;
 }
 
+/* The facts that change how these oligos must be USED, as opposed to what
+   they are: where the cut is, which nuclease the spacer implies, which
+   polymerase the annealing temperature assumes, and whether the search had
+   to leave its normal band.
+
+   Exported because the project workbook builds its OWN, shorter Sanger sheet
+   - it honours no pair ticks, where the per-tab builder does - and that
+   shorter copy had dropped every one of them. It exported an annealing
+   temperature computed with taBoost(P.pol) without saying which polymerase,
+   and a cut distance without the warning that explains it. Two copies of a
+   judgement are two chances to lose one. Found by an outside review. */
+export function sangerOps(P,fr){
+  return [
+    [fr?"Coupure (1-based)":"Cut (1-based)",
+     (P.winA!=null&&P.cut!=null)?P.winA+P.cut+1:""],
+    [fr?"Nucléase déduite":"Nuclease inferred",P.site?siteGeom(P.site,fr):""],
+    [fr?"Nucléases compatibles":"Compatible nucleases",P.site?P.site.labels.join(", "):""],
+    [fr?"Polymérase":"Polymerase",P.pol==="q5"?"Q5 / haute-fidélité":"Taq"]];
+}
+/* A forward primer past the normal band needs a long read, and six months
+   later nothing else in the workbook would say why it sits out there. */
+export function widenedRow(P,fr){
+  const W=P.widened||{}, out=[];
+  if(W.F) out.push(fr?`en amont — la bande ${TOCUT_BAND[0]}–${P.toCutMax} pb était entièrement répétée, recherche jusqu'à ${P.farMax} pb`
+                     :`upstream — the ${TOCUT_BAND[0]}–${P.toCutMax} bp band was wholly repeated, searched out to ${P.farMax} bp`);
+  if(W.R) out.push(fr?`en aval — la bande ${REV_BAND[0]}–${REV_BAND[1]} pb était entièrement répétée, recherche jusqu'à ${P.farRev} pb`
+                     :`downstream — the ${REV_BAND[0]}–${REV_BAND[1]} bp band was wholly repeated, searched out to ${P.farRev} bp`);
+  return [fr?"Recherche élargie":"Search widened",
+          out.length?out.join(" ; "):(fr?"non":"no")];
+}
+
 function sanger(fr){
   const P=S.primers; if(!P||!P.picked||!P.picked.length) return null;
   const ctx=[
@@ -158,11 +189,8 @@ function sanger(fr){
        off by winA, which is loc.start - SANGER_PAD. On SCNN1A that is 3 447
        written where 6 363 447 belongs. The screen has always shown
        winA+cut+1; the workbook now shows the same number. */
-    [fr?"Coupure (1-based)":"Cut (1-based)",P.winA+P.cut+1],
     [fr?"Spacer encadré":"Bracketed spacer",P.spacer],
-    [fr?"Nucléase déduite":"Nuclease inferred",P.site?siteGeom(P.site,fr):""],
-    [fr?"Nucléases compatibles":"Compatible nucleases",P.site?P.site.labels.join(", "):""],
-    [fr?"Polymérase":"Polymerase",P.pol==="q5"?"Q5 / haute-fidélité":"Taq"],
+    ...sangerOps(P,fr),
     [fr?"Concentration d'amorce":"Primer concentration",nmWords(P.nM,fr)],
     [fr?"Paires exportées":"Pairs exported",
      (Array.isArray(P.chosen)?P.chosen:P.picked.map((_,i)=>i)).map(i=>i+1).join(", ")],
@@ -170,17 +198,7 @@ function sanger(fr){
     [fr?"Paires indépendantes":"Independent pairs",
      P.sep==null?"":(P.independent?(fr?"oui":"yes"):(fr?"non — variantes du même amplicon":"no — variants of one amplicon"))],
     [fr?"Lecture":"Read out","ICE / TIDE (Synthego / Desktop Genetics)"],
-    /* Stated in the file because it changes how the oligos must be USED: a
-       forward primer past the normal band needs a long read, and six months
-       later nothing else in the workbook would say why it sits out there. */
-    [fr?"Recherche élargie":"Search widened",(()=>{
-      const W=P.widened||{}, out=[];
-      if(W.F) out.push(fr?`en amont — la bande ${TOCUT_BAND[0]}–${P.toCutMax} pb était entièrement répétée, recherche jusqu'à ${P.farMax} pb`
-                         :`upstream — the ${TOCUT_BAND[0]}–${P.toCutMax} bp band was wholly repeated, searched out to ${P.farMax} bp`);
-      if(W.R) out.push(fr?`en aval — la bande ${REV_BAND[0]}–${REV_BAND[1]} pb était entièrement répétée, recherche jusqu'à ${P.farRev} pb`
-                         :`downstream — the ${REV_BAND[0]}–${REV_BAND[1]} bp band was wholly repeated, searched out to ${P.farRev} bp`);
-      return out.length?out.join(" ; "):(fr?"non":"no");
-    })()],
+    widenedRow(P,fr),
     [fr?"Outil":"Tool",SITE],
     /* Which code produced these numbers, and when. The Tm parameters of
        this tool have already changed once; a workbook that does not say

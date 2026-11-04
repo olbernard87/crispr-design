@@ -54,9 +54,18 @@ export const spacerFromTarget=(seq,nucKey)=>{
    string in its last column, in both languages. The spacer length belongs to
    the nuclease, so matching a literal 20 stopped recognising our own export
    the moment the header started telling the truth. */
-export function ownExport(text){
+export function ownExport(text,site){
   const t=String(text||"").slice(0,8000);
-  if(/crispr-design\.fr/i.test(t)) return true;
+  /* The address is PASSED IN, not written here. js/bio/ imports nothing
+     above itself, so this file cannot read the constant - and the literal
+     that used to sit in the regex was invisible to the suite's "the address
+     is written once" scan, because the escaped dot means the file does not
+     contain the domain as text. So the one copy the scan exists to prevent
+     was the one copy it could not see, and the day the domain changed this
+     guard would have stopped working in silence: the user would get "no
+     column recognised" instead of "this is one of your own files". Found
+     while reviewing the exports. */
+  if(site&&t.indexOf(site)>=0) return true;
   return /\bScore S\b/.test(t)&&/Spacer \d+ nt (À COMMANDER|TO ORDER)/i.test(t);
 }
 

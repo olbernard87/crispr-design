@@ -742,7 +742,7 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
       {sanger:w.sanger,qpcr:w.qpcr,best:w.best});
   add("...and two designs on two guides are not offered as one order",
       !split||(/ATTENTION|WARNING/.test(flat)
-               &&/deux conceptions distinctes|two separate designs/.test(flat)),
+               &&/deux expériences distinctes|two separate experiments/.test(flat)),
       flat.slice(Math.max(0,flat.search(/À COMMANDER|TO ORDER/))).slice(0,400));
 
   const gs=sheet(/Guides class|Ranked guides|Guides candidats|Candidate guides/i);

@@ -1,5 +1,7 @@
-import {exonView, guideRows, guidesExport, lookupRow, metaMismatch, offtargetExport, offtargetRows, ownExport, readMeta} from "../bio/crispor-rows.js";
-export {ownExport};
+import {exonView, guideRows, guidesExport, lookupRow, metaMismatch, offtargetExport, offtargetRows, ownExport as ownExportRaw, readMeta} from "../bio/crispor-rows.js";
+import {SITE} from "../core/site.js";
+/* Bound to the site's own address here, where the constant can be read. */
+export const ownExport=t=>ownExportRaw(t,SITE);
 import {$, say, setStep} from "../core/dom.js";
 import {F, coord} from "../core/i18n.js";
 import {S} from "../core/state.js";

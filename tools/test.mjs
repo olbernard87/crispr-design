@@ -3845,8 +3845,20 @@ G("Step 4 refuses our own export, because its name invited the mistake");
        cell===`PAM ${pam} ${side} of the spacer — DO NOT ORDER`,String(cell));
   });
   Object.assign(ST2,keep);
-  ok("so is the provenance stamp, whatever the header says",
-     ownExport("anything at all\nCRISPOR + crispr-design.fr"));
+  /* The provenance stamp, whatever the header says. The address is passed
+     in rather than written into js/bio/: the escaped dot in the old regex
+     made that copy invisible to the "written once" scan, so the day the
+     domain changed this guard would have failed silently. */
+  {
+    const {SITE}=await import("../js/core/site.js");
+    ok("so is the provenance stamp, whatever the header says",
+       ownExport("anything at all\nCRISPOR + "+SITE));
+    const bio=readFileSync("js/bio/crispor-rows.js","utf8");
+    ok("...and the address is not written into the bio layer, which cannot import it",
+       !/crispr-design/.test(bio),(bio.match(/crispr-design[^\s"']*/g)||[]).join(", "));
+    ok("...it is handed in by the io layer, which can",
+       /ownExportRaw\(t,SITE\)/.test(readFileSync("js/io/crispor.js","utf8")));
+  }
   /* The expensive half of a detector is what it must NOT catch. */
   ok("a real CRISPOR Guides header is not mistaken for ours",
      !ownExport("guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoench '16 Score\tOut-of-Frame"));
@@ -8383,7 +8395,7 @@ G("the order block names the guide the designs actually rest on");
     ST.primers=sang(X); ST.qpcr=qp(X);
     let t=sum();
     ok("the guide the designs rest on is the one offered",
-       t.includes("sgRNA #3 | "+X),t);
+       /sgRNA #3 —[^|]*\| GGGGTTTTAAAACCCCTGCA/.test(t),t);
     ok("...and the top-ranked guide is not offered in its place",
        !/sgRNA #1/.test(t),t);
     ok("...and the apology that used to ride on the primer row is gone",
@@ -8392,14 +8404,14 @@ G("the order block names the guide the designs actually rest on");
     /* Two designs on two guides. Ordering both buys half of each. */
     ST.qpcr=qp(A); t=sum();
     ok("two designs on two guides are not printed as one order",
-       /WARNING/.test(t)&&/two separate designs/.test(t),t);
+       /WARNING/.test(t)&&/two separate experiments/.test(t),t);
     ok("...and each guide is printed beside its own assay",
        t.indexOf("sgRNA #3")>=0&&t.indexOf("sgRNA #1")>t.indexOf("sgRNA #3"),t);
 
     /* A spacer typed into the tab by hand belongs to no ranking at all. */
     ST.qpcr=null; ST.primers=sang("CACACACACACACACATTTT"); t=sum();
     ok("a hand-entered spacer is not quietly swapped for the top-ranked guide",
-       /hand-entered spacer/.test(t)&&!/sgRNA #1/.test(t),t);
+       /absent from this project's ranking/.test(t)&&!/sgRNA #1/.test(t),t);
     ok("...and the assay that was never designed says so, rather than vanishing",
        /RT-qPCR pair \| not designed/.test(t),t);
 
@@ -8416,6 +8428,68 @@ G("the order block names the guide the designs actually rest on");
     t=sum();
     ok("a design built on another gene says so in the order block itself",
        /WARNING/.test(t)&&/CFTR/.test(t),t);
+
+    /* Round two of the same review. Four states that the first rewrite still
+       got wrong, each reproduced here. */
+
+    /* A guide the file carried but could not score is NOT a rejected guide.
+       Calling it one makes a reader throw away something that may be good. */
+    ST.final=[{spacer:X,pam:"AGG",notScored:true,needG:false,S:0,strand:"+",
+               gc:50,cut:100,fails:[],warns:[]}];
+    ST.primers=sang(X); ST.qpcr=null; t=sum();
+    ok("a guide the file could not score is not called rejected",
+       !/REJECTED/.test(t)&&/not assessed/i.test(t),t);
+    ok("...and the line says so is not a rejection, in those words",
+       /not a rejection/i.test(t),t);
+
+    /* A spacer that is only a local candidate, and already fails a gate
+       computable here: the off-target silence must not hide the failure. */
+    ST.final=[]; ST.guides=[{spacer:X,pam:"AGG",needG:false,fails:["GC"],warns:[]}];
+    ST.primers=sang(X); t=sum();
+    ok("a candidate that already fails a local gate says which one",
+       /GC/.test(t)&&/fails gates computable here/.test(t),t);
+
+    /* A file WAS read, and this spacer is not in it. Saying "no CRISPOR file
+       has been read" there is a false account of the session. */
+    ST.final=[{spacer:A,pam:"AGG",finalRank:1,needG:false,S:70,strand:"+",
+               gc:50,cut:100,fails:[],warns:[]}];
+    ST.guides=[{spacer:X,pam:"AGG",needG:false,fails:[],warns:[]}];
+    ST.primers=sang(X); t=sum();
+    ok("a spacer missing from a file that WAS read is not called unread",
+       !/no CRISPOR file has been read/.test(t)
+       &&/absent from the CRISPOR file read in this session/.test(t),t);
+
+    /* The same spacer STRING on two assemblies is not the same guide, and
+       this project's rank, PAM and added G do not belong to the other one. */
+    ST.guides=[]; ST.final=[rank(X,3)];
+    ST.primers=sang(X); ST.qpcr=qp(X); ST.qpcr.species="mm39";
+    t=sum();
+    ok("one spacer on two assemblies is not one order",
+       /WARNING/.test(t)&&/two separate experiments/.test(t),t);
+    ok("...and the ranking of this project is not attached to the other one",
+       (t.match(/sgRNA #3/g)||[]).length===1,t);
+
+    /* And two designs that recorded no spacer at all are not thereby the
+       same guide: "" === "" must not merge two experiments. */
+    ST.primers=sang(X); delete ST.primers.spacer;
+    ST.qpcr=qp(A); delete ST.qpcr.spacer;
+    t=sum();
+    ok("two designs with no recorded guide are not merged into one",
+       /WARNING/.test(t)&&(t.match(/source not recorded/g)||[]).length===2,t);
+
+    /* The order cell is the sequence and nothing else. It used to read
+       "gACGT... (PAM AGG)" plus prose, which is a cell pasted whole into a
+       vendor form. */
+    ST.primers=sang(X); ST.qpcr=null;
+    ST.final=[Object.assign(rank(X,3),{needG:true})];
+    t=sum();
+    const line=(re)=>(t.split("\n").find(r=>re.test(r))||"");
+    ok("the order cell carries the sequence and nothing else",
+       /\| [ACGTg]+$/.test(line(/to order 5'->3'/)),line(/to order 5'->3'/));
+    ok("...the PAM has a line of its own, marked do not order",
+       /PAM — do not order \| AGG/.test(t),t);
+    ok("...and the added U6 base is explained where it is read",
+       /Added G \(U6 promoter\)/.test(t)&&/absent from the genome/.test(t),t);
   } finally { Object.assign(ST,keep); }
 }
 
@@ -8453,6 +8527,55 @@ G("every sheet of the project workbook names the gene it is about");
     const same=PS().find(x=>/Sanger/.test(x.name)).aoa.map(r=>r.join(" | ")).join("\n");
     ok("...and says nothing of the sort when the genes agree",
        !/not the project gene/.test(same)&&/TP53/.test(same),same.split("\n")[0]);
+  } finally { Object.assign(ST,keep); }
+}
+
+G("the project Sanger sheet carries the warnings, not only the measurements");
+/* Found by an outside review. The project workbook builds its own, shorter
+ * Sanger sheet - it honours no pair ticks, where the per-tab builder does -
+ * and that shorter copy had dropped every operational judgement: the
+ * RepeatMasker percentage, the long-read warning on a forward primer out
+ * past the normal band, which polymerase the exported annealing temperature
+ * assumes, the inferred cut geometry and the genomic cut coordinate. The
+ * numbers survived; the reasons to distrust them did not. One function now
+ * writes that context for both sheets. */
+{
+  const {S:ST}=await import("../js/core/state.js");
+  const {projectSheets:PS}=await import("../js/io/project.js");
+  const keep={cfg:ST.cfg,primers:ST.primers,qpcr:ST.qpcr,exc:ST.exc,final:ST.final,
+              guides:ST.guides,lang:ST.lang};
+  const P=(s0,rep)=>({seq:s0,tm:60,gc:50,run:2,clamp:true,ok:true,rep:rep||0});
+  try{
+    ST.lang="en"; ST.cfg={gene:"TP53",species:"hg38"}; ST.final=[]; ST.guides=[];
+    ST.qpcr=null; ST.exc=null;
+    ST.primers={gene:"TP53",species:"hg38",chrom:"chr17",spacer:"ACGTACGTACGTACGTACGT",
+      pol:"q5", winA:7570000, cut:432, nM:250,
+      site:{len:20,pam:"NGG",side:3,fromPam:3,stagger:0,labels:["SpCas9 WT","SpG"]},
+      widened:{F:true}, toCutMax:320, farMax:800, farRev:600,
+      picked:[{F:P("ACGTGGCATTACCGAGTTCA",0.42),R:P("TCAGGTTACCAGCATTGCAC"),
+               amp:900,toCut:640,independent:true}]};
+    const sh=PS().find(x=>/Sanger/.test(x.name));
+    const rows=sh.aoa, txt=rows.map(r=>r.join(" | ")).join("\n");
+    const head=rows.find(r=>Array.isArray(r)&&r.indexOf("Direction")>=0);
+    const body=rows.slice(rows.indexOf(head)+1);
+    ok("the project Sanger sheet says which polymerase the annealing temperature assumes",
+       /Polymerase \| Q5/.test(txt),txt.split("\n").slice(0,12).join(" / "));
+    ok("...and where the cut is, as a genomic coordinate",
+       /Cut \(1-based\) \| 7570433/.test(txt),txt.split("\n").slice(0,12).join(" / "));
+    ok("...and the nuclease the spacer implies",
+       /Nuclease inferred \| 20 nt/.test(txt)&&/SpCas9 WT/.test(txt));
+    ok("...and that the search had to leave its normal band",
+       /Search widened \| upstream/.test(txt),
+       (txt.split("\n").find(r=>/Search widened/.test(r))||"absent"));
+    const repCol=head.indexOf("Repeat sequence (%)");
+    ok("...and carries the repeat percentage as a column of its own",
+       repCol>0,head.join(" | "));
+    ok("...with the forward primer's 42 % marked, not silently dropped",
+       /42/.test(String(body[0][repCol])),String(body[0][repCol]));
+    const cutCol=head.indexOf("Cut from F");
+    ok("...and a forward primer past the band is marked as needing a long read",
+       /640/.test(String(body[0][cutCol]))&&String(body[0][cutCol])!=="640",
+       String(body[0][cutCol]));
   } finally { Object.assign(ST,keep); }
 }
 
