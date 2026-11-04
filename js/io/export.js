@@ -26,12 +26,22 @@ export function tableRows(){
      a newer GENCODE release, nobody can say what "exon 3" meant here. The
      date is the honest proxy for a release - UCSC's API serves the current
      track and does not report a version. */
+  /* The PAM column said "PAM NGG" whatever the nuclease. Six of the seven
+     recognise something else - NGN, NRN, NNGRRT, NNNRRT, TTTV - and on
+     Cas12a the PAM is not even on the same side of the spacer. A reader
+     checking the exported site against the motif the header states would
+     have found every Cas12a and Sa row wrong, and a reader trusting the
+     header would carry an NGG requirement into an experiment that has none.
+     The spacer length beside it already followed the nuclease; the motif did
+     not. Found by an outside review. */
+  const pamCol=f=>`${NUC(S.cfg.nuc).pam} ${NUC(S.cfg.nuc).side===5
+    ? (f?"en 5' du spacer":"5' of the spacer") : (f?"en 3' du spacer":"3' of the spacer")}`;
   const annot=S.src||(S.cfg.annot==="refseq"?"RefSeq Curated":"GENCODE");
   const refTx=(S.ref&&S.ref.name)||"";
   const fetched=S.fetched||"";
   const hdr=fr
-   ?["Rang","Verdict","Score S","Gène","Espèce","Génome","Exon","Annotation","Transcrit de référence","Données UCSC lues le","Transcrits ciblés","Longueur exon","% CDS","Brin","Chrom","Coupure (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt À COMMANDER`,"PAM NGG — NE PAS COMMANDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM",`Off-targets exoniques (${floor})`,"Pire CFD exonique","Délivrance","Nucléase","Source des scores"]
-   :["Rank","Verdict","Score S","Gene","Species","Genome","Exon","Annotation","Reference transcript","UCSC data read on","Transcripts hit","Exon length","% CDS","Strand","Chrom","Cut (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt TO ORDER`,"PAM NGG — DO NOT ORDER","GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM",`Exonic off-targets (${floor})`,"Worst exonic CFD","Delivery","Nuclease","Score source"];
+   ?["Rang","Verdict","Score S","Gène","Espèce","Génome","Exon","Annotation","Transcrit de référence","Données UCSC lues le","Transcrits ciblés","Longueur exon","% CDS","Brin","Chrom","Coupure (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt À COMMANDER`,`PAM ${pamCol(true)} — NE PAS COMMANDER`,"GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM",`Off-targets exoniques (${floor})`,"Pire CFD exonique","Délivrance","Nucléase","Source des scores"]
+   :["Rank","Verdict","Score S","Gene","Species","Genome","Exon","Annotation","Reference transcript","UCSC data read on","Transcripts hit","Exon length","% CDS","Strand","Chrom","Cut (1-based)",`Spacer ${NUC(S.cfg.nuc).spacer} nt TO ORDER`,`PAM ${pamCol(false)} — DO NOT ORDER`,"GC %","Doench RS2","CFD spec","MIT spec","Out-of-frame","Off-targets 0/1/2/3 MM",`Exonic off-targets (${floor})`,"Worst exonic CFD","Delivery","Nuclease","Score source"];
   /* Every RANKED guide, not just the first cfg.n. The screen tells the user
      "les prédicteurs on-target sont faibles : la réserve existe pour ça", and
      then the file they actually order from silently dropped every backup -
@@ -305,7 +315,11 @@ function baseEdit(fr){
     i+1,(h.needG?"g":"")+h.spacer,h.pam,h.strand,h.pos,
     h.bystanders.length?h.bystanders.join(", "):(fr?"aucun":"none"),h.bystanders.length,
     h.label,h.aa||"",h.exon,
-    (h.exonRow&&h.exonRow.nmdRisk)?(fr?"risque":"risk"):"ok",n1(h.gc)]);
+    /* "ok" was printed both when the exon carries no NMD risk AND when no
+       exon row was found for it at all, so an assessment that never ran read
+       as a favourable prediction. Found by an outside review. */
+    h.exonRow?(h.exonRow.nmdRisk?(fr?"risque":"risk"):"ok")
+             :(fr?"non évalué":"not assessed"),n1(h.gc)]);
   return {aoa:ctx.concat([hdr],rows), sheet:fr?"Édition de base":"Base editing",
           file:`${B.gene}_base_editing_${B.species}.xlsx`, status:"stB"};
 }

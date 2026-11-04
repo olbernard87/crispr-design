@@ -20,19 +20,69 @@ import {END_RUN_MIN, taBoost} from "../bio/primers.js";
    include - the per-tab button and this one wrote two different things and
    nothing on screen said so - and so the two can never disagree about what the
    project holds: there is one list, and the writer below consumes it. */
+/* Which guide a spacer IS, said in the words the reader needs at an order
+   form. Four states, and they must not look alike:
+     ranked        - the CRISPOR file kept it, and it has a rank
+     rejected      - the CRISPOR file threw it out; the primers were designed
+                     before that, or from a spacer typed by hand
+     unranked      - no CRISPOR file has been read, so nothing about its
+                     off-targets is known. Passing the sequence gates is not
+                     an off-target assessment, and the old sheet printed this
+                     case under the very same words as a ranked guide.
+     external      - not in either list: typed straight into the Sanger or
+                     RT-qPCR tab. This workbook establishes nothing about it. */
+function guideWords(sp,fr){
+  if(!sp) return {label:"sgRNA",value:fr
+    ? "source non enregistrée pour ces amorces — voir la feuille de l'analyse"
+    : "source not recorded for these primers — see the analysis sheet"};
+  const fin=(S.final||[]).find(g=>g.spacer===sp)||null;
+  const cand=fin?null:((S.guides||[]).find(g=>g.spacer===sp)||null);
+  const g=fin||cand;
+  const seq=(g&&g.needG?"g":"")+sp;
+  const pam=g&&g.pam?" (PAM "+g.pam+")":"";
+  if(fin&&fin.finalRank)
+    return {label:(fr?"sgRNA n° ":"sgRNA #")+fin.finalRank,value:seq+pam};
+  if(fin) return {label:"sgRNA",value:seq+pam+(fr
+    ? " — ÉCARTÉ par le fichier CRISPOR"+(fin.gateFail?" ("+fin.gateFail+")":"")
+      +" : ne pas commander sans avoir lu la feuille des guides écartés"
+    : " — REJECTED by the CRISPOR file"+(fin.gateFail?" ("+fin.gateFail+")":"")
+      +": do not order without reading the rejected-guides sheet")};
+  if(cand) return {label:"sgRNA",value:seq+pam+(fr
+    ? " — candidat non classé : aucun fichier CRISPOR n'a été lu, la spécificité hors cible n'est pas évaluée"
+    : " — unranked candidate: no CRISPOR file has been read, off-target specificity is not assessed")};
+  return {label:"sgRNA",value:sp+(fr
+    ? " — spacer saisi à la main, absent du classement : ce classeur n'établit pas sa spécificité"
+    : " — hand-entered spacer, absent from the ranking: this workbook does not establish its specificity")};
+}
+
 /* What the Summary was missing: the three sequences you actually order.
    It named the gene, the exon and the nuclease and stopped there, so a reader
    opening the workbook had to go through three other sheets to find the guide
    and its two primer pairs. Reported: "dans l'onglet résumé, indique uniquement
    le sgRNA n1, la première paire Sanger associée et l'amorce PCR associée."
-   ONLY those: guide n° 1, Sanger pair 1, RT-qPCR pair 1 - not the full lists,
-   which keep their own sheets.
-   The guide each design was built from is stated rather than assumed: the
-   export question now lets the reader design from any ranked guide, so the
-   pairs below do not necessarily come from n° 1, and a summary that implied
-   they did would be wrong on exactly the workbooks where it matters. */
+
+   And then it named the WRONG guide. It printed whichever guide was ranked
+   first and appended, to the forward primer, " — designed from X, not from
+   sgRNA n° 1". So the one block headed À COMMANDER listed a guide and two
+   primer pairs that validate a different guide, and a reader ordering the
+   block as printed ordered reagents for two experiments and could run
+   neither. The reader chooses the guide - in the export question, or by
+   typing a spacer straight into a tab - so the block now names the guide the
+   designs actually REST ON, with its rank, and says so when the two designs
+   rest on different guides. Found by an outside review, reported by the user:
+   "the sgRNA chosen by the user if not the first one should be listed in the
+   first sheet in the to order section."
+
+   Primers designed from guide n° 3 are not thereby useless for guide n° 1 -
+   an amplicon can bracket both cuts - but nothing here has checked that, and
+   a sheet must not imply a compatibility it has not established. */
 function summarySequences(fr){
   const out=[];
+  const P=S.primers, Q=S.qpcr;
+  const pOk=!!(P&&P.picked&&P.picked.length);
+  const qOk=!!(Q&&Q.picked&&Q.picked.length);
+  const pSp=pOk?(P.spacer||""):null;
+  const qSp=qOk?(Q.spacer||""):null;
   /* The fallback used to fire whenever nothing was ranked, which covers two
      opposite states: CRISPOR has not been run yet, or it ran and rejected
      every candidate. In the second the workbook printed, under "TO ORDER", a
@@ -41,29 +91,58 @@ function summarySequences(fr){
      review. assessed() is the discriminator: S.final is written only once a
      file has been read. */
   const ranked=(S.final||[]).find(x=>x.finalRank===1)||null;
-  const g1=ranked||(assessed()?null:(S.guides||[]).find(x=>!x.fails.length))||null;
   const noneLeft=!ranked&&assessed();
-  const P=S.primers, Q=S.qpcr;
-  if(!g1&&!noneLeft&&!(P&&P.picked&&P.picked.length)&&!(Q&&Q.picked&&Q.picked.length)) return out;
+  const fallback=ranked||(assessed()?null:(S.guides||[]).find(x=>!x.fails.length))||null;
+  if(!pOk&&!qOk&&!fallback&&!noneLeft) return out;
+
   out.push([],[fr?"À COMMANDER":"TO ORDER",""]);
-  if(g1) out.push([fr?"sgRNA n° 1":"sgRNA #1",(g1.needG?"g":"")+g1.spacer+" ("+(fr?"PAM ":"PAM ")+g1.pam+")"]);
-  /* Said rather than left blank: an empty line here reads as an oversight,
-     and the reader goes looking for the guide in another sheet. */
-  else if(noneLeft) out.push([fr?"sgRNA":"sgRNA",
-    fr?"aucun — le fichier CRISPOR a écarté tous les candidats de cet exon. Voir la feuille des guides pour la raison de chacun."
-      :"none — the CRISPOR file rejected every candidate in this exon. See the guides sheet for the reason against each."]);
-  const note=(sp)=>(g1&&sp&&sp!==g1.spacer)
-    ? (fr?" — dessinée depuis "+sp+", pas depuis le sgRNA n° 1":" — designed from "+sp+", not from sgRNA #1")
-    : "";
-  if(P&&P.picked&&P.picked.length){
-    const p=P.picked[0], suf=note(P.spacer);
-    out.push([fr?"Paire Sanger n° 1 — FORWARD":"Sanger pair #1 — FORWARD",p.F.seq+suf],
-             [fr?"Paire Sanger n° 1 — REVERSE":"Sanger pair #1 — REVERSE",p.R.seq]);
-  }
-  if(Q&&Q.picked&&Q.picked.length){
-    const p=Q.picked[0], suf=note(Q.spacer);
-    out.push([fr?"Paire RT-qPCR n° 1 — FORWARD":"RT-qPCR pair #1 — FORWARD",p.F.seq+suf],
-             [fr?"Paire RT-qPCR n° 1 — REVERSE":"RT-qPCR pair #1 — REVERSE",p.R.seq]);
+
+  /* A design carries its own gene and assembly. The per-analysis sheets warn
+     when they are not the project's; that warning never reached the Summary,
+     which is the sheet an order is copied from - and a workbook whose Summary
+     says TP53 could list CFTR primers under À COMMANDER. */
+  const odd=R=>{
+    const bad=[], pg=(S.cfg&&S.cfg.gene)||"", pa=(S.cfg&&S.cfg.species)||"";
+    if(R&&R.gene&&pg&&R.gene!==pg) bad.push((fr?"le gène ":"gene ")+R.gene);
+    if(R&&R.species&&pa&&R.species!==pa) bad.push((fr?"l'assemblage ":"assembly ")+R.species);
+    return bad.length?(fr?"ATTENTION : conçues sur "+bad.join(" et ")+", pas "+(bad.length>1?"ceux":"celui")+" du projet ("+pg+(pa?", "+pa:"")+")"
+                         :"WARNING: designed on "+bad.join(" and ")+", not the project's ("+pg+(pa?", "+pa:"")+")"):"";
+  };
+  const sangerRows=()=>[
+    [fr?"Paire Sanger n° 1 — FORWARD":"Sanger pair #1 — FORWARD",P.picked[0].F.seq],
+    [fr?"Paire Sanger n° 1 — REVERSE":"Sanger pair #1 — REVERSE",P.picked[0].R.seq]];
+  const qpcrRows=()=>[
+    [fr?"Paire RT-qPCR n° 1 — FORWARD":"RT-qPCR pair #1 — FORWARD",Q.picked[0].F.seq],
+    [fr?"Paire RT-qPCR n° 1 — REVERSE":"RT-qPCR pair #1 — REVERSE",Q.picked[0].R.seq]];
+  const none=k=>[k,fr?"non conçue":"not designed"];
+  const SANGER=fr?"Paire Sanger":"Sanger pair", QPCR=fr?"Paire RT-qPCR":"RT-qPCR pair";
+  const push=rows=>rows.forEach(r=>out.push(r));
+  const say1=w=>{ if(w) out.push([fr?"ATTENTION":"WARNING",w]); };
+
+  if(pOk&&qOk&&pSp!==qSp){
+    /* Two designs, two guides. Printed as two groups and not as one list:
+       ordering both guides does not make one experiment, it makes two
+       half-ordered ones. */
+    out.push([fr?"ATTENTION":"WARNING",fr
+      ? "les amorces Sanger et les amorces RT-qPCR n'ont pas été dessinées depuis le même guide. Ce sont deux conceptions distinctes : commander les deux guides ne fait pas une expérience, il en fait deux."
+      : "the Sanger primers and the RT-qPCR primers were not designed from the same guide. These are two separate designs: ordering both guides does not make one experiment, it makes two."]);
+    const a=guideWords(pSp,fr); out.push([a.label,a.value]); say1(odd(P)); push(sangerRows());
+    const b=guideWords(qSp,fr); out.push([b.label,b.value]); say1(odd(Q)); push(qpcrRows());
+  }else if(pOk||qOk){
+    const w=guideWords(pOk?pSp:qSp,fr);
+    out.push([w.label,w.value]);
+    say1(odd(pOk?P:Q)); if(pOk&&qOk&&odd(Q)!==odd(P)) say1(odd(Q));
+    push(pOk?sangerRows():[none(SANGER)]);
+    push(qOk?qpcrRows():[none(QPCR)]);
+  }else if(noneLeft){
+    /* Said rather than left blank: an empty line here reads as an oversight,
+       and the reader goes looking for the guide in another sheet. */
+    out.push([fr?"sgRNA":"sgRNA",fr
+      ? "aucun — le fichier CRISPOR a écarté tous les candidats de cet exon. Rien à commander : la feuille des guides écartés donne la raison de chacun."
+      : "none — the CRISPOR file rejected every candidate in this exon. Nothing to order: the rejected-guides sheet gives the reason against each."]);
+  }else{
+    const w=guideWords(fallback.spacer,fr);
+    out.push([w.label,w.value],none(SANGER),none(QPCR));
   }
   return out;
 }

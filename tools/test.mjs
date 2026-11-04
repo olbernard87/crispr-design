@@ -3820,6 +3820,14 @@ G("Step 4 refuses our own export, because its name invited the mistake");
     ok(`...and the detector still recognises it`,
        ownExport(hdrFor(nuc,"fr").join("\t")));
   });
+  /* The PAM motif beside it did NOT follow the nuclease: the column was
+     headed "PAM NGG" on all seven, which names the wrong motif on six of
+     them, and on Cas12a puts it on the wrong side of the spacer as well. */
+  [["wt","NGG","3'"],["sa","NNGRRT","3'"],["cas12a","TTTV","5'"]].forEach(([nuc,pam,side])=>{
+    const cell=hdrFor(nuc,"en").find(c=>/^PAM /.test(c));
+    ok(`the ${nuc} header states its own ${pam} PAM, on the right side`,
+       cell===`PAM ${pam} ${side} of the spacer — DO NOT ORDER`,String(cell));
+  });
   Object.assign(ST2,keep);
   ok("so is the provenance stamp, whatever the header says",
      ownExport("anything at all\nCRISPOR + crispr-design.fr"));
@@ -8156,8 +8164,17 @@ G("a ranking that rejected everything is not a ranking that has not run");
     ST.lang="en"; ST.cfg={gene:"TP53",species:"hg38"}; ST.primers=null; ST.qpcr=null; ST.exc=null;
     /* Before any file: the fallback is right, and stays. */
     ST.guides=[guide]; ST.final=[];
-    ok("before a CRISPOR file, assessed() is false and the fallback stands",
-       assessed()===false&&/sgRNA #1/.test(sum())&&sum().includes(SPACER),sum().slice(-200));
+    /* The fallback still offers the spacer - it is the only one there is -
+       but it used to be printed under the very same words as a ranked guide,
+       "sgRNA #1", so a reader ordered it believing an off-target assessment
+       stood behind the number. Passing the sequence gates is not an
+       off-target assessment. Found by an outside review. */
+    ok("before a CRISPOR file, assessed() is false and the fallback still offers the spacer",
+       assessed()===false&&sum().includes(SPACER),sum().slice(-200));
+    ok("...but it is not dressed as a ranked choice",
+       !/sgRNA #\d/.test(sum()),sum().slice(-260));
+    ok("...and the sheet says the specificity has not been assessed",
+       /specificity is not assessed/.test(sum()),sum().slice(-260));
     /* After a file that rejected everything: assessed() is true, and the
        spacer must not appear as something to order. */
     ST.final=[{spacer:SPACER,pam:"AGG",gateFail:"G1",cfd:10,S:0,strand:"+",gc:50,cut:100,fails:[],warns:[]}];
@@ -8180,6 +8197,105 @@ G("a ranking that rejected everything is not a ranking that has not run");
      (sc.match(/assessed\(\)/g)||[]).length);
   ok("...in both of its fallbacks, the candidate list and the run list",
      (sc.match(/assessed\(\)/g)||[]).length>=2);
+}
+
+G("an NMD assessment that did not run is not exported as a clean result");
+/* Found by an outside review. The base-editing sheet printed "ok" both when
+ * the exon carries no NMD risk AND when no exon row could be found for the
+ * hit at all - `(h.exonRow && h.exonRow.nmdRisk) ? "risk" : "ok"`. The two
+ * are opposite states: one is a prediction, the other is the absence of one,
+ * and the reader cannot tell them apart in the file. */
+{
+  const {S:ST}=await import("../js/core/state.js");
+  const {sheetFor}=await import("../js/io/export.js");
+  const keep={base:ST.base,lang:ST.lang};
+  const hit=row=>({spacer:"ACGTACGTACGTACGTACGT",pam:"AGG",strand:"+",pos:5,
+                   bystanders:[],label:"stop",aa:"Q61*",exon:4,gc:50,needG:false,exonRow:row});
+  try{
+    ST.lang="en";
+    ST.base={gene:"TP53",species:"hg38",chrom:"chr17",ref:"NM_000546",strat:"stop",
+             editor:"cbe",editorName:"BE4max",window:[4,8],pamKind:"NGG",nCand:12,
+             hits:[hit({n:4,nmdRisk:false}),hit({n:4,nmdRisk:true}),hit(undefined)]};
+    const rows=sheetFor("base").aoa;
+    const head=rows.find(r=>r[0]==="#");
+    const col=head.indexOf("NMD risk");
+    const body=rows.slice(rows.indexOf(head)+1);
+    ok("the base-editing sheet has an NMD column",col>0,head.join(" | "));
+    ok("an exon carrying no NMD risk reads ok",body[0][col]==="ok",String(body[0][col]));
+    ok("...one in the escape zone reads risk",body[1][col]==="risk",String(body[1][col]));
+    ok("...and one whose exon was never found says so, instead of ok",
+       body[2][col]==="not assessed",String(body[2][col]));
+  } finally { Object.assign(ST,keep); }
+}
+
+G("the order block names the guide the designs actually rest on");
+/* Reported: "the sgRNA chosen by the user if not the first one should be
+ * listed in the first sheet in the to order section." The block printed
+ * whichever guide was ranked first and appended, to the forward primer, a
+ * note that the pair had come from somewhere else - so the one sheet headed
+ * A COMMANDER listed a guide and two primer pairs belonging to two different
+ * experiments, and a reader who ordered the block as printed could run
+ * neither. Confirmed by an outside review, which added the cases below. */
+{
+  const {S:ST}=await import("../js/core/state.js");
+  const {projectSheets:PS}=await import("../js/io/project.js");
+  const keep={cfg:ST.cfg,primers:ST.primers,qpcr:ST.qpcr,exc:ST.exc,final:ST.final,guides:ST.guides,lang:ST.lang};
+  const P=s0=>({seq:s0,tm:60,gc:50,run:2,clamp:true,ok:true});
+  const A="AAAACCCCGGGGTTTTACGT", B="TTTTGGGGCCCCAAAATGCA", X="GGGGTTTTAAAACCCCTGCA";
+  const rank=(sp,r)=>({spacer:sp,pam:"AGG",finalRank:r,needG:false,S:70,strand:"+",
+                       gc:50,cut:100,fails:[],warns:[]});
+  const sang=sp=>({gene:"TP53",species:"hg38",spacer:sp,pol:"q5",
+    picked:[{F:P("ACGTGGCATTACCGAGTTCA"),R:P("TCAGGTTACCAGCATTGCAC"),
+             amp:500,toCut:200,independent:true}]});
+  const qp=sp=>({gene:"TP53",species:"hg38",spacer:sp,chem:"sybr",
+    picked:[{F:P("CCATGGTACCGATTACGGTA"),R:P("GGTACCATGGCTTAACCGTA"),amp:120,
+             J:{leftExon:4,rightExon:5},spanning:true,gBlock:true,run3:0,dCut:30,
+             independent:true}]});
+  const sum=()=>{ const sh=PS().find(x=>/Résumé|Summary/.test(x.name));
+    const t=sh?sh.aoa.map(r=>r.join(" | ")).join("\n"):"";
+    return t.slice(t.indexOf("TO ORDER")); };
+  try{
+    ST.lang="en"; ST.cfg={gene:"TP53",species:"hg38"}; ST.guides=[]; ST.exc=null;
+    ST.final=[rank(A,1),rank(B,2),rank(X,3)];
+
+    /* Both designs built from the third-ranked guide. */
+    ST.primers=sang(X); ST.qpcr=qp(X);
+    let t=sum();
+    ok("the guide the designs rest on is the one offered",
+       t.includes("sgRNA #3 | "+X),t);
+    ok("...and the top-ranked guide is not offered in its place",
+       !/sgRNA #1/.test(t),t);
+    ok("...and the apology that used to ride on the primer row is gone",
+       !/not from sgRNA/.test(t),t);
+
+    /* Two designs on two guides. Ordering both buys half of each. */
+    ST.qpcr=qp(A); t=sum();
+    ok("two designs on two guides are not printed as one order",
+       /WARNING/.test(t)&&/two separate designs/.test(t),t);
+    ok("...and each guide is printed beside its own assay",
+       t.indexOf("sgRNA #3")>=0&&t.indexOf("sgRNA #1")>t.indexOf("sgRNA #3"),t);
+
+    /* A spacer typed into the tab by hand belongs to no ranking at all. */
+    ST.qpcr=null; ST.primers=sang("CACACACACACACACATTTT"); t=sum();
+    ok("a hand-entered spacer is not quietly swapped for the top-ranked guide",
+       /hand-entered spacer/.test(t)&&!/sgRNA #1/.test(t),t);
+    ok("...and the assay that was never designed says so, rather than vanishing",
+       /RT-qPCR pair \| not designed/.test(t),t);
+
+    /* Primers designed before the CRISPOR file threw their guide out. */
+    ST.final=[{spacer:X,pam:"AGG",gateFail:"G1",cfd:10,S:0,strand:"+",gc:50,
+               cut:100,fails:[],warns:[]}];
+    ST.primers=sang(X); t=sum();
+    ok("a guide the CRISPOR file rejected is marked as rejected where it is offered",
+       /REJECTED by the CRISPOR file/.test(t)&&/G1/.test(t),t);
+
+    /* The gene warning the per-analysis sheets carry now reaches the one
+       block an order is copied from. */
+    ST.final=[rank(X,3)]; ST.primers=sang(X); ST.primers.gene="CFTR"; ST.qpcr=null;
+    t=sum();
+    ok("a design built on another gene says so in the order block itself",
+       /WARNING/.test(t)&&/CFTR/.test(t),t);
+  } finally { Object.assign(ST,keep); }
 }
 
 G("every sheet of the project workbook names the gene it is about");
