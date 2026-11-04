@@ -36,7 +36,7 @@ import {revLookup} from "./tabs/guide.js";
 import {designPrime} from "./tabs/prime.js";
 import {designPrimers} from "./tabs/primers.js";
 import {designQpcr, verifyPrimers} from "./tabs/qpcr.js";
-import {renderExons, renderFinal, renderGateTable, renderGuides} from "./ui/render.js";
+import {renderCrispor, renderExons, renderFinal, renderGateTable, renderGuides} from "./ui/render.js";
 import {SORT} from "./ui/sort.js";
 import {askCheck} from "./ui/gate.js";
 import {initSteps} from "./ui/steps.js";
@@ -440,8 +440,15 @@ wireGeneMemory();
 /* tableRows is here for the same reason S is: it is what the Export button
    calls, so a harness that reads it is reading the workbook the user gets
    rather than a reconstruction of it. */
+/* renderCrispor is here so a harness can REDRAW the panel, which is the
+   second half of a defect found by an outside review: the markup rebuilds
+   the textarea empty, so a redraw used to leave the page announcing a loaded
+   file over nothing. Driving it from a button would mean choosing one of the
+   several things that happen to redraw it; calling the renderer names the
+   thing being tested. */
 window.__crisprDesign = { S, chooseExon, runGene, designPrime, designPrimers, designQpcr,
-                          designBase, designExcision, revLookup, tableRows, METHOD_IDS };
+                          designBase, designExcision, revLookup, tableRows, METHOD_IDS,
+                          renderCrispor };
 
 /* ---------- boot ---------- */
 /* This runs at line ~440 of this file, which is to say LAST - after every

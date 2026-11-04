@@ -42,7 +42,15 @@ export async function loadCrisporFile(file){
        wrong table sitting in the box ready to be parsed by hand - the same
        reason our own export is refused on this line. */
     if(offtargetExport(txt)){ say("st4",(fr)=>F().slotOt,true); return; }
+    /* Kept in STATE as well as in the box. The textarea was the only copy of
+       a loaded file's table until the panel was redrawn - which rebuilds it
+       empty - so after any redraw the page still announced "Loaded:
+       guides.xls" over an empty box, and "Compute ranking" read nothing.
+       Found by an outside review. renderCrispor restores the box from here.
+       S.guidesRaw is also what the exon-floor control re-ranks from, so the
+       two uses now have one source instead of a DOM value and a copy. */
     const box=$("crisporIn"); if(box) box.value=txt;
+    S.guidesRaw=txt;
     S.fileGuides=file.name;
     showLoadedFiles();
     say("st4",(fr)=>F().fileReady(file.name));
@@ -183,7 +191,14 @@ export function parseCrispor(rawIn){
         const near=(mm[0]||0)+(mm[1]||0)+(mm[2]||0);
         if(near>0){ gateFail="G1"; why.push({k:"mm",v:near,d:mm.slice(0,3)}); }
       }
-      else if(!unverified) unverified="MM";
+      /* One slot, two independent facts. `else if(!unverified)` meant that a
+         table missing BOTH the CFD and the per-mismatch breakdown was filed
+         as "CFD": the first gap won the slot and the second vanished, and
+         the verdict then opened with "No off-target at 0, 1 or 2 mismatches"
+         over a row that carried no mismatch evidence at all - a false
+         reassurance about the half of G1 that decides whether the guide cuts
+         anywhere else. Found by an outside review. BOTH says both. */
+      else unverified = unverified==="CFD" ? "BOTH" : "MM";
     }
     return Object.assign({},g,{cfd,mit,rs2,oofFinal,mm,offTotal,exonN,exonGenes,exonHits,exonWorst,gateFail,unverified,notScored,why});
   });

@@ -36,7 +36,14 @@ function dropForeignDesigns(gene){
    The read date belongs to the catalogue fetched below, not to the gene that
    was on screen a moment ago, and the same is true of every other line here:
    none of them describes the gene now being searched for. */
+/* Which call to chooseExon owns the screen. Bumped by chooseExon itself and
+   by clearGeneModel, so a request in flight for the previous exon - or for a
+   gene that has since been cleared - cannot write its answer into S when it
+   finally lands. See the comment in chooseExon for what that cost. */
+let exonRun=0;
+
 function clearGeneModel(){
+  exonRun++;
   S.busy=false;
   S.exon=null; S.guides=[]; S.final=[];
   S.seq=null; S.seqStart=0;
@@ -172,7 +179,25 @@ export async function runGene(){
 export async function chooseExon(n){
   const e=S.exons.find(x=>x.n===n);
   if(!e) return;
-  S.exon=e;renderExons();
+  /* WHICH call to this function is the current one.
+     Clearing the state before the await stops the PREVIOUS result being left
+     on screen; it does nothing about the previous REQUEST, which is still in
+     flight and still holds a reference to S. Click exon 1, click exon 2,
+     and if exon 1's sequence comes back last it is written over exon 2's -
+     measured against this function with controlled promises: S.exon.n is 2,
+     S.seqStart and S.seq are exon 1's, and every panel then labels exon 1's
+     bases as exon 2. UCSC answers in a few hundred milliseconds and exons
+     are a row of buttons, so two clicks inside one response are ordinary.
+     Found by an outside review.
+     The context callback had a narrower guard of the same shape,
+     `S.seqStart!==start`, which a change of ASSEMBLY defeats: hg38 and hg19
+     windows can share a numeric start, and the hg38 annotation was then
+     applied to hg19 guides. A counter answers both, because it identifies
+     the call and not the coordinates. clearGeneModel bumps it too, so a
+     pending exon fetch cannot write into a gene that has been cleared. */
+  const run=++exonRun;
+  const mine=()=>run===exonRun;
+  S.exon=e;
   /* S.seq and S.seqStart go with the guides. They describe the exon that was
      loaded, and from here on S.exon describes a different one - so leaving
      them is not a stale cache, it is a mislabel: the sequence box would
@@ -182,13 +207,29 @@ export async function chooseExon(n){
      Cleared BEFORE the await, because the await is where it fails. The
      guard in renderCrispor only ever fired on the very first exon of a
      session until this line existed - S.seq was assigned once and never
-     unset, so every later failure walked straight past it. */
-  S.guides=[];S.final=[];S.seq=null;S.seqStart=0;renderFinal();
+     unset, so every later failure walked straight past it.
+     The CRISPOR upload and the nuclease scan are cleared here too. They used
+     to be cleared further down, on the success path only, so a failed exon
+     switch kept the previous exon's file names and counts - and the clearing
+     sat AFTER the fetch even on success, which is the same window the stale
+     writes above live in. Off-target data belongs to one exon, and so does
+     the claim that it is loaded. */
+  S.guides=[];S.final=[];S.seq=null;S.seqStart=0;S.ctx=null;S.nucScan=null;
+  S.offt=null;S.guidesRaw=null;S.fileGuides=null;S.fileOfft=null;
+  SORT.guide=null;SORT.final=null;
+  /* Five panels, five owners - the same rule clearGeneModel follows, and for
+     the same reason. renderExons alone ran here, so renderMap was never
+     called with the new selection and the old sequence: the map drew exon 2
+     as chosen above exon 1's guide rows and exon 1's FASTA, copy button and
+     all. Each in its own try, so one throwing cannot leave the rest stale. */
+  [renderExons,renderFinal,renderGuides,renderMap,renderCrispor]
+    .forEach(fn=>{ try{ fn(); }catch(err){ setTimeout(()=>{throw err;},0); } });
   try{
     say("st2",(fr)=>F().seq);
     const pad=EXON_PAD;
     const start=Math.max(0,e.start-pad), end=e.end+pad;
     const j=await jget("/getData/sequence",{genome:S.cfg.species,chrom:S.ref.chrom,start,end});
+    if(!mine()) return;            // a later exon, or another gene, owns the screen now
     S.seq=String(j.dna||"").toUpperCase();S.seqStart=start;
     say("st2",(fr)=>F().scan);
     const cs=Math.max(e.start,S.ref.cdsStart), ce=Math.min(e.end,S.ref.cdsEnd);
@@ -212,7 +253,7 @@ export async function chooseExon(n){
        must not hold the design hostage. The table redraws when it lands. */
     S.ctx=null;
     fetchContext(S.cfg.species,S.ref.chrom,start,end).then(ctx=>{
-      if(S.seqStart!==start) return;              // user moved on to another exon
+      if(!mine()) return;          // user moved on, to another exon OR another gene
       S.ctx=ctx;
       S.guides.forEach(g=>annotate(g,ctx,(S.cfg&&S.cfg.nuc)||"wt"));
       renderGuides();
@@ -233,14 +274,11 @@ export async function chooseExon(n){
       return {key:k,label:NUCLEASES[k].label,pam:NUCLEASES[k].pam,
               total:h2.length,passing,note:NUCLEASES[k].note};
     });
-    /* The NAMES go with the data. Clearing one and not the other left the
-       zones announcing "Chargé : guides_hmmr.xls" over an empty textarea and
-       a null S.offt, so the page said the files were loaded and the ranking
-       answered "aucune colonne reconnue" - reported after switching exon and
-       back. Off-target data belongs to one exon only; so does the claim that
-       it is there. */
-    S.offt=null; S.guidesRaw=null; S.fileGuides=null; S.fileOfft=null;
-    SORT.guide=null; SORT.final=null;
+    /* The NAMES go with the data - cleared at the top of this function now,
+       with everything else the previous exon owned, rather than here on the
+       success path alone. They used to announce "Chargé : guides_hmmr.xls"
+       over an empty textarea and a null S.offt, so the page said the files
+       were loaded and the ranking answered "aucune colonne reconnue". */
     const kept=hits.filter(g=>!g.fails.length).length;
     say("st2",(fr)=>F().exonSel(e.n,e.cl));
     if(!kept){say("st3",(fr)=>F().noGuide,true);renderGuides();setStep(3);return;}
@@ -253,6 +291,7 @@ export async function chooseExon(n){
        message saying why, which must stay in view. */
     toggleStep($("s3"),false);
   }catch(err){
+    if(!mine()) return;            // the failure belongs to an exon nobody is looking at
     say("st2",(fr)=>F().net+" ("+err.message+")",true);
     /* Redraw step 4. Nothing on the failure path touched it, so it kept the
        markup of the exon that loaded LAST - a complete, plausible CRISPOR

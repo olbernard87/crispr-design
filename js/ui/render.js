@@ -226,7 +226,21 @@ export function renderGuides(){
   const body=shown.map(g=>{
     // Failures delete a guide, warnings only mark it: both have to be visible,
     // or a demoted criterion silently becomes no criterion at all.
+    /* ONE tooltip per CRITERION, not one per severity. The branch read
+       `f==="GC!"` and gave everything else the ordinary GC explanation, so a
+       T4 chip - the Pol III terminator warning, raised only under U6 - was
+       explained as "GC of 55 %, outside the comfortable band", which is the
+       wrong criterion AND a false statement about the number it quotes. The
+       reader clicks the chip precisely because they want to know what it
+       means. Found by an outside review. gates() raises exactly three kinds
+       here: T<n>, GC and GC!. */
     const wc=(g.warns||[]).map(f=>{
+      if(/^T\d+$/.test(f)){
+        const t=+f.slice(1);
+        return `<span class="chip c-warn" data-tip="${esc(fr
+          ? `Suite de ${t} T consécutifs dans le spacer. Sous promoteur U6 c'est un signal de terminaison de l'ARN polymérase III : la transcription du sgRNA peut s'arrêter dans le spacer, et l'ARN tronqué ne guide rien. ${T_RUN_WARN} T avertissent, ${T_RUN_FAIL} éliminent — entre les deux la terminaison est partielle et le rendement baisse sans disparaître. En RNP ou en ARNm la question ne se pose pas : le sgRNA est synthétisé, pas transcrit, et ce guide ne porterait aucun avertissement.`
+          : `Run of ${t} consecutive T in the spacer. Under a U6 promoter that is an RNA polymerase III termination signal: transcription of the sgRNA can stop inside the spacer, and the truncated RNA guides nothing. ${T_RUN_WARN} T warn, ${T_RUN_FAIL} eliminate — in between, termination is partial and yield drops without disappearing. With RNP or mRNA delivery the question does not arise: the sgRNA is synthesised, not transcribed, and this guide would carry no warning at all.`)}" tabindex="0">${f}</span>`;
+      }
       const sev=f==="GC!";
       return `<span class="chip ${sev?"c-fail":"c-warn"}" data-tip="${esc(sev
         ? (fr?`GC de ${g.gc.toFixed(0)} %, hors de ${GC_SEVERE[0]}–${GC_SEVERE[1]} %. À ce niveau l'hybridation du spacer est mauvaise en soi : trop bas il ne tient pas sur sa cible, trop haut il tient partout. Ce guide n'est pas éliminé — aucun seuil publié ne justifie de le supprimer — mais il part avec un handicap qu'un bon score RS2 ne compense pas. Si tous les guides de cet exon sont dans ce cas, changez d'exon.`
@@ -403,6 +417,12 @@ export function renderCrispor(){
      already imports this module, so the reverse import would be a cycle. */
   {const fr2=fr, nm=(id,v)=>{const e=$(id); if(!e)return; e.textContent=v?(fr2?"Chargé : ":"Loaded: ")+v:""; e.hidden=!v;};
    nm("guidesFileName",S.fileGuides); nm("otFileName",S.fileOfft);}
+  /* The box is rebuilt empty by the markup above, so a redraw used to leave
+     the page announcing a loaded file over nothing, with "Compute ranking"
+     reading an empty string. The table is in state now and is put back.
+     Found by an outside review, which noted the comments already admitted a
+     redraw would empty the input and nothing had been done about it. */
+  {const box=$("crisporIn"); if(box&&S.guidesRaw) box.value=S.guidesRaw;}
   $("cpFasta").onclick=e=>copy(fasta,"st4",e.currentTarget);
   /* The button means "rank it with what the form says NOW". How many guides
      to propose is a presentation choice - it decides which rows read
@@ -454,8 +474,15 @@ export function renderCrispor(){
 
 /* Why this guide carries this verdict, in words, with its own numbers.
    Built per row rather than looked up in TIP: the whole point is the values.
-   Attribute-escaped by `att` at the call site. */
-function verdictWhy(g,fr){
+   Attribute-escaped by `att` at the call site.
+   Exported so the SENTENCE is asserted against this function rather than
+   against a copy of it. An outside review found it claiming "no off-target
+   at 0, 1 or 2 mismatches" for a row that carried no mismatch evidence, and
+   nothing in the suite could have said so: the suite's own header counts
+   nine blocks that re-implement production logic because it was not
+   exported, and that is how the minus-strand cut survived five
+   implementations. */
+export function verdictWhy(g,fr){
   const n=S.cfg.n;
   if(g.notScored) return fr
     ? "Ce spacer n'apparaît pas dans le tableau CRISPOR collé, donc sa spécificité n'a jamais été mesurée. Ce n'est pas un rejet, c'est une absence de donnée : collez le tableau CRISPOR complet pour le départager."
@@ -490,10 +517,20 @@ function verdictWhy(g,fr){
      off-target at 0, 1 or 2 mismatches" is not a result — it is an untested
      half of G1, and asserting it would be the worst kind of false reassurance. */
   const cfdTxt=g.cfd==null?"—":g.cfd.toFixed(0);
-  const pass=g.unverified==="MM"
+  /* Read from the DATA, not from the one-word summary. The summary had a
+     single slot for two independent gaps, so a table missing both filed as
+     "CFD" and this sentence then opened with "No off-target at 0, 1 or 2
+     mismatches" over a row carrying no mismatch evidence at all. The slot
+     now says BOTH; this branches on g.cfd and g.mm regardless, because the
+     evidence for each half of the claim is the field that half is about. */
+  const noCfd=g.cfd==null, noMm=!g.mm;
+  const pass=(noCfd&&noMm)
+    ? (fr?`Ni le score CFD ni le détail par nombre de mismatches ne figurent dans le tableau collé : AUCUNE des deux conditions de G1 n'a pu être vérifiée pour ce guide. Il est classé sur son efficacité prédite seule, ce qui ne dit rien de ce qu'il coupe ailleurs dans le génome. Chargez les deux fichiers de CRISPOR avant de commander.`
+         :`Neither the CFD score nor the per-mismatch breakdown is in the pasted table: NEITHER of G1's two conditions could be checked for this guide. It is ranked on predicted efficiency alone, which says nothing about what it cuts elsewhere in the genome. Load both CRISPOR files before ordering.`)
+    : noMm
     ? (fr?`Passe la seule moitié de G1 vérifiable ici : spécificité CFD ${cfdTxt} (seuil ${CFD_MIN}). Le détail par nombre de mismatches manque dans le tableau collé, donc l'absence d'off-target proche n'est pas établie — chargez le fichier Off-targets de CRISPOR pour la contrôler.`
          :`Passes the only half of G1 that can be checked here: CFD specificity ${cfdTxt} (threshold ${CFD_MIN}). The per-mismatch breakdown is missing from the pasted table, so the absence of close off-targets is not established — load CRISPOR's Off-targets file to check it.`)
-    : g.unverified==="CFD"
+    : noCfd
     ? (fr?`Aucun off-target à 0, 1 ou 2 mismatches. En revanche le score CFD manque dans le tableau collé, donc cette moitié de G1 n'est pas vérifiée.`
          :`No off-target at 0, 1 or 2 mismatches. The CFD score, however, is missing from the pasted table, so that half of G1 is unverified.`)
     : (fr?`Passe les deux conditions du critère G1 : spécificité CFD ${cfdTxt} (seuil ${CFD_MIN}) et aucun off-target à 0, 1 ou 2 mismatches.`

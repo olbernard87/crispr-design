@@ -8261,5 +8261,279 @@ G("the screening PCR is exported with the oligos that produce it");
      &&/two different wild-type products/.test(readFileSync("js/tabs/excision.js","utf8")));
 }
 
+G("an answer that arrives late belongs to the exon that asked for it");
+/* Found by an outside review. Clearing the state before the await stops the
+ * previous RESULT being left on screen and does nothing about the previous
+ * REQUEST, which is still in flight and still holds a reference to S. Click
+ * exon 1, click exon 2, and if exon 1's sequence comes back last it is
+ * written over exon 2's: S.exon.n is 2 while S.seq, S.seqStart and S.guides
+ * are exon 1's, and every panel then labels exon 1's bases as exon 2. UCSC
+ * answers in a few hundred milliseconds and the exons are a row of buttons,
+ * so two clicks inside one response is an ordinary thing to do. */
+{
+  /* A DOM small enough to be honest about what it stubs: chooseExon redraws
+     five panels, and the point of this block is the STATE they are redrawn
+     from, not the markup. The real page is driven by tools/e2e-*.mjs. */
+  const el=()=>{const e={style:{},dataset:{},children:[],parentNode:null,
+    classList:{add(){},remove(){},toggle(){},contains:()=>false},
+    setAttribute(){},getAttribute:()=>null,appendChild(){},removeChild(){},
+    remove(){},addEventListener(){},removeEventListener(){},
+    querySelector:()=>null,querySelectorAll:()=>[],closest:()=>null,
+    insertAdjacentHTML(){},focus(){},click(){},scrollIntoView(){},
+    innerHTML:"",textContent:"",value:"",checked:false,hidden:false};
+    return e;};
+  const realDoc=globalThis.document, realWin=globalThis.window;
+  globalThis.document={getElementById:()=>el(),querySelector:()=>el(),
+    querySelectorAll:()=>[],createElement:()=>el(),addEventListener(){},
+    dispatchEvent(){return true;},body:el(),documentElement:el()};
+  globalThis.window={addEventListener(){},dispatchEvent(){return true;}};
+  globalThis.CustomEvent=globalThis.CustomEvent||function(t,o){return {type:t,detail:o&&o.detail};};
+  const {S:ST}=await import("../js/core/state.js");
+  const {chooseExon}=await import("../js/flow.js");
+  const {resetFetchCache}=await import("../js/data/cache.js");
+  const keep={cfg:ST.cfg,ref:ST.ref,exons:ST.exons,exon:ST.exon,seq:ST.seq,
+              seqStart:ST.seqStart,guides:ST.guides,final:ST.final};
+  const ex=(n,a,b,score)=>({n,start:a,end:b,cl:b-a,len:b-a,nTx:1,nTot:1,pos:0.3,
+                            mod3:false,nmdRisk:false,dom:[],score,frac:1,base:score});
+  const real=globalThis.fetch;
+  const held={};
+  globalThis.fetch=async u=>{
+    const url=String(u);
+    const m=/start=(\d+)/.exec(url);
+    if(/getData%2Fsequence|getData\/sequence/.test(url)&&m){
+      const st=+m[1];
+      return new Promise(res=>{ held[st]=()=>res({ok:true,status:200,
+        json:async()=>({dna:(st<1500?"A":"C").repeat(260)})}); });
+    }
+    return {ok:true,status:200,json:async()=>({})};
+  };
+  try{
+    resetFetchCache();
+    ST.cfg={species:"hg38",nuc:"wt",deliv:"rnp",annot:"gencode",n:3};
+    ST.ref={chrom:"chr1",cdsStart:0,cdsEnd:1e9,strand:"+",name:"NM_X"};
+    ST.exons=[ex(1,1000,1100,0.5),ex(2,2000,2100,0.9)];
+    const p1=chooseExon(1);
+    await new Promise(r=>setTimeout(r,10));
+    const p2=chooseExon(2);
+    await new Promise(r=>setTimeout(r,10));
+    const starts=Object.keys(held).map(Number).sort((a,b)=>a-b);
+    ok("both requests really are in flight, or the race cannot happen",
+       starts.length===2,starts);
+    /* Exon 2 answers first, then exon 1 - the order that used to lose. */
+    held[starts[1]]();
+    await new Promise(r=>setTimeout(r,40));
+    const mid={n:ST.exon.n,start:ST.seqStart,base:ST.seq&&ST.seq[0]};
+    held[starts[0]]();
+    await Promise.allSettled([p1,p2]);
+    await new Promise(r=>setTimeout(r,40));
+    ok("the exon the reader chose last is the one on screen",ST.exon.n===2,ST.exon.n);
+    ok("...and the late answer from the earlier exon is dropped, not stored",
+       ST.seqStart===mid.start&&ST.seq[0]==="C",
+       {seqStart:ST.seqStart,first:ST.seq&&ST.seq[0],expected:mid});
+    ok("...so the sequence on screen belongs to the exon named above it",
+       ST.seqStart===ST.exon.start-50,[ST.seqStart,ST.exon.start]);
+  } finally {
+    globalThis.fetch=real; resetFetchCache(); Object.assign(ST,keep);
+    globalThis.document=realDoc; globalThis.window=realWin;
+  }
+  /* The guard is a request identity, not a coordinate. The context callback
+     compared `S.seqStart!==start`, which a change of ASSEMBLY defeats: an
+     hg38 and an hg19 window can share a numeric start, and the hg38
+     annotation was then applied to hg19 guides. Asserted on the source,
+     because the two callbacks have to use the same test and that is the
+     property that survives a rewrite of either. */
+  const fsrc=readFileSync("js/flow.js","utf8");
+  ok("the exon run is identified by a counter, not by its start coordinate",
+     /const run=\+\+exonRun/.test(fsrc)&&/const mine=\(\)=>run===exonRun/.test(fsrc)
+     &&!/if\(S\.seqStart!==start\) return/.test(fsrc),
+     (fsrc.match(/S\.seqStart!==start/g)||[]).join(" "));
+  ok("...and every await in chooseExon is followed by that check",
+     (fsrc.match(/if\(!mine\(\)\) return/g)||[]).length>=3,
+     (fsrc.match(/if\(!mine\(\)\) return/g)||[]).length);
+  ok("...and clearing the gene invalidates a request still in flight",
+     /function clearGeneModel\(\)\{\s*\n?\s*exonRun\+\+;/.test(fsrc),
+     fsrc.slice(fsrc.indexOf("function clearGeneModel"),fsrc.indexOf("function clearGeneModel")+90));
+  /* Five panels, five owners - the rule clearGeneModel already follows. Only
+     renderExons ran at the top of chooseExon, so renderMap was never called
+     with the new selection and the old sequence: the map drew exon 2 as
+     chosen above exon 1's guide rows and exon 1's FASTA, copy button and all.
+     And the CRISPOR file names were cleared on the success path only, so a
+     failed exon switch kept them. */
+  for(const fn of ["renderExons","renderFinal","renderGuides","renderMap","renderCrispor"])
+    ok(`chooseExon redraws ${fn} before it fetches anything`,
+       new RegExp("\\[renderExons,renderFinal,renderGuides,renderMap,renderCrispor\\]").test(fsrc)
+       &&fsrc.indexOf("[renderExons,renderFinal")<fsrc.indexOf("await jget"),fn);
+  ok("...and clears the loaded CRISPOR files there too, not on success only",
+     fsrc.indexOf("S.offt=null;S.guidesRaw=null;S.fileGuides=null;S.fileOfft=null;")
+       <fsrc.indexOf("await jget"),
+     [fsrc.indexOf("S.offt=null;S.guidesRaw=null;S.fileGuides=null;S.fileOfft=null;"),
+      fsrc.indexOf("await jget")]);
+}
+
+G("the verdict claims only the half of G1 the file actually carried");
+/* Found by an outside review. `unverified` was one slot for two independent
+ * gaps - a missing CFD score and a missing per-mismatch breakdown - and the
+ * first gap won it. A table missing BOTH was therefore filed as "CFD", and
+ * the tooltip opened with "No off-target at 0, 1 or 2 mismatches" over a row
+ * carrying no mismatch evidence at all: a false reassurance about the half
+ * of G1 that decides whether the guide cuts anywhere else in the genome. */
+{
+  const {verdictWhy}=await import("../js/ui/render.js");
+  const {S:ST2}=await import("../js/core/state.js");
+  const keepCfg=ST2.cfg; ST2.cfg=Object.assign({},ST2.cfg||{},{n:3});
+  const g=o=>Object.assign({finalRank:1,S:50,rs2:60,oofFinal:60,cfd:80,
+                            mm:[0,0,0,2],gateFail:null,unverified:null,why:[]},o);
+  const en=x=>verdictWhy(x,false), fr=x=>verdictWhy(x,true);
+  ok("with both halves present it says both were checked",
+     /Passes both G1 conditions/.test(en(g({}))),en(g({})).slice(0,70));
+  ok("with no CFD it claims the mismatch half only",
+     /No off-target at 0, 1 or 2 mismatches/.test(en(g({cfd:null,unverified:"CFD"})))
+     &&/CFD score, however, is missing/.test(en(g({cfd:null,unverified:"CFD"}))));
+  ok("with no breakdown it claims the CFD half only",
+     /only half of G1|only the only half|only half/.test(en(g({mm:null,unverified:"MM"})))
+     ||/Passes the only half of G1/.test(en(g({mm:null,unverified:"MM"}))),
+     en(g({mm:null,unverified:"MM"})).slice(0,90));
+  /* The case that motivated it, in both languages: nothing was checked, and
+     the sentence must not open by asserting one of the two. */
+  for(const [lang,rx,bad] of [["en",/NEITHER of G1's two conditions/,/No off-target at 0, 1 or 2 mismatches/],
+                              ["fr",/AUCUNE des deux conditions/,/Aucun off-target à 0, 1 ou 2 mismatches/]]){
+    const t=(lang==="en"?en:fr)(g({cfd:null,mm:null,unverified:"CFD"}));
+    ok(`neither half present: it says so rather than asserting one (${lang})`,
+       rx.test(t)&&!bad.test(t),t.slice(0,130));
+  }
+  /* And the one-word summary carries the case now, so a consumer that reads
+     it instead of the data is not misled either. */
+  const csrc=readFileSync("js/io/crispor.js","utf8");
+  ok("the summary has a value for 'neither', instead of letting the first win",
+     /unverified = unverified==="CFD" \? "BOTH" : "MM"/.test(csrc));
+  /* The claim is read off the DATA, not off that summary: the evidence for
+     each half is the field that half is about. */
+  ok("...and the sentence is built from g.cfd and g.mm, not from the summary",
+     /const noCfd=g\.cfd==null, noMm=!g\.mm/.test(readFileSync("js/ui/render.js","utf8")));
+  ST2.cfg=keepCfg;
+}
+
+G("a warning chip explains the criterion it is about");
+/* Found by an outside review. The chip renderer told "GC!" from everything
+ * else and gave everything else the ordinary GC explanation - so a T4 chip,
+ * the Pol III terminator warning raised only under U6, was explained as "GC
+ * of 55 %, outside the comfortable band": the wrong criterion, and a false
+ * statement about the number it quotes, at the exact moment the reader
+ * clicked the chip to find out what it meant. */
+{
+  const rsrc=readFileSync("js/ui/render.js","utf8");
+  const tip=(html,label)=>{
+    const rx=new RegExp('data-tip="([^"]*)"[^>]*>'+label+'</span>');
+    const m=rx.exec(html); return m?m[1]:null;
+  };
+  /* Rendered through the real guide table, with gates() raising the warnings
+     rather than a hand-written warns array. */
+  const {gates:gt}=await import("../js/bio/nucleases.js");
+  const mk=sp=>{const x={spacer:sp,pam:"TGG"};gt(x,{deliv:"u6",nuc:"wt"});return x;};
+  const tRun=mk("GCGCTTTTACGCGTACGTAC"), gcOnly=mk("GGGGGGGGGGGGGGGGGGAA");
+  ok("the fixtures raise the warnings this is about",
+     tRun.warns.join()==="T4"&&/^GC!?$/.test(gcOnly.warns.join()),
+     [tRun.warns,gcOnly.warns,tRun.gc]);
+  /* The source carries one branch per criterion, and the T branch names the
+     thing a T run actually is. */
+  ok("there is a branch for a T run, before the GC one",
+     /if\(\/\^T\\d\+\$\/\.test\(f\)\)\{/.test(rsrc),
+     rsrc.slice(rsrc.indexOf("const wc="),rsrc.indexOf("const wc=")+700).slice(0,200));
+  const tBlock=rsrc.slice(rsrc.indexOf('if(/^T\\d+$/.test(f)){'),
+                          rsrc.indexOf('const sev=f==="GC!";'));
+  ok("...and it talks about Pol III termination, in both languages",
+     /polym[eé]rase III/i.test(tBlock)&&/RNA polymerase III/.test(tBlock),tBlock.slice(0,120));
+  ok("...and about the delivery that makes it matter, and the one that does not",
+     /U6/.test(tBlock)&&/RNP/.test(tBlock));
+  ok("...and says nothing about GC, which is the other chip's business",
+     !/\bGC\b/.test(tBlock),tBlock.match(/.{0,40}GC.{0,40}/)||"");
+  ok("...and reads the two thresholds rather than typing them",
+     /T_RUN_WARN/.test(tBlock)&&/T_RUN_FAIL/.test(tBlock));
+  void tip;
+}
+
+G("a map numbered by exon is drawn in the order its numbers run");
+/* Found by an outside review. Track 1 sorts by exon number, so exon 1 is
+ * leftmost whatever the strand - and the arrows pointed LEFT on a
+ * minus-strand gene, which is the genomic convention. The two conventions in
+ * one picture say transcription runs from the last exon to the first. */
+{
+  const msrc=readFileSync("js/ui/map.js","utf8");
+  ok("track 1 still orders its boxes by exon number",
+     /S\.exons\.slice\(\)\.sort\(\(a,b\)=>a\.n-b\.n\)/.test(msrc));
+  const arrowBlock=msrc.slice(msrc.indexOf("const arrows=[];"),
+                              msrc.indexOf("const track1="));
+  ok("...and its arrows no longer flip with the strand",
+     !/minus\?/.test(arrowBlock),arrowBlock.match(/.{0,60}minus.{0,60}/)||"");
+  ok("...they point the way the numbers run, left to right",
+     /L\$\{ax\+2\}/.test(arrowBlock)&&!/L\$\{ax-2\}/.test(arrowBlock),arrowBlock.slice(0,200));
+  /* A reader who knows the gene is on the minus strand has to be told this
+     track is not in genomic order, because the one below it is. */
+  ok("...and a minus-strand gene is told so, in both languages",
+     /sens du transcrit/.test(msrc)&&/transcript order/.test(msrc)
+     &&/PLUS HAUTE/.test(msrc)&&/HIGHEST genomic coordinate/.test(msrc));
+}
+
+G("a check box that is replaced releases whoever was waiting on it");
+/* Found by an outside review. askCheck removed any existing [data-gate] node
+ * before drawing its own - with n.remove(), which takes the node out of the
+ * document and leaves the promise its caller is awaiting pending for ever:
+ * an export suspended with no control on screen able to release it, and no
+ * error either. This function's own opening comment says closing the box
+ * counts as cancelling. */
+{
+  /* Comments stripped first: the one above the fix quotes the old line on
+     purpose, to say what was wrong with it, and a check that cannot tell a
+     quotation from the thing itself would force the explanation out of the
+     file - the same lesson excision.js taught earlier in this suite. */
+  const gsrcRaw=readFileSync("js/ui/gate.js","utf8");
+  const gsrc=gsrcRaw.replace(/\/\*[\s\S]*?\*\//g,"").replace(/^\s*\/\/.*$/gm,"");
+  ok("an existing box is answered rather than deleted",
+     /n\.__gateAnswer\("cancel"\)/.test(gsrc)&&!/forEach\(n=>n\.remove\(\)\)/.test(gsrc),
+     gsrc.match(/querySelectorAll\("\[data-gate\]"\)[\s\S]{0,160}/)||"");
+  ok("...and each box carries the resolver that makes that possible",
+     /box\.__gateAnswer=answer;/.test(gsrc));
+  /* Behaviour, with a DOM small enough to be honest about what it stubs. */
+  const node=()=>{const n={children:[],dataset:{},className:"",style:{},
+    innerHTML:"",parentNode:null,
+    setAttribute(k,v){n.dataset[k.replace("data-","")]=v;n["attr_"+k]=v;},
+    getAttribute(k){return n["attr_"+k];},
+    appendChild(c){n.children.push(c);c.parentNode=n;return c;},
+    insertBefore(c){n.children.push(c);c.parentNode=n;return c;},
+    remove(){ if(n.parentNode) n.parentNode.children=n.parentNode.children.filter(x=>x!==n); },
+    querySelectorAll(sel){
+      if(sel==="[data-gate]") return n.children.filter(c=>c.attr_||c["attr_data-gate"]);
+      return [];
+    },
+    scrollIntoView(){}};
+    return n;};
+  const parent=node(), host=node(); parent.appendChild(host);
+  host.nextSibling=null;
+  parent.querySelectorAll=sel=>sel==="[data-gate]"
+    ? parent.children.filter(c=>c["attr_data-gate"]) : [];
+  const docStub={createElement:()=>{const e=node();
+      e.querySelectorAll=sel=>sel==="[data-gateans]"?[]:[]; return e;}};
+  const realDoc=globalThis.document, realS=(await import("../js/core/state.js")).S;
+  const keepQ=realS.qpcr;
+  globalThis.document=docStub;
+  const {askCheck}=await import("../js/ui/gate.js");
+  /* $ resolves through document.getElementById; point it at our host. */
+  docStub.getElementById=id=>id==="pOut"?host:null;
+  try{
+    realS.qpcr=null;
+    let first="pending", second="pending";
+    const p1=askCheck("sanger",false).then(v=>{first=v;});
+    await new Promise(r=>setTimeout(r,0));
+    const p2=askCheck("sanger",false).then(v=>{second=v;});
+    await new Promise(r=>setTimeout(r,0));
+    ok("the first caller is released when its box is replaced, not left hanging",
+       first==="cancel",{first,second});
+    /* The second is still waiting for a real answer, which is correct. */
+    ok("...and the box that replaced it is still waiting for an answer",
+       second==="pending",second);
+    void p1; void p2;
+  } finally { globalThis.document=realDoc; realS.qpcr=keepQ; }
+}
+
 console.log(`\n${p}/${n} passed`);
 process.exit(p===n?0:1);

@@ -185,6 +185,35 @@ add("...and it names the file",/SYNTH_guides_hg38\.xlsx/.test(dropped.st4),dropp
 add("...and never reaches the paste box",dropped.box===0,dropped);
 add("...and is not shown as a loaded file",!dropped.nameShown,dropped);
 
+/* A redraw of the CRISPOR panel must not empty the box it announces a file
+   into. The markup rebuilds the textarea, so the loaded table lived only in
+   the DOM: after any redraw the page still read "Loaded: guides.xls" over an
+   empty box, and "Compute ranking" read nothing. Found by an outside review,
+   which noted the comments already admitted the redraw would empty the input.
+   Driven here rather than asserted on the source, because the defect is the
+   state of the page after two things happened in order. */
+const redrawn=await pg.evaluate(async t=>{
+  const $=id=>document.getElementById(id);
+  const f=new File([t],"SYNTH_guides.tsv",{type:"text/tab-separated-values"});
+  const dt=new DataTransfer(); dt.items.add(f);
+  const inp=$("crisporFile"); inp.files=dt.files;
+  inp.dispatchEvent(new Event("change",{bubbles:true}));
+  for(let i=0;i<200&&!$("crisporIn").value;i++) await new Promise(r=>setTimeout(r,20));
+  const before={box:$("crisporIn").value.length,
+                name:($("guidesFileName").textContent||"").trim(),
+                shown:!$("guidesFileName").hidden};
+  window.__crisprDesign.renderCrispor();
+  await new Promise(r=>setTimeout(r,120));
+  return {before, box:$("crisporIn").value.length,
+          name:($("guidesFileName").textContent||"").trim(),
+          shown:!$("guidesFileName").hidden,
+          same:$("crisporIn").value===t};
+},REAL);
+add("a loaded Guides file reaches the paste box and is named",
+    redrawn.before.box>0&&redrawn.before.shown,redrawn);
+add("...and a redraw of the panel keeps BOTH, not the name alone",
+    redrawn.box===redrawn.before.box&&redrawn.same&&redrawn.shown,redrawn);
+
 /* The positive control: the fix must not have made step 4 harder to satisfy. */
 const good=await rank(REAL);
 add("a genuine CRISPOR table still ranks",good.ranked>0,good);
@@ -286,6 +315,31 @@ add("...and opens the final step",good.step5on,good);
   });
   add("opening the Guide check tab gives it back its panel, form included; Design takes it again",
       tabs.revHome&&tabs.none&&tabs.formShown&&tabs.back,tabs);
+  /* Searching ANOTHER gene has to take the chosen guide with it. An outside
+     review read flow.js alone and reported that neither clearGeneModel nor
+     chooseExon dispatches validate:reset, so steps 6 to 8 would survive a
+     gene change. They do not: clearGeneModel calls setStep(1), and setStep
+     fires validate:reset for any step below 5 - the dispatch is in
+     js/core/dom.js, which was not in that batch. That makes it a transitive
+     guarantee crossing three modules with nothing asserting it, which is the
+     shape of something that breaks the day someone changes setStep. So it is
+     asserted here, where the whole page exists, rather than argued. */
+  const regene=await ev(async()=>{
+    const S=window.__crisprDesign.S, $=id=>document.getElementById(id);
+    const before={sel:S.sel,v7:S.v7,v8:S.v8,s6:!!document.querySelector("#vHost6 #revOut")};
+    $("gene").value="SYNTH";
+    $("goGene").click();
+    for(let i=0;i<500&&$("goGene").disabled;i++) await new Promise(r=>setTimeout(r,20));
+    await new Promise(r=>setTimeout(r,250));
+    return {before, sel:S.sel, v7:S.v7, v8:S.v8,
+            s6:!!document.querySelector("#vHost6 #revOut"),
+            embedded:document.querySelectorAll(".embedded").length,
+            revHome:!!document.querySelector("#viewGuide #revOut")};
+  });
+  add("a new gene search drops the chosen guide and the steps built on it",
+      regene.before.sel&&regene.sel===null&&regene.v7===false&&regene.v8===false,regene);
+  add("...and the panels go home rather than staying embedded under a cleared design",
+      regene.s6===false&&regene.embedded===0&&regene.revHome,regene);
   await ev(async()=>{ document.querySelector("#finalWell tr.picked"); });
 }
 

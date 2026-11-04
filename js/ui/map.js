@@ -43,10 +43,18 @@ export function renderMap(){
         rx="2" fill="${fill}" stroke="${isReco&&!isSel?"var(--accent)":"none"}" stroke-width="${isReco&&!isSel?2:0}"
         stroke-dasharray="${isReco&&!isSel?"3 2":""}" style="cursor:pointer"/>${lab}</g>`;
   }).join("");
+  /* The arrows follow THIS track's own order, which is the transcript's.
+     Track 1 sorts by exon number, so exon 1 is leftmost whatever the strand -
+     and the arrows pointed LEFT on a minus-strand gene, which is the genomic
+     convention. The two in one picture say transcription runs from the last
+     exon to the first. Found by an outside review.
+     A schematic numbered by exon is transcript-oriented or it is nothing, so
+     the arrows point the way the numbers run, and the caption below says in
+     words that this track is not in genomic order when the gene is on the
+     minus strand - track 2, which is, sits directly under it. */
   const arrows=[];
   for(let ax=pad+22;ax<W-pad;ax+=64){
-    arrows.push(`<path d="${minus?`M${ax+5} ${y1+H1/2-3.5} L${ax-2} ${y1+H1/2} L${ax+5} ${y1+H1/2+3.5}`
-                          :`M${ax-5} ${y1+H1/2-3.5} L${ax+2} ${y1+H1/2} L${ax-5} ${y1+H1/2+3.5}`}"
+    arrows.push(`<path d="M${ax-5} ${y1+H1/2-3.5} L${ax+2} ${y1+H1/2} L${ax-5} ${y1+H1/2+3.5}"
         fill="none" stroke="var(--fg-faint)" stroke-width="1.2"/>`);
   }
   const track1=`<svg viewBox="0 0 ${W} ${y1+H1+22}" width="100%" height="${y1+H1+22}" role="img"
@@ -133,7 +141,9 @@ export function renderMap(){
 
   host.innerHTML=`<div class="well" style="padding:4px 6px 2px">${track1}</div>
     <div class="sorthint"><span data-tipkey="g.map" tabindex="0">${fr?"Modèle du gène — longueur des exons proportionnelle entre eux, introns à largeur fixe. Cliquez un exon pour le cibler."
-                             :"Gene model — exon lengths proportional to each other, introns at fixed width. Click an exon to target it."}</span></div>
+                             :"Gene model — exon lengths proportional to each other, introns at fixed width. Click an exon to target it."}</span>${minus?`<span> ${fr
+      ?"Lu dans le sens du transcrit, de gauche à droite : ce gène est sur le brin −, donc l'exon 1 est à la coordonnée génomique la PLUS HAUTE. La piste du dessous, elle, est en coordonnées génomiques."
+      :"Read in transcript order, left to right: this gene is on the − strand, so exon 1 sits at the HIGHEST genomic coordinate. The track below is in genomic coordinates."}</span>`:""}</div>
     ${track2?`<div class="well" style="padding:4px 6px 2px;margin-top:10px">${track2}</div>
     <div class="sorthint">${fr?`Exon ciblé à l'échelle réelle, avec ${EXON_PAD} pb de part et d'autre. Chaque trait est un site de coupure.`
                              :`Target exon at true scale, with ${EXON_PAD} bp either side. Each tick is a cut site.`}</div>${legend}`:""}`;

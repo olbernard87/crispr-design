@@ -32,7 +32,17 @@ export function askCheck(kind,fr){
   if(!w||typeof document==="undefined"||nothingToCheck(kind)) return Promise.resolve("ok");
   const host=$(w.out);
   if(!host||!host.parentNode) return Promise.resolve("ok");
-  host.parentNode.querySelectorAll("[data-gate]").forEach(n=>n.remove());
+  /* An existing box is ANSWERED, not merely removed. The line was
+     `.forEach(n=>n.remove())`, which takes the node out of the document and
+     leaves the promise its caller is awaiting pending for ever - an export
+     suspended with no control left on screen capable of releasing it, and no
+     error either. The opening sentence of this function already says that
+     closing the box counts as cancelling, so that is what it does; each box
+     carries its own resolver for the purpose. Found by an outside review. */
+  host.parentNode.querySelectorAll("[data-gate]").forEach(n=>{
+    if(typeof n.__gateAnswer==="function") n.__gateAnswer("cancel");
+    else n.remove();
+  });
 
   const box=document.createElement("div");
   box.className="note"; box.setAttribute("role","note"); box.setAttribute("data-gate",kind);
@@ -73,6 +83,9 @@ export function askCheck(kind,fr){
   return new Promise(resolve=>{
     let done=false;
     const answer=a=>{ if(done) return; done=true; box.remove(); resolve(a); };
+    /* On the node, so a later askCheck can release this one rather than
+       deleting it out from under its caller. */
+    box.__gateAnswer=answer;
     box.querySelectorAll("[data-gateans]").forEach(b=>{
       b.onclick=()=>answer(b.dataset.gateans);
     });
