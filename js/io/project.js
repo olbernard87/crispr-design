@@ -144,6 +144,12 @@ function summarySequences(fr){
   out.push([],[fr?"À COMMANDER":"TO ORDER",""]);
 
   const SANGER=fr?"Paire Sanger":"Sanger pair", QPCR=fr?"Paire RT-qPCR":"RT-qPCR pair";
+  /* The old label asserted that the analysis had never run. It may have
+     run and kept nothing - io/scope.js tracks exactly that state - and a
+     reader may then repeat an analysis that has already failed. What the
+     Summary knows is only that there is no pair to order. Found by an
+     outside review. */
+  const none=k=>[k,fr?"aucune paire disponible":"no primer pair available"];
   const pair=(k,p)=>[[k+(fr?" n° 1 — FORWARD":" #1 — FORWARD"),p.F.seq],
                      [k+(fr?" n° 1 — REVERSE":" #1 — REVERSE"),p.R.seq]];
   /* A design carries its own gene and assembly. The per-analysis sheets warn
@@ -193,15 +199,20 @@ function summarySequences(fr){
      does not know. Found by an outside review. */
   if(groups.length>1) out.push([fr?"ATTENTION":"WARNING",
     (pOk&&qOk&&P.spacer&&Q.spacer)
-    ? (fr?"les amorces Sanger et les amorces RT-qPCR ne sont pas dessinées depuis le même guide. Ce sont deux conceptions distinctes : le guide de chacune n'est validé que par l'essai imprimé avec lui."
-         :"the Sanger primers and the RT-qPCR primers are not designed from the same guide. These are two separate designs: each guide is validated only by the assay printed with it.")
+    /* The old sentence said each guide "is validated only by" the assay
+       printed with it. That asserts the other assay CANNOT work, which
+       nothing here has checked - an amplicon may well bracket both cuts -
+       and it calls a computation a validation. The claim is now what the
+       workbook actually knows. Found by an outside review. */
+    ? (fr?"les amorces Sanger et les amorces RT-qPCR ne sont pas dessinées depuis le même guide. Ce sont deux conceptions distinctes : chaque essai a été dessiné à partir du guide imprimé avec lui, et la compatibilité avec l'autre guide n'a pas été vérifiée."
+         :"the Sanger primers and the RT-qPCR primers are not designed from the same guide. These are two separate designs: each assay was designed from the guide printed with it, and compatibility with the other guide has not been checked.")
     : (fr?"ces essais sont listés séparément parce qu'une source commune n'a pas pu être établie : au moins une conception n'a pas enregistré le guide dont elle vient."
          :"these assays are listed separately because a shared design source could not be established: at least one design did not record the guide it came from.")]);
 
   if(groups.length){
     groups.forEach(G0=>{ push(guideBlock(G0.R)); push(G0.rows); });
-    if(!pOk) out.push([SANGER,fr?"non conçue":"not designed"]);
-    if(!qOk) out.push([QPCR,fr?"non conçue":"not designed"]);
+    if(!pOk) out.push(none(SANGER));
+    if(!qOk) out.push(none(QPCR));
   }else if(noneLeft){
     /* Said here rather than only pointed at: the rejected-guides sheet is
        offered UNTICKED, so the workbook a colleague receives may not contain
@@ -230,7 +241,7 @@ function summarySequences(fr){
           :". Nothing to order. The rejected-guides sheet, if it was ticked at export, gives the reason row by row.")]);
   }else{
     push(guideBlock({spacer:fallback.spacer,gene:(S.cfg&&S.cfg.gene)||"",species:(S.cfg&&S.cfg.species)||""}));
-    out.push([SANGER,fr?"non conçue":"not designed"],[QPCR,fr?"non conçue":"not designed"]);
+    out.push(none(SANGER),none(QPCR));
   }
   return out;
 }
@@ -428,7 +439,11 @@ export function projectSheets(){
      sent to a colleague the link between "choix n° 1" and these oligos existed
      only in the order of the tabs. Above the header rather than as a column,
      because it is one fact about the whole sheet, not a value per row. */
-  const forGuide=sp=>sp?[[fr?"Guide validé":"Guide validated",sp]]:[];
+  /* The label said the guide was VALIDATED. The site designs primers for a
+     guide; whether they validate anything is a bench result, and a workbook
+     that says so invites a reader to read a computation as a measurement.
+     Found by an outside review. */
+  const forGuide=sp=>sp?[[fr?"Guide d'origine de la conception":"Design-source guide",sp]]:[];
   /* Where the result on THIS sheet came from.
      The Summary takes its gene and assembly from S.cfg; the Sanger, qPCR and
      Excision sheets were built with neither. So a workbook whose Summary says

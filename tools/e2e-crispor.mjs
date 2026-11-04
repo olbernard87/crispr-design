@@ -567,13 +567,13 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
   add("...and the box after the export names the sheet that was added",
       /Sanger/i.test(ran.box), ran.box.slice(0,160));
   add("...the result stays on its own tab, which is the point",ran.primers>0&&!!ran.pSeq,ran);
-  /* The sheet listed sequences and never said which guide they validate: in a
-     workbook sent to a colleague the link existed only in the order of tabs.
-     It now names its gene and assembly first and the guide after - an outside
-     review pointed out that the validated guide identifies a SPACER and says
-     nothing about which gene it sits in, so a workbook whose Summary says one
-     gene could carry another gene's primers with that gene named nowhere. So
-     the assertion is about the lead block, not about row zero. */
+  /* The sheet listed sequences and never said which guide they were designed
+     from: in a workbook sent to a colleague the link existed only in the
+     order of tabs. It now names its gene and assembly first and the guide
+     after - an outside review pointed out that the guide identifies a SPACER
+     and says nothing about which gene it sits in, so a workbook whose Summary
+     says one gene could carry another gene's primers with that gene named
+     nowhere. So the assertion is about the lead block, not about row zero. */
   add("...and it names, before its header, the guide AND the gene it is about",(()=>{
       const w=ran.written[0]; if(!w) return false;
       const i=w.sheets.findIndex(n=>/Sanger/i.test(n));
@@ -581,7 +581,12 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
       const head=rows.findIndex(r=>/Pair|Paire/.test(String(r[0])));
       const lead=rows.slice(0,head<0?rows.length:head);
       const cell=rx=>lead.find(r=>rx.test(String(r[0])));
-      const guide=cell(/Guide valid/), gene=cell(/Gene for this sheet|Gène de cette feuille/);
+      /* The label used to say the guide was VALIDATED, which is a bench
+         result and not something this tool establishes; it now names the
+         guide the design was built FROM. Matched on either, because what
+         this assertion is about is that the guide is named at all. */
+      const guide=cell(/Guide valid|Guide d'origine|Design-source guide/),
+            gene=cell(/Gene for this sheet|Gène de cette feuille/);
       return !!guide&&guide[1]===ran.best&&!!gene&&String(gene[1]).length>0;
     })(),ran.written[0]&&ran.written[0].all&&ran.written[0].all
          [ran.written[0].sheets.findIndex(n=>/Sanger/i.test(n))]

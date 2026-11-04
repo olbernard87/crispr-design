@@ -8412,8 +8412,13 @@ G("the order block names the guide the designs actually rest on");
     ST.qpcr=null; ST.primers=sang("CACACACACACACACATTTT"); t=sum();
     ok("a hand-entered spacer is not quietly swapped for the top-ranked guide",
        /absent from this project's ranking/.test(t)&&!/sgRNA #1/.test(t),t);
-    ok("...and the assay that was never designed says so, rather than vanishing",
-       /RT-qPCR pair \| not designed/.test(t),t);
+    /* It says there is nothing to order, rather than vanishing - and it no
+       longer claims the analysis was never run, which the Summary cannot
+       know: io/scope.js tracks an analysis that ran and kept nothing, and a
+       reader told "not designed" may repeat it. */
+    ok("...and the assay with nothing to order says so, rather than vanishing",
+       /RT-qPCR pair \| no primer pair available/.test(t),t);
+    ok("...without claiming the analysis was never run",!/not designed/.test(t),t);
 
     /* Primers designed before the CRISPOR file threw their guide out. */
     ST.final=[{spacer:X,pam:"AGG",gateFail:"G1",cfd:10,S:0,strand:"+",gc:50,

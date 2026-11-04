@@ -477,13 +477,13 @@ const en=await pg.evaluate(async()=>{
 add("the question is asked in English too",
     /What do you want to export/.test(en)&&/One workbook/.test(en)&&/Summary/.test(en),en.slice(0,160));
 
-/* ---------- each primer sheet names the guide it validates --------------
+/* ---------- each primer sheet names the guide it was designed from -----
  * This replaced a regex over js/io/project.js (/forGuide\(S\.primers\.spacer\)/),
  * which pinned a call spelling and said nothing about the workbook. Writing it
  * properly uncovered that the old assertion's own label was wrong: there are
  * TWO sheets called "Primers Sanger", built by two different functions.
  *   - the PROJECT workbook (io/project.js, forGuide) opens with
- *     "Guide validé | <spacer>" on row 0;
+ *     "Guide d'origine de la conception | <spacer>" in its lead block;
  *   - a SINGLE-TAB workbook (io/export.js, sanger()) opens with a context
  *     block - "Gène", "Espèce", ... - and names the spacer further down.
  * Both name the guide; only one does it on the first line. Asserted as it is,
@@ -505,7 +505,7 @@ add("the question is asked in English too",
   const bk1=(one.written||[])[0];
   add("a single-tab workbook is written, with one sheet",
       !!bk1&&bk1.sheets.length===1,bk1&&bk1.sheets);
-  add("...and the single-tab sheet names the guide it validates",
+  add("...and the single-tab sheet names the guide it was designed from",
       !!bk1&&!!one.spacer&&JSON.stringify(bk1.rows||bk1.head).includes(one.spacer),
       JSON.stringify({spacer:one.spacer,rows:(bk1&&(bk1.rows||bk1.head))}).slice(0,300));
 
