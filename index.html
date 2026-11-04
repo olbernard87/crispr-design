@@ -294,7 +294,7 @@ setTimeout(function(){
 
 <!-- ============ GUIDE LOOKUP ============ -->
 <section id="viewGuide" hidden>
-  <div class="panel">
+  <div class="panel" data-run="goRev">
     <!-- Numbered because the button below now reads "Étape 2": a step 2 with
          no step 1 in sight is a number without a scale. -->
     <h2 id="trh">Étape 1 — Analyser un guide existant</h2>
@@ -339,7 +339,7 @@ setTimeout(function(){
 
 <!-- ============ PCR PRIMERS ============ -->
 <section id="viewPrimers" hidden>
-  <div class="panel">
+  <div class="panel" data-run="goPrimers">
     <h2 id="tph">Primers PCR pour séquençage Sanger</h2>
     <p id="tpp">Après édition, pour mesurer le pourcentage d'indels par ICE ou TIDE. L'amplicon encadre le site de coupure de façon asymétrique : la lecture Sanger atteint la coupure tôt et garde une longue trace propre ensuite.</p>
     <div class="grid">
@@ -382,7 +382,7 @@ setTimeout(function(){
 
 <!-- ============ EXCISION ============ -->
 <section id="viewExc" hidden>
-  <div class="panel">
+  <div class="panel" data-run="goExc">
     <h2 id="teh">Excision d'exon par deux guides</h2>
     <p id="tep">L'issue de secours quand aucun guide unique ne convient. Deux coupures dans les introns encadrants suppriment l'exon entier : le résultat est déterministe au lieu d'être un spectre d'indels, et se crible par une simple PCR.</p>
     <div class="grid">
@@ -420,7 +420,7 @@ setTimeout(function(){
 
 <!-- ============ BASE EDITING ============ -->
 <section id="viewBase" hidden>
-  <div class="panel">
+  <div class="panel" data-run="goBase">
     <h2 id="tbh">Édition de base — knock-out sans cassure double brin</h2>
     <p id="tbp">Un éditeur de base convertit une seule paire sans couper l'ADN. Deux façons d'éteindre un gène : installer un codon stop prématuré (iSTOP, par CBE), ou détruire un site d'épissage. Pas d'indels, pas de translocations, résultat déterministe.</p>
     <div class="grid">
@@ -462,7 +462,7 @@ setTimeout(function(){
 
 <!-- ============ PRIME EDITING ============ -->
 <section id="viewPrime" hidden>
-  <div class="panel">
+  <div class="panel" data-run="goPrime">
     <h2 id="tph2">Édition prime — écrire une mutation précise</h2>
     <p id="tpp2">Une Cas9 nickase fusionnée à une transcriptase inverse recopie dans le génome la séquence portée par le pegRNA. Contrairement à l'éditeur de base, l'édition est <b>écrite</b> : les douze substitutions sont possibles, ainsi que de petites insertions et délétions.</p>
     <div class="grid">
@@ -496,7 +496,7 @@ setTimeout(function(){
 
 <!-- ============ RT-qPCR ============ -->
 <section id="viewQpcr" hidden>
-  <div class="panel">
+  <div class="panel" data-run="goQpcr">
     <h2 id="tqh">Amorces RT-qPCR pour valider l'extinction</h2>
     <p id="tqp">Conçues sur l'ARNm épissé, en aval du codon stop prématuré créé par le sgRNA, et à cheval sur une jonction exon-exon, puis le site mesure ce qu'un reliquat d'ADN génomique ferait de chaque paire.</p>
     <div class="grid">
@@ -544,7 +544,7 @@ setTimeout(function(){
   <!-- Checking a pair you already hold. The design form above needs an sgRNA
        because it places the amplicon downstream of the cut; this one does not,
        because the genomic-DNA question does not depend on where you cut. -->
-  <div class="panel">
+  <div class="panel" data-run="goVerify">
     <h2 id="tvh">Vérifier vos propres amorces</h2>
     <p id="tvp">Vous avez déjà une paire — d'un collègue, d'un article, ou retouchée à la main ? Collez-la : le site la localise sur l'ARNm épissé, mesure ce qu'un reliquat d'ADN génomique en ferait, et rend le même verdict que pour ses propres paires. Aucun sgRNA n'est nécessaire ici.</p>
     <div class="grid">

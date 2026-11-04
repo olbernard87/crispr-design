@@ -21,7 +21,7 @@ import {S} from "./core/state.js";
 import {rememberPrefill} from "./ui/handoff.js";
 import {initValidate, remountAll, unmountAll} from "./validate.js";
 import {VERSION} from "./version.js";
-import {wireGeneMemory} from "./ui/genes.js";
+import {relabelNear, wireGeneMemory} from "./ui/genes.js";
 import {METHOD_FR, METHOD_IDS, applyLang, hideTip, showTip, tipEl} from "./core/tips.js";
 import {chooseExon, runGene} from "./flow.js";
 import {loadCrisporFile, loadOfftargetFile, parseCrispor} from "./io/crispor.js";
@@ -122,7 +122,14 @@ window.addEventListener("scroll",hideTip,true);
 window.addEventListener("resize",hideTip);
 METHOD_IDS.forEach(id=>{const e=$(id); if(e) METHOD_FR[id]=e.innerHTML;});
 document.querySelectorAll(".lang button").forEach(b=>{
-  b.onclick=()=>{ if(S.lang===b.dataset.lang) return; S.lang=b.dataset.lang; hideTip(); applyLang(); };
+  /* relabelNear AFTER applyLang, and from here rather than from a listener
+     of genes.js's own: both would fire on this same click, and only an
+     explicit call is guaranteed to run once S.lang has actually changed.
+     The suggestion box is built from data, not named after a dictionary
+     key, so applyLang cannot reach it - a failed lookup in French used to
+     keep "Vouliez-vous dire :" under an English interface. */
+  b.onclick=()=>{ if(S.lang===b.dataset.lang) return; S.lang=b.dataset.lang;
+                  hideTip(); applyLang(); relabelNear(); };
 });
 $("themeBtn").onclick=()=>{
   const r=document.documentElement;
@@ -195,14 +202,32 @@ $("goPrimers").onclick=designPrimers;
 $("goRev").onclick=revLookup;
 $("goGene").onclick=runGene;
 
-/* Enter runs the tab you are in.
+/* Enter runs the FORM you are in.
    Only three sequence fields had this, which is backwards: the gene field is
    the one everybody types into, and typing a symbol then reaching for the
-   mouse is the commonest action in the app. Delegated per view so a field
-   added later is covered without being wired.
+   mouse is the commonest action in the app. Delegated so a field added later
+   is covered without being wired.
    Textareas are excluded on purpose — Enter there is a newline, and the
    CRISPOR paste box must keep it. isComposing guards IME input, where Enter
-   validates the composition rather than the form. */
+   validates the composition rather than the form.
+
+   It used to route by the enclosing SECTION, which is the tab, and a tab is
+   not a form. Two ways that was wrong, both found by an outside review:
+
+   - js/validate.js MOVES a panel into step 6, 7 or 8, which live inside
+     section#viewDesign. Pressing Enter in the Sanger panel's own pCount or
+     pConc after it had moved therefore clicked goGene and restarted the gene
+     search - discarding the chosen guide and everything built on it, from a
+     keypress meant to design primers. Step 8 the same.
+   - The RT-qPCR tab holds TWO forms, the design form and "check your own
+     primers", in one section. Enter in vR ran goQpcr, the sgRNA-dependent
+     design, rather than goVerify.
+
+   Each form panel now declares its own action in data-run, and the attribute
+   travels with the node when it is moved, which is the property the section
+   lookup could not have. The section map stays as the fallback for anything
+   outside a marked panel - the gene field of the Design tab is the one that
+   matters, and it has no panel of its own. */
 const RUN={viewDesign:"goGene",viewGuide:"goRev",viewPrimers:"goPrimers",
            viewExc:"goExc",viewBase:"goBase",viewPrime:"goPrime",viewQpcr:"goQpcr"};
 document.addEventListener("keydown",e=>{
@@ -212,8 +237,9 @@ document.addEventListener("keydown",e=>{
   const tag=t.tagName.toLowerCase();
   if(tag!=="input"&&tag!=="select") return;
   if(tag==="input"&&/^(checkbox|radio|file|button|submit)$/.test(t.type||"")) return;
+  const owner=t.closest&&t.closest("[data-run]");
   const view=t.closest&&t.closest("section[id]");
-  const id=view&&RUN[view.id];
+  const id=owner?owner.getAttribute("data-run"):(view&&RUN[view.id]);
   const btn=id&&$(id);
   if(!btn||btn.disabled) return;
   e.preventDefault();

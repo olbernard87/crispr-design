@@ -83,9 +83,39 @@ function nearBox(inputId){
   return box;
 }
 
+/* The suggestions behind each open box, so the box can be rebuilt in the
+   other language. The markup was built once, in whatever language was
+   current, and nothing ever touched it again: applyLang fills elements named
+   after dictionary keys and this box is named after an input, so a failed
+   lookup in French kept "Vouliez-vous dire :" and its whole explanation
+   under an English interface. say() solved this for status lines by
+   remembering a thunk rather than a string; this is the same answer, with
+   the data kept instead of the sentence. Found by an outside review. */
+const NEAR={};
+
 export function clearNear(inputId){
+  delete NEAR[inputId];
   const box=document.getElementById("near-"+inputId);
   if(box) box.remove();
+}
+
+/** Redraw every open suggestion box in the current language. Called from the
+ *  language buttons in js/app.js, right after applyLang, rather than from a
+ *  listener of its own: both would fire on the same click and only an
+ *  explicit call is ordered after S.lang has actually changed. */
+export function relabelNear(){
+  for(const id of Object.keys(NEAR)) drawNear(id,NEAR[id]);
+}
+
+function drawNear(inputId,near){
+  const fr=S.lang==="fr";
+  const box=nearBox(inputId);
+  box.innerHTML=`<b>${fr?"Vouliez-vous dire :":"Did you mean:"}</b>
+    <div class="row" style="margin-top:8px">${near.map(g=>
+      `<button type="button" class="btn ghost mini-btn" data-near="${inputId}" data-gene="${g}">${g}</button>`).join("")}</div>
+    <div class="sorthint" style="margin-top:7px">${fr
+      ?"Noms trouvés par UCSC autour de ce que vous avez saisi. Un symbole peut avoir changé : les alias anciens sont classés sous le symbole actuel."
+      :"Names UCSC found around what you typed. A symbol may have changed: old aliases are filed under the current symbol."}</div>`;
 }
 
 /**
@@ -97,12 +127,6 @@ export function noGeneFound(statusId,inputId){
   const near=geneSuggestions();
   clearNear(inputId);
   if(!near.length) return;
-  const fr=S.lang==="fr";
-  const box=nearBox(inputId);
-  box.innerHTML=`<b>${fr?"Vouliez-vous dire :":"Did you mean:"}</b>
-    <div class="row" style="margin-top:8px">${near.map(g=>
-      `<button type="button" class="btn ghost mini-btn" data-near="${inputId}" data-gene="${g}">${g}</button>`).join("")}</div>
-    <div class="sorthint" style="margin-top:7px">${fr
-      ?"Noms trouvés par UCSC autour de ce que vous avez saisi. Un symbole peut avoir changé : les alias anciens sont classés sous le symbole actuel."
-      :"Names UCSC found around what you typed. A symbol may have changed: old aliases are filed under the current symbol."}</div>`;
+  NEAR[inputId]=near;
+  drawNear(inputId,near);
 }

@@ -155,6 +155,50 @@ for(const [label,T] of [["no gene searched",null],["no exon chosen",tx(false,EX_
   await setLang("fr");
 }
 
+/* The "did you mean" box, which is built from DATA rather than named after a
+   dictionary key - so applyLang, which fills elements by key, could never
+   reach it. A failed lookup in French kept "Vouliez-vous dire :" and its
+   whole explanation under an English interface, and the box is on screen for
+   exactly as long as the reader is stuck, which is when they read it.
+   Found by an outside review; nothing here created a suggestion before, so
+   nothing here could have caught it. The UCSC search is stubbed to answer
+   with a neighbouring symbol and no match for what was typed, which is the
+   shape that produces suggestions. */
+await pg.goto(`http://127.0.0.1:${PORT}/index.html`,{waitUntil:"networkidle"});
+await pg.evaluate(()=>{
+  window.fetch=async u=>{
+    const url=new URL(String(u)); const q=url.searchParams; const body={};
+    if(url.pathname==="/search")
+      body.positionMatches=[{matches:[{posName:"TP53",position:"chr1:1001-4400",
+                                       description:"tumor protein p53"}]}];
+    else body[q.get("track")]=[];
+    return {ok:true,status:200,json:async()=>body};
+  };
+});
+await pg.fill("#gene","TP53X");
+await pg.click("#goGene");
+for(let i=0;i<200&&!(await pg.$("#near-gene"));i++) await pg.waitForTimeout(25);
+const nearFr=await pg.evaluate(()=>{const b=document.getElementById("near-gene");
+  return b?b.innerText:"";});
+add("a failed lookup offers what UCSC saw",/TP53/.test(nearFr)&&nearFr.length>0,nearFr.slice(0,80));
+add("...in French, to begin with",/Vouliez-vous dire/.test(nearFr),nearFr.slice(0,60));
+await setLang("en");
+const nearEn=await pg.evaluate(()=>{const b=document.getElementById("near-gene");
+  return b?b.innerText:"";});
+add("...and it follows the language, like every other sentence on the page",
+    /Did you mean/.test(nearEn)&&!ACCENT.test(nearEn),nearEn.slice(0,120));
+add("...explanation included, not the heading alone",
+    /Names UCSC found/.test(nearEn),nearEn.slice(-110));
+/* The buttons are what the box is FOR: a relabelled box that no longer
+   searches is a worse defect than an untranslated one. */
+const works=await pg.evaluate(async()=>{
+  const b=document.querySelector("#near-gene [data-near]"); if(!b) return null;
+  b.click(); await new Promise(r=>setTimeout(r,200));
+  return document.getElementById("gene").value;
+});
+add("...and its suggestion still fills the field and searches",works==="TP53",works);
+await setLang("fr");
+
 add("no uncaught exception anywhere in the sweep",errors.length===0,errors.slice(0,2));
 
 await browser.close(); srv.close();

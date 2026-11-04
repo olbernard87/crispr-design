@@ -153,6 +153,87 @@ if(t2.reached){
   add("single exon: ...and Enter designs guides on it",s3.exon===1&&s3.guides>0,s3);
 }
 
+/* ---- Enter runs the FORM you are in, not the tab you are in ----------- *
+ * Found by an outside review. The delegated Enter handler routed by the
+ * enclosing section[id], and a section is a tab, not a form. Two ways that
+ * was wrong, and this harness pressed Enter in no form control at all, so
+ * neither could have been caught here.
+ *   - js/validate.js MOVES the Sanger and RT-qPCR panels into steps 7 and 8,
+ *     which live inside section#viewDesign: Enter in the Sanger panel's own
+ *     pCount then clicked goGene and restarted the gene search, discarding
+ *     the chosen guide and everything built on it.
+ *   - The RT-qPCR tab holds two forms in one section, so Enter in the
+ *     verification form's vR ran the sgRNA-dependent design instead.
+ * Asserted on WHICH button fired, by watching for its click, because the
+ * visible consequence of the wrong one is slow and partly indistinguishable
+ * from the right one. */
+{
+  /* Registered ONCE: calling this twice would count every click twice and
+     the assertion would read as a defect in the page. */
+  const watch=async()=>pg.evaluate(()=>{
+    window.__fired=[];
+    if(window.__watched) return;
+    window.__watched=true;
+    for(const id of ["goGene","goPrimers","goQpcr","goVerify","goRev"]){
+      const b=document.getElementById(id); if(!b) continue;
+      b.addEventListener("click",()=>window.__fired.push(id),true);
+    }
+  });
+  const press=async sel=>{
+    await pg.evaluate(()=>{window.__fired=[];});
+    await pg.focus(sel);
+    await pg.keyboard.press("Enter");
+    await pg.waitForTimeout(120);
+    return pg.evaluate(()=>window.__fired.slice());
+  };
+  /* The two forms that share one section, before anything is mounted. */
+  await pg.evaluate(()=>document.querySelector('[data-tab="qpcr"]').click());
+  await pg.waitForTimeout(150);
+  await watch();
+  const v=await press("#vR");
+  add("Enter in the verification form runs the verification, not the design",
+      v.length===1&&v[0]==="goVerify",v);
+  const q=await press("#qGene");
+  add("...and Enter in the design form above it still runs the design",
+      q.length===1&&q[0]==="goQpcr",q);
+  /* And the panel that MOVES. Mounted by hand into the step host, which is
+     what js/validate.js does - the point is the geometry, not the route to
+     it. */
+  await pg.evaluate(()=>document.querySelector('[data-tab="design"]').click());
+  await pg.waitForTimeout(150);
+  const moved=await pg.evaluate(()=>{
+    const panel=document.querySelector("#viewPrimers > .panel");
+    const host=document.getElementById("vHost7");
+    if(!panel||!host) return false;
+    host.appendChild(panel);
+    /* The step is collapsed until the reader adds it; the geometry is what
+       this case is about, so the host is opened by hand. */
+    for(let e=host;e&&e!==document.body;e=e.parentElement){
+      e.hidden=false; if(e.style) e.style.display="";
+      if(e.classList) e.classList.remove("off");
+    }
+    return !!document.querySelector("#vHost7 #pCount")
+        && !!document.getElementById("pCount").closest("section#viewDesign");
+  });
+  add("the Sanger panel can be mounted inside the Design section, as step 7 does",
+      moved,moved);
+  if(moved){
+    await watch();
+    const m=await press("#pCount");
+    add("Enter in the mounted Sanger panel designs primers, it does not restart the gene",
+        m.length===1&&m[0]==="goPrimers",m);
+    const c=await press("#pConc");
+    add("...and the same for its concentration control",
+        c.length===1&&c[0]==="goPrimers",c);
+  }
+  /* The fallback has to survive: the gene field of the Design tab sits in no
+     panel of its own and must still run the gene search. */
+  await watch();
+  const g=await press("#gene");
+  add("...while Enter in the Design tab's gene field still searches the gene",
+      g.length===1&&g[0]==="goGene",g);
+}
+
 /* ---- the mouse still works ------------------------------------------- */
 await search(tx(false));
 await pg.click('tbody tr[data-exon="3"] td.num-c');
