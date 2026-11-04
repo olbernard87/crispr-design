@@ -301,6 +301,7 @@ export async function designExcision(){
       p.pcr=best?{F:best.F,R:best.R,wt:best.wt,mut:best.wt-p.del}:null;
     });
     S.exc={gene,species,src,chrom:loc.chrom,target,prev,next,picked,deliv,nTx:tx.length,
+           nM:primerNmNow(),
            // Recorded here rather than recomputed in export.js, which
            // excision.js already imports from - the other direction is a cycle.
            pcrShared:!!sharedPcr(picked),

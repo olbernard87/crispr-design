@@ -3,15 +3,16 @@
    most dangerous pair type - a genomic product the same length as the cDNA -
    with the single word "none", dropping the DNase instruction the screen gave.
    io/ may import bio/, which is why the shared decision lives there. */
-import {primerNmWords} from "../ui/primer-conc.js";
+import {nmWords} from "../ui/primer-conc.js";
 import {SITE} from "../core/site.js";
 import {gShort} from "../bio/gdna.js";
 import {NUC} from "../bio/nucleases.js";
 import {$, nowStamp, say, today} from "../core/dom.js";
 import {F} from "../core/i18n.js";
 import {S, assessed} from "../core/state.js";
-import {annotLabel, fitCols, glossaryBlock, paintSheet, sheetFor, versionLabel} from "./export.js";
+import {annotLabel, fitCols, glossaryBlock, mmCell, paintSheet, sheetFor, versionLabel} from "./export.js";
 import {legend as glLegend} from "../core/glossary.js";
+import {exonMinWords} from "../ui/exon-floor.js";
 import {thanks} from "../ui/thanks.js";
 import {END_RUN_MIN, taBoost} from "../bio/primers.js";
 
@@ -184,6 +185,20 @@ export function projectSheets(){
     [fr?"Version du site":"Site version",versionLabel()]
   ].concat(summarySequences(fr)));
 
+  /* Who the sheet is about, repeated on every sheet that can leave the
+     workbook alone - and the export question lets the Summary be unticked,
+     so any of them can. A guide table that names neither gene nor assembly
+     nor transcript cannot be read six months later, and an exon number means
+     nothing without the catalogue it was numbered in. Found by an outside
+     review. */
+  const idLead=()=>[
+    [fr?"Gène":"Gene",gene],
+    [fr?"Espèce":"Species",(S.cfg&&S.cfg.species)||($("species")&&$("species").value)||""],
+    [fr?"Annotation":"Annotation",annotLabel(S.src,S.cfg&&S.cfg.annot)],
+    [fr?"Transcrit de référence":"Reference transcript",(S.ref&&S.ref.name)||""],
+    [fr?"Chromosome":"Chromosome",(S.ref&&S.ref.chrom)||""],
+    [fr?"Données UCSC lues le":"UCSC data read on",S.fetched||""]];
+
   /* Nineteen rows of exons and nothing saying which one the guides came from:
      the Summary names it, but the sheet a reader scrolls does not. First column,
      so it is seen before the numbers.
@@ -196,23 +211,53 @@ export function projectSheets(){
      uses one. A word is kept here because the marker names a row, not a
      verdict, and it stays legible in a CSV or a paste.) */
   if(S.exons&&S.exons.length) add(fr?"Exons":"Exons",
+    idLead().concat([[]]).concat(
     [[fr?"Ciblé":"Targeted",fr?"Exon":"Exon",fr?"Transcrits":"Transcripts",fr?"Longueur":"Length",fr?"Codant":"Coding","% CDS","≢3","NMD",fr?"Domaines":"Domains",fr?"Score":"Score"]]
     .concat(S.exons.map(e=>[
       S.exon&&e.n===S.exon.n?(fr?"guides dessinés ici ▶":"guides designed here ▶")
         :(e.n===S.reco?(fr?"recommandé":"recommended"):""),
       e.n,`${e.nTx}/${e.nTot}`,e.len,e.cl,Math.round(100*e.pos)+"%",e.mod3?"oui":"non",e.nmdRisk?"risque":"ok",
-      (e.dom||[]).map(d=>d.desc||d.type).join("; "),+e.score.toFixed(2)])));
+      (e.dom||[]).map(d=>d.desc||d.type).join("; "),+e.score.toFixed(2)]))));
 
   /* Two sheets, not one. A workbook sent to a colleague showed fourteen guides
      of which eleven were rejected, and nothing but a verdict column told them
      apart - the rejected ones are kept because a high S beside one shows what
      you would have ordered without the off-target check, but they are not what
      the file is for. The rejected sheet is offered UNTICKED. */
+  /* Three things this table said badly, all of them at an order form.
+     The Spacer column was not marked as the thing to order and the PAM
+     column was not marked as the thing NOT to order - the single-sheet
+     export marks both - so a reader pasted twenty-three bases into a vendor
+     form. The spacer cell can also be one base LONGER than its own header
+     says, because a lowercase g is prepended when the U6 promoter needs one,
+     and nothing on the sheet said so: it reads as a typo to remove. And the
+     exonic off-target columns, which are what the ranking now orders on,
+     existed only in the per-tab file - a workbook that ranks on numbers it
+     does not print cannot be checked. Found by an outside review. */
+  const nz=NUC(S.cfg&&S.cfg.nuc);
   const gRow=g=>[g.finalRank||"",g.notScored?"":+g.S.toFixed(1),(g.needG?"g":"")+g.spacer,g.pam,g.strand,
       g.rs2==null?"":Math.round(g.rs2),g.cfd==null?"":Math.round(g.cfd),g.mit==null?"":Math.round(g.mit),
-      g.oofFinal==null?"":Math.round(g.oofFinal),g.mm?g.mm.join("/"):"",
+      g.oofFinal==null?"":Math.round(g.oofFinal),mmCell(g,fr),
+      g.exonN==null?"":(g.exonN+((g.exonGenes&&g.exonGenes.length)?" ("+g.exonGenes.join(", ")+")":"")),
+      g.exonWorst==null?"":g.exonWorst,
       g.notScored?(fr?"non évalué":"not assessed"):(g.gateFail?(fr?"écarté ":"rejected ")+g.gateFail:(g.finalRank<=S.cfg.n?(fr?"choix ":"choice ")+g.finalRank:(fr?"réserve":"backup")))];
-  const gHead=[[fr?"Rang":"Rank","S",`Spacer ${NUC(S.cfg&&S.cfg.nuc).spacer} nt`,"PAM",fr?"Brin":"Strand","RS2","CFD","MIT","OOF","0/1/2/3 MM",fr?"Verdict":"Verdict"]];
+  const gHead=[[fr?"Rang":"Rank","S",
+      `Spacer ${nz.spacer} nt — ${fr?"À COMMANDER":"TO ORDER"}`,
+      `PAM ${nz.pam} ${nz.side===5?(fr?"en 5' du spacer":"5' of the spacer")
+                                  :(fr?"en 3' du spacer":"3' of the spacer")} — ${fr?"NE PAS COMMANDER":"DO NOT ORDER"}`,
+      fr?"Brin":"Strand","RS2","CFD","MIT","OOF","0/1/2/3 MM",
+      fr?`Off-targets exoniques (${exonMinWords(fr)})`:`Exonic off-targets (${exonMinWords(fr)})`,
+      fr?"Pire CFD exonique":"Worst exonic CFD",
+      fr?"Verdict":"Verdict"]];
+  /* The lead the guide tables carry, on top of the shared identity: which
+     exon, which nuclease, and what the extra g is. */
+  const gLead=()=>idLead().concat([
+    [fr?"Exon ciblé":"Target exon",S.exon?S.exon.n:""],
+    [fr?"Nucléase":"Nuclease",nz.label],
+    [fr?"Minuscule g en tête":"Leading lowercase g",fr
+      ? "ajoutée par le site, non génomique : le promoteur U6 transcrit mal sans G initial. Elle fait partie de l'oligo à commander, pas de la cible — la colonne Spacer peut donc compter une base de plus que son titre."
+      : "added by the site, not genomic: the U6 promoter transcribes poorly without a leading G. It is part of the oligo to order, not of the target — so the Spacer column can hold one base more than its heading says."],
+    []]);
   if(S.final&&S.final.length){
     /* The guide the Sanger and RT-qPCR primers were actually designed from,
        filled green in the Spacer column. A ranked table of a dozen rows does
@@ -225,10 +270,15 @@ export function projectSheets(){
     const from=[S.primers&&S.primers.spacer,S.qpcr&&S.qpcr.spacer].filter(Boolean);
     const gPaint=[];
     kept.forEach((g,i)=>{ if(from.indexOf(g.spacer)>=0) gPaint.push({r:i+1,c:2,level:"pass"}); });
-    add(fr?"Guides classés":"Ranked guides",
-        gHead.concat(kept.map(gRow)),false,gPaint);
-    add(fr?"Guides écartés":"Rejected guides",
-        gHead.concat(S.final.filter(g=>!g.finalRank).map(gRow)),true);
+    const L=gLead();
+    /* The paint rows move with the lead: a fill on the wrong row says the
+       primers came from a guide they did not come from. */
+    const shift=p0=>({r:p0.r+L.length,c:p0.c,level:p0.level});
+    if(kept.length) add(fr?"Guides classés":"Ranked guides",
+        L.concat(gHead,kept.map(gRow)),false,gPaint.map(shift));
+    const out0=S.final.filter(g=>!g.finalRank);
+    if(out0.length) add(fr?"Guides écartés":"Rejected guides",
+        L.concat(gHead,out0.map(gRow)),true);
   }
   /* Same green mark on the un-ranked sheet. Without a CRISPOR file this is the
      only guide table the workbook has, and the reader's question is identical:
@@ -237,10 +287,19 @@ export function projectSheets(){
     const from=[S.primers&&S.primers.spacer,S.qpcr&&S.qpcr.spacer].filter(Boolean);
     const cPaint=[];
     S.guides.forEach((g,i)=>{ if(from.indexOf(g.spacer)>=0) cPaint.push({r:i+1,c:2,level:"pass"}); });
+    /* And said, on the sheet itself, that nothing here has been assessed for
+       off-targets: this table exists precisely because no CRISPOR file has
+       been read, and a reader who meets it alone has no way to know that. */
+    const L=gLead().concat([[fr?"Spécificité":"Specificity",fr
+      ? "non évaluée — aucun fichier CRISPOR n'a été lu. Ces guides passent seulement les critères calculables sans génome."
+      : "not assessed — no CRISPOR file has been read. These guides pass only the gates computable without a genome."],[]]);
     add(fr?"Guides candidats":"Candidate guides",
-      [[fr?"Rang":"Rank",fr?"Brin":"Strand",`Spacer ${NUC(S.cfg&&S.cfg.nuc).spacer} nt`,"PAM","GC %","OOF",fr?"Coupure":"Cut",fr?"Critères":"Gates"]]
-      .concat(S.guides.map(g=>[g.rank,g.strand,(g.needG?"g":"")+g.spacer,g.pam,Math.round(g.gc),g.oof==null?"":Math.round(g.oof),g.cut+1,(g.fails.concat(g.warns||[]).join(",")||"ok")])),
-      false,cPaint);
+      L.concat(
+      [[fr?"Rang":"Rank",fr?"Brin":"Strand",
+        `Spacer ${nz.spacer} nt — ${fr?"À COMMANDER":"TO ORDER"}`,
+        `PAM — ${fr?"NE PAS COMMANDER":"DO NOT ORDER"}`,"GC %","OOF",fr?"Coupure":"Cut",fr?"Critères":"Gates"]],
+      S.guides.map(g=>[g.rank,g.strand,(g.needG?"g":"")+g.spacer,g.pam,Math.round(g.gc),g.oof==null?"":Math.round(g.oof),g.cut+1,(g.fails.concat(g.warns||[]).join(",")||"ok")])),
+      false,cPaint.map(p0=>({r:p0.r+L.length,c:p0.c,level:p0.level})));
   }
 
   /* Which guide these primers validate, on the first line. The sheet listed
@@ -279,7 +338,7 @@ export function projectSheets(){
      at: the number moves about 2 C between 50 and 250 nM, which is the whole
      reason that became a control. Every sheet here that prints a Tm carries
      this line. */
-  const tmCond=()=>[[fr?"Concentration d'amorce":"Primer concentration",primerNmWords(fr)]];
+  const tmCond=R=>[[fr?"Concentration d'amorce":"Primer concentration",nmWords(R&&R.nM,fr)]];
 
   /* This workbook builds its own, shorter Sanger sheet rather than calling the
      sanger() builder, because the builder honours the pair ticks and a project
@@ -290,7 +349,7 @@ export function projectSheets(){
     const P=S.primers, term=(k,a)=>glLegend([k],fr,a?{[k]:a}:null)[0].term;
     const used=[], note=k=>{ if(used.indexOf(k)<0) used.push(k); return k; };
     const head=[fr?"Paire":"Pair",fr?"Statut":"Status",fr?"Sens":"Direction",fr?"Séquence 5'->3'":"Sequence 5'->3'","Tm","GC %",fr?"Extrémité 3'":"3' end",fr?"Plus longue répétition":"Longest run",fr?"Amplicon":"Amplicon",fr?"Coupure depuis F":"Cut from F",fr?"Hybridation":"Annealing"];
-    const lead=provenance(P,P.spacer).concat(tmCond()), body=[], paint=[];
+    const lead=provenance(P,P.spacer).concat(tmCond(P)), body=[], paint=[];
     let r=lead.length+1;
     P.picked.forEach((p,i)=>{
       const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
@@ -337,7 +396,7 @@ export function projectSheets(){
     const lead=provenance(Q,Q.spacer)
       .concat([[fr?"Chimie":"Chemistry",fr?"SYBR Green — amorces conçues pour cette chimie"
                                           :"SYBR Green — primers designed for this chemistry"]])
-      .concat(tmCond()), body=[], paint=[];
+      .concat(tmCond(Q)), body=[], paint=[];
     let r=lead.length+1;
     Q.picked.forEach((p,i)=>{
       const sk=i===0?"reco":(p.independent?"fallback":"variant");
@@ -364,8 +423,9 @@ export function projectSheets(){
   }
 
   if(S.qpcr&&S.qpcr.chem==="probe"&&S.qpcr.okJunc) add(fr?"Jonctions qPCR":"qPCR junctions",
+    provenance(S.qpcr,S.qpcr.spacer).concat([[]]).concat(
     [[fr?"Exons":"Exons",fr?"nt après coupure":"nt after cut",fr?"Position ARNm":"mRNA position",fr?"Coordonnée":"Coordinate",fr?"Intron":"Intron"]]
-    .concat(S.qpcr.okJunc.map(J=>[`${J.left}-${J.right}`,J.dCut,J.mPos,`${S.qpcr.chrom}:${J.gPos}`,J.intron])));
+    .concat(S.qpcr.okJunc.map(J=>[`${J.left}-${J.right}`,J.dCut,J.mPos,`${S.qpcr.chrom}:${J.gPos}`,J.intron]))));
 
   /* The screening primers go in the sheet that states their products.
      It printed the wild-type and deleted sizes and neither oligo, nor either
@@ -375,7 +435,7 @@ export function projectSheets(){
      keeps them; the shorter project copy dropped them. Found by an outside
      review. */
   if(S.exc&&S.exc.picked) add(fr?"Excision":"Excision",
-    provenance(S.exc,null).concat(tmCond()).concat(
+    provenance(S.exc,null).concat(tmCond(S.exc)).concat(
     [[fr?"Paire":"Pair",fr?"Guide":"Guide",fr?"Spacer":"Spacer","PAM",fr?"Brin":"Strand","GC %",fr?"Coupure":"Cut",fr?"Délétion":"Deletion",fr?"PCR sauvage":"PCR WT",fr?"PCR délété":"PCR deleted",
       fr?"Amorce criblage 5'->3'":"Screening primer 5'->3'","Tm","GC %"]]
     .concat(S.exc.picked.flatMap((p,i)=>[

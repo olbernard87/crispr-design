@@ -1249,8 +1249,13 @@ ok("the Breslauer values are gone",!/-9\.1,\s*-24\.0/.test(primSrc));
      reads it instead of stating a number: a Tm quoted without the
      concentration it was computed at is not reproducible, and one quoted with
      the WRONG concentration is worse than silent. */
-  ok("the oligo concentration is read from the control, not typed",
-     /\$\{primerNmNow\(\)\} nM/.test(foot)&&!/\b50 nM\b/.test(foot));
+  /* And from the DESIGN, not from the control as it stands now: the caption
+     is rebuilt on every language switch, so a reader who changed the
+     concentration after designing was shown the new one beside the old Tm. */
+  ok("the oligo concentration is read from the design, not typed",
+     (foot.match(/\$\{nmWords\(P\.nM,(true|false)\)\}/g)||[]).length===2
+     &&!/\b50 nM\b/.test(foot),
+     (foot.match(/\$\{[^}]*nM[^}]*\}|\$\{primerNmNow\(\)\}/g)||["absent"]).join(" / "));
   ok("...and the default it falls back to is the one in the code",
      /PRIMER_NM\s*=\s*250/.test(primSrc));
 }
@@ -3194,8 +3199,16 @@ G("A workbook that prints a Tm says what it was computed at, and a qPCR sheet na
     /* Only files that actually print a Tm are held to it. */
     if(!/\btm\.toFixed|"Tm/.test(t)) continue;
     ok(`${f} states the primer concentration beside its Tm`,
-       /primerNmWords\(fr\)/.test(t),
+       /nmWords\(/.test(t),
        (t.match(/Concentration d'amorce[^\]]*/)||["absent"])[0].slice(0,80));
+    /* And states the one the Tm was COMPUTED at. The control takes effect at
+       the next design, not at the next render, so a sheet that reads the live
+       value labels old numbers with new conditions - about 2 C across the
+       offered range, carried straight into the annealing temperature. Found
+       by an outside review. */
+    ok(`...read from the design, not from the control as it stands now`,
+       /nmWords\([^)]*\.nM/.test(t),
+       (t.match(/nmWords\([^)]*\)/)||["absent"])[0]);
   }
   const qp=SRC["js/tabs/qpcr.js"], pj=SRC["js/io/project.js"];
   for(const [f,t] of [["js/tabs/qpcr.js",qp],["js/io/project.js",pj]]){
@@ -3749,9 +3762,12 @@ G("The CRISPOR step waits to be told, and says what it was given");
      23-nt sequences. */
   {
     const pj=readFileSync("js/io/project.js","utf8");
+    const readLen=pj.match(/Spacer \$\{(?:nz|NUC\([^)]*\))\.spacer\}/g)||[];
     ok("every project-workbook guide header reads the spacer length from the nuclease",
-       !/"Spacer \d+ nt"/.test(pj)&&(pj.match(/Spacer \$\{NUC\(/g)||[]).length===2,
-       {typed:(pj.match(/"Spacer \d+ nt"/g)||[]),read:(pj.match(/Spacer \$\{NUC\(/g)||[]).length});
+       !/Spacer \d+ nt/.test(pj)&&readLen.length===2,
+       {typed:(pj.match(/Spacer \d+ nt/g)||[]),read:readLen.length});
+    ok("...and the record it reads them from is the nuclease record",
+       /const nz=NUC\(/.test(pj),(pj.match(/const nz=[^;]*/)||["absent"])[0]);
   }
   ok("...the loaders record it",/S\.fileGuides=file\.name/.test(c)&&/S\.fileOfft=file\.name/.test(c));
   ok("...and it is redrawn from state, so a language switch keeps it",
@@ -3960,7 +3976,13 @@ G("Export asks what to export, and both routes write the same project");
        JSON.stringify(guideSheets.map(x=>({n:x.name,off:x.off}))));
     /* Content, not call shape: column 0 is the rank. Every data row of the
        ranked sheet must carry one, and no row of the rejected sheet may. */
-    const col0=sh=>(sh.aoa||[]).slice(1).map(r=>r[0]);
+    /* The header row is found, not assumed to be row 0: these sheets now
+       carry a lead block naming the gene, the assembly and the exon, because
+       any of them can leave the workbook without the Summary. */
+    const col0=sh=>{
+      const a=sh.aoa||[], h=a.findIndex(r=>Array.isArray(r)&&r.indexOf("CFD")>=0);
+      return h<0?[]:a.slice(h+1).map(r=>r[0]);
+    };
     ok("...and the ranked sheet carries only ranked guides",
        ranked.length===1&&col0(ranked[0]).length>0
        &&col0(ranked[0]).every(v=>typeof v==="number"&&v>=1),
@@ -8197,6 +8219,105 @@ G("a ranking that rejected everything is not a ranking that has not run");
      (sc.match(/assessed\(\)/g)||[]).length);
   ok("...in both of its fallbacks, the candidate list and the run list",
      (sc.match(/assessed\(\)/g)||[]).length>=2);
+}
+
+G("a guide table can be read without the sheet next to it");
+/* Found by an outside review. The export question lets the Summary be
+ * unticked, so a guide table can be the whole file a colleague receives -
+ * and it named neither gene nor assembly nor transcript nor exon. It also
+ * said less about the ranking than the per-tab export did: the exonic
+ * off-target columns, which are what the ranking orders on, existed only
+ * there, and an absent mismatch count was an empty cell, which reads as a
+ * guide with no off-targets. And neither sequence column was marked at the
+ * one moment it matters - the Spacer is what you order, the PAM is what you
+ * must not, and the spacer cell can be one base longer than its own heading
+ * because of the g the U6 promoter needs. */
+{
+  const {S:ST}=await import("../js/core/state.js");
+  const {projectSheets:PS}=await import("../js/io/project.js");
+  const keep={cfg:ST.cfg,ref:ST.ref,exon:ST.exon,src:ST.src,fetched:ST.fetched,
+              final:ST.final,guides:ST.guides,primers:ST.primers,qpcr:ST.qpcr,
+              exc:ST.exc,lang:ST.lang};
+  const g=(sp,r,extra)=>Object.assign({spacer:sp,pam:"TTTV",finalRank:r,needG:false,
+    S:70,strand:"+",gc:50,cut:100,fails:[],warns:[],rs2:60,cfd:80,mit:75,oofFinal:66},extra||{});
+  try{
+    ST.lang="en"; ST.cfg={gene:"TP53",species:"hg38",nuc:"cas12a",n:3};
+    ST.ref={name:"NM_000546",chrom:"chr17"}; ST.exon={n:4}; ST.src="GENCODE";
+    ST.fetched="2026-11-04"; ST.guides=[]; ST.primers=null; ST.qpcr=null; ST.exc=null;
+    ST.final=[g("AAAACCCCGGGGTTTTACGTAAA",1,{mm:[0,0,1,4],exonN:2,exonGenes:["TP53BP1"],exonWorst:0.55}),
+              g("TTTTGGGGCCCCAAAATGCAGGG",2,{offTotal:7}),
+              g("GGGGTTTTAAAACCCCTGCACCC",3,{})];
+    const sh=PS().find(x=>/Ranked|class/.test(x.name));
+    ok("the ranked sheet is in the workbook",!!sh,PS().map(x=>x.name).join(", "));
+    const rows=sh.aoa, head=rows.find(r=>Array.isArray(r)&&r.indexOf("CFD")>=0);
+    const txt=rows.map(r=>r.join(" | ")).join("\n");
+    const body=rows.slice(rows.indexOf(head)+1);
+    ok("...and it names the gene, the assembly and the exon it is about",
+       /\| TP53/.test(txt)&&/hg38/.test(txt)&&/Target exon \| 4/.test(txt),
+       rows.slice(0,9).map(r=>r.join("=")).join(" / "));
+    ok("...and the catalogue the exon was numbered in, with the day it was read",
+       /GENCODE/.test(txt)&&/NM_000546/.test(txt)&&/2026-11-04/.test(txt));
+    const spCol=head.findIndex(c=>/^Spacer /.test(c));
+    const pamCol=head.findIndex(c=>/^PAM /.test(c));
+    ok("...marks the spacer column as the thing to order",
+       /TO ORDER/.test(head[spCol]),String(head[spCol]));
+    ok("...and the PAM column as the thing NOT to order, with this nuclease's own motif",
+       head[pamCol]==="PAM TTTV 5' of the spacer — DO NOT ORDER",String(head[pamCol]));
+    ok("...and explains the extra base the spacer column can carry",
+       /Leading lowercase g/.test(txt)&&/U6/.test(txt));
+    ok("...and carries the exonic off-target columns the ranking orders on",
+       head.some(c=>/Exonic off-targets/.test(c))&&head.indexOf("Worst exonic CFD")>0,
+       head.join(" | "));
+    const exCol=head.findIndex(c=>/Exonic off-targets/.test(c));
+    ok("...with the paralogue named, which is what makes the count actionable",
+       /TP53BP1/.test(String(body[0][exCol])),String(body[0][exCol]));
+    const mmCol=head.indexOf("0/1/2/3 MM");
+    ok("a guide whose bins were read prints them",body[0][mmCol]==="0/0/1/4",String(body[0][mmCol]));
+    ok("...one with only CRISPOR's total prints the total, rather than nothing",
+       body[1][mmCol]==="total 7",String(body[1][mmCol]));
+    ok("...and one with neither says so, instead of looking like a clean guide",
+       body[2][mmCol]==="not read",String(body[2][mmCol]));
+  } finally { Object.assign(ST,keep); }
+}
+
+G("a Tm is labelled with the concentration it was computed at");
+/* Found by an outside review. The primer-concentration control takes effect
+ * at the next DESIGN, not at the next render - that is the rule this
+ * codebase states for every form field. The workbooks read the live control
+ * at export time, so designing at one concentration, changing the control
+ * and exporting without re-running printed the new concentration beside the
+ * old Tm. About 2 C across the offered range, and the annealing temperature
+ * the sheet recommends is derived from that Tm. */
+{
+  const {S:ST}=await import("../js/core/state.js");
+  const {projectSheets:PS}=await import("../js/io/project.js");
+  const {sheetFor}=await import("../js/io/export.js");
+  const keep={cfg:ST.cfg,primers:ST.primers,qpcr:ST.qpcr,exc:ST.exc,final:ST.final,
+              guides:ST.guides,lang:ST.lang,primerNM:ST.primerNM};
+  const P=s0=>({seq:s0,tm:60,gc:50,run:2,clamp:true,ok:true});
+  try{
+    ST.lang="en"; ST.cfg={gene:"TP53",species:"hg38"}; ST.final=[]; ST.guides=[];
+    ST.qpcr=null; ST.exc=null;
+    ST.primers={gene:"TP53",species:"hg38",spacer:"ACGTACGTACGTACGTACGT",pol:"q5",
+      nM:250, picked:[{F:P("ACGTGGCATTACCGAGTTCA"),R:P("TCAGGTTACCAGCATTGCAC"),
+                       amp:500,toCut:200,independent:true}]};
+    /* The reader moves the control AFTER designing and exports without
+       re-running. The design is unchanged; so must its stated conditions be. */
+    ST.primerNM=1000;
+    const line=t=>(t.split("\n").find(r=>/Primer concentration/.test(r))||"");
+    const proj=line(PS().find(x=>/Sanger/.test(x.name)).aoa.map(r=>r.join(" | ")).join("\n"));
+    ok("the project Sanger sheet states the concentration the Tm was computed at",
+       /250 nM/.test(proj)&&!/1000/.test(proj),proj);
+    const one=line(sheetFor("primers").aoa.map(r=>r.join(" | ")).join("\n"));
+    ok("...and so does the single-sheet export",
+       /250 nM/.test(one)&&!/1000/.test(one),one);
+    /* A design that predates the field, or one that never ran, has nothing
+       stored: the value in force is then the honest answer. */
+    delete ST.primers.nM;
+    const fb=line(PS().find(x=>/Sanger/.test(x.name)).aoa.map(r=>r.join(" | ")).join("\n"));
+    ok("...and falls back to the control when the design recorded nothing",
+       /1000 nM/.test(fb),fb);
+  } finally { Object.assign(ST,keep); }
 }
 
 G("an NMD assessment that did not run is not exported as a clean result");

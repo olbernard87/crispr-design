@@ -1,4 +1,4 @@
-import {primerNmNow} from "../ui/primer-conc.js";
+import {nmWords, primerNmNow} from "../ui/primer-conc.js";
 import {AFTER_MIN, AMP_BAND, END_RUN_MIN, FAR_BAND, FAR_REV, REPEAT_REFUSE, REV_BAND, TOCUT_BAND, dimerRisk, endPenalty, hairpinUnchecked, primerStats, taBoost, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {RC, cleanSeq} from "../bio/seq.js";
@@ -275,6 +275,7 @@ export async function designPrimers(){
     const independent=sepReal!=null&&sepReal>=45;
 
     S.primers={gene,species,chrom:loc.chrom,winA,cut,plus,spacer,pol,picked,sep:sepReal,independent,site,
+                nM:primerNmNow(),
                 widened,farMax:FAR_MAX,farRev:FAR_REV,toCutMax:TOCUT_MAX,
                 nRepRefused:repOnly};
     say("stP","");
@@ -467,8 +468,8 @@ export function renderPrimers(){
          SantaLucia 1998 with its own entropy salt term. A tool that states
          which method produced a number must state the one it used. -->
     <div class="sorthint">${fr
-      ?`Tm calculée avec les paramètres plus proches voisins de SantaLucia 1998 (équivalent de Primer3 PRIMER_TM_FORMULA=1 avec PRIMER_SALT_CORRECTIONS=1), à 50 mM de sel monovalent et ${primerNmNow()} nM d'oligo.`
-      :`Tm computed with the SantaLucia 1998 nearest-neighbour parameters (equivalent to Primer3's PRIMER_TM_FORMULA=1 with PRIMER_SALT_CORRECTIONS=1), at 50 mM monovalent salt and ${primerNmNow()} nM oligo.`}</div>
+      ?`Tm calculée avec les paramètres plus proches voisins de SantaLucia 1998 (équivalent de Primer3 PRIMER_TM_FORMULA=1 avec PRIMER_SALT_CORRECTIONS=1), à 50 mM de sel monovalent et ${nmWords(P.nM,true)} d'oligo.`
+      :`Tm computed with the SantaLucia 1998 nearest-neighbour parameters (equivalent to Primer3's PRIMER_TM_FORMULA=1 with PRIMER_SALT_CORRECTIONS=1), at 50 mM monovalent salt and ${nmWords(P.nM,false)} of oligo.`}</div>
     ${xlRow("primers",fr)}
     <div class="row" style="margin-top:-6px"><span class="sorthint" id="pPickHint"></span></div>`;
   /* Which pairs leave in the file. The tab used to export all of them with no

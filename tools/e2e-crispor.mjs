@@ -722,14 +722,28 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
   const su=sheet(/Résumé|Summary/i);
   const flat=su?su.rows.map(r=>r.join("|")).join("\n"):"";
   add("the summary carries the sequences to order, which it never did",
-      /À COMMANDER|TO ORDER/.test(flat)&&/sgRNA n° 1|sgRNA #1/.test(flat),
+      /À COMMANDER|TO ORDER/.test(flat)&&/sgRNA n° \d|sgRNA #\d/.test(flat),
       (su?su.rows.slice(-6):[]).map(r=>r.join(" | ")));
-  /* ONLY the first of each: the full lists have sheets of their own, and a
-     summary that repeats them is not a summary. */
+  /* ONLY the first pair of each: the full lists have sheets of their own, and
+     a summary that repeats them is not a summary.
+     The guide line is per DESIGN, not one for the whole block. This run
+     deliberately designed the RT-qPCR primers from the SECOND ranked guide,
+     so the two designs rest on different guides - and the summary used to
+     print guide n° 1 above both pairs, which is an order for two experiments
+     that cannot be run. One guide line when they agree, two when they do
+     not. */
   const count=re=>(su?su.rows.filter(r=>re.test(r[0])).length:0);
-  add("...one guide and one pair of each, not the whole lists",
-      count(/sgRNA/)===1&&count(/Sanger/)===2&&count(/RT-qPCR/)===2,
-      {sgRNA:count(/sgRNA/),sanger:count(/Sanger/),qpcr:count(/RT-qPCR/)});
+  const split=!!(w.sanger&&w.qpcr&&w.sanger!==w.qpcr);
+  add("...one pair of each, and one guide line per design, not the whole lists",
+      count(/sgRNA/)===(split?2:1)&&count(/Sanger/)===2&&count(/RT-qPCR/)===2,
+      {sgRNA:count(/sgRNA/),sanger:count(/Sanger/),qpcr:count(/RT-qPCR/),split});
+  add("...and the guide each design rests on is the one printed beside it",
+      flat.includes(w.sanger)&&(!w.qpcr||flat.includes(w.qpcr)),
+      {sanger:w.sanger,qpcr:w.qpcr,best:w.best});
+  add("...and two designs on two guides are not offered as one order",
+      !split||(/ATTENTION|WARNING/.test(flat)
+               &&/deux conceptions distinctes|two separate designs/.test(flat)),
+      flat.slice(Math.max(0,flat.search(/À COMMANDER|TO ORDER/))).slice(0,400));
 
   const gs=sheet(/Guides class|Ranked guides|Guides candidats|Candidate guides/i);
   const green=(gs&&gs.fills)||[];

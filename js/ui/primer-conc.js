@@ -24,10 +24,22 @@ export const primerNmNow=()=>{
   return (v==null||!isFinite(+v)||+v<=0)?PRIMER_NM:+v;
 };
 
-/** How to name it in a workbook header or a table cell. A Tm without the
- *  concentration it was computed at is not reproducible. */
-export const primerNmWords=(fr)=>
-  `${primerNmNow()} nM${primerNmNow()===PRIMER_NM?(fr?" (défaut)":" (default)"):""}`;
+/** How to name a concentration in a workbook header or a table cell. A Tm
+ *  without the concentration it was computed at is not reproducible.
+ *
+ *  `v` is the value the RESULT was computed at, stored on the design when it
+ *  ran. It matters because this control takes effect at the next design, not
+ *  at the next render: change it after designing and export without
+ *  re-running, and the sheet used to print the NEW concentration beside the
+ *  OLD Tm - so the one number that makes a Tm checkable said the wrong thing,
+ *  and the annealing temperature derived from it with it. About 2 C across
+ *  the offered range, which is the whole reason this control exists. Found
+ *  by an outside review. Absent, the value in force is used, which is right
+ *  for a caption about a design that has not run yet. */
+export const nmWords=(v,fr)=>{
+  const n=(v==null||!isFinite(+v)||+v<=0)?primerNmNow():+v;
+  return `${n} nM${n===PRIMER_NM?(fr?" (défaut)":" (default)"):""}`;
+};
 
 /** Fill one select with the choices and select the value in force. Called on
  *  every draw and on every language switch, because the label beside it is

@@ -8,7 +8,7 @@ import {END_RUN_MIN, REV_BAND, TOCUT_BAND, taBoost} from "../bio/primers.js";
 import {XL_LEVEL, legend} from "../core/glossary.js";
 import {refHowLabel} from "../bio/model.js";
 import {exonMinWords} from "../ui/exon-floor.js";
-import {primerNmWords} from "../ui/primer-conc.js";
+import {nmWords} from "../ui/primer-conc.js";
 
 export function tableRows(){
   const fr=S.lang==="fr";
@@ -59,7 +59,7 @@ export function tableRows(){
     g.strand, S.ref.chrom, g.cut+1,
     (g.needG?"g":"")+g.spacer, g.pam, Math.round(g.gc),
     g.rs2==null?"":Math.round(g.rs2), g.cfd==null?"":Math.round(g.cfd), g.mit==null?"":Math.round(g.mit),
-    g.oofFinal==null?"":Math.round(g.oofFinal), g.mm?g.mm.join("/"):(g.offTotal!=null?"total "+g.offTotal:""),
+    g.oofFinal==null?"":Math.round(g.oofFinal), mmCell(g,fr),
     /* The count alone is not the actionable part: the screen shows
        "exon. STAC 0,55 (4 MM)" and the paralogue's NAME is what tells you
        whether the off-target matters. Carry it into the file too.
@@ -163,7 +163,7 @@ function sanger(fr){
     [fr?"Nucléase déduite":"Nuclease inferred",P.site?siteGeom(P.site,fr):""],
     [fr?"Nucléases compatibles":"Compatible nucleases",P.site?P.site.labels.join(", "):""],
     [fr?"Polymérase":"Polymerase",P.pol==="q5"?"Q5 / haute-fidélité":"Taq"],
-    [fr?"Concentration d'amorce":"Primer concentration",primerNmWords(fr)],
+    [fr?"Concentration d'amorce":"Primer concentration",nmWords(P.nM,fr)],
     [fr?"Paires exportées":"Pairs exported",
      (Array.isArray(P.chosen)?P.chosen:P.picked.map((_,i)=>i)).map(i=>i+1).join(", ")],
     [fr?"Écart entre sites d'hybridation":"Annealing-site separation",P.sep==null?"":P.sep+" "+bp()],
@@ -266,7 +266,7 @@ function excision(fr){
        prints 61.5 C without saying at which concentration cannot be checked
        against anyone else's calculator - which is exactly how the 2 C error
        that created this control went unnoticed. */
-    [fr?"Concentration d'amorce":"Primer concentration",primerNmWords(fr)],
+    [fr?"Concentration d'amorce":"Primer concentration",nmWords(E.nM,fr)],
     [fr?"Date d'export":"Exported on",today()],[]
   ];
   const hdr=fr
@@ -287,6 +287,18 @@ function excision(fr){
   return {aoa:ctx.concat([hdr],rows), sheet:fr?"Excision":"Excision",
           file:`${E.gene}_excision_${E.species}.xlsx`, status:"stE"};
 }
+
+/* The 0/1/2/3-mismatch bins, or what is known instead. An EMPTY cell under
+   a column headed "Off-targets 0/1/2/3 MM" reads as a guide with none, which
+   is the opposite of what an absent file means. Without the Off-targets file
+   CRISPOR's own total is all there is; without even that, the honest cell
+   says the count was not read. The single-sheet export carried the total and
+   the project sheet dropped it, so the same guide had two different
+   off-target stories in two files of one session. Found by an outside
+   review. */
+export const mmCell=(g,fr)=>g.mm?g.mm.join("/")
+  :(g.offTotal!=null?(fr?"total "+g.offTotal:"total "+g.offTotal)
+                    :(fr?"non lu":"not read"));
 
 function baseEdit(fr){
   const B=S.base; if(!B||!B.hits||!B.hits.length) return null;

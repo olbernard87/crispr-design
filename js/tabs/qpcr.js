@@ -1,4 +1,4 @@
-import {primerNmNow, primerNmWords} from "../ui/primer-conc.js";
+import {nmWords, primerNmNow} from "../ui/primer-conc.js";
 import {SITE} from "../core/site.js";
 import {buildExonModel, CATALOGUE, LOCUS_PAD} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
@@ -506,6 +506,7 @@ export async function designQpcr(){
               gPos:T.minus?L.gStart+1:L.gEnd, dCut:cutM>=0?J.at-cutM:null};
     });
     S.qpcr={gene,species,chrom:loc.chrom,ref:ref.name,cutM,mlen:mr.length,nExons:T.blocks.length,picked,site,
+            nM:primerNmNow(),
             nCand:out.length,nIndependent,
             okJunc,dropped,chem:$("qChem").value,vendor:$("qVendor").value,spacer};
     say("stQ","");
@@ -715,7 +716,7 @@ export function renderQpcr(){
          between them - and that is what a reader needs six months later. */
       [fr?"Chimie":"Chemistry",Q.chem==="probe"?"TaqMan"
         :(fr?"SYBR Green — amorces conçues pour cette chimie":"SYBR Green — primers designed for this chemistry")],
-      [fr?"Concentration d'amorce":"Primer concentration",primerNmWords(fr)],
+      [fr?"Concentration d'amorce":"Primer concentration",nmWords(Q.nM,fr)],
       [fr?"Source":"Source",SITE],
       [fr?"Date":"Date",today()]];
     const wb=XLSX.utils.book_new();
