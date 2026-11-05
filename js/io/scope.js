@@ -155,7 +155,14 @@ function missed(added,kinds,btn){
 export function askScope(btn,writeOne){
   wire();
   const fr=S.lang==="fr";
-  const sheets=projectSheets(), todo=runnable(), cand=todo.length?candidates():[];
+  /* The guide list is offered whenever there IS one, not only when an
+     analysis is still pending. Reported: "I choose candidate n2 but still
+     sgRNA n1 is in the à commander section." He had ticked nothing to run,
+     so the choice drove nothing and was not recorded anywhere - the workbook
+     fell back to the top-ranked guide, and the question he had just answered
+     turned out to have been about something else. A reader who opens this
+     box and picks a guide is saying which guide the workbook is about. */
+  const sheets=projectSheets(), todo=runnable(), cand=candidates();
   if(sheets.length<2&&!todo.length){ writeOne(); return; }
   pendingOne=writeOne; pendingBtn=btn;
   const host=btn.closest(".row")||btn;
@@ -169,10 +176,13 @@ export function askScope(btn,writeOne){
     <div class="xlpicks">${sheets.map(x=>
       `<label><input type="checkbox" class="xlsheet" value="${x.name.replace(/"/g,"&quot;")}"${x.off?"":" checked"}> ${x.name}</label>`).join("")}
       ${todo.map(t=>`<label><input type="checkbox" class="xlrun" value="${t.kind}"> ${t.label}</label>`).join("")}</div>
-    ${todo.length&&cand.length?`<label class="f" style="margin-top:8px;max-width:420px">
-      <span>${fr?"\u00c0 calculer depuis le guide":"Design what is pending from guide"}</span>
-      <select id="xlFrom">${cand.map((c,i)=>
-        `<option value="${c.spacer}"${i?"":" selected"}>${c.label}</option>`).join("")}</select></label>`:""}
+    ${cand.length?`<label class="f" style="margin-top:8px;max-width:420px">
+      <span>${fr?"Guide \u00e0 commander":"Guide to order"}</span>
+      <select id="xlFrom">${cand.map(c=>
+        `<option value="${c.spacer}"${c.spacer===(S.pick||cand[0].spacer)?" selected":""}>${c.label}</option>`).join("")}</select>
+      <span class="sorthint">${fr
+        ? `C'est lui qui sera nomm\u00e9 sous \u00ab \u00c0 COMMANDER \u00bb dans le r\u00e9sum\u00e9${todo.length?", et c'est depuis lui que les analyses coch\u00e9es ci-dessus seront calcul\u00e9es":""}.`
+        : `It is the one named under "TO ORDER" in the summary${todo.length?", and the one the ticked analyses above will be designed from":""}.`}</span></label>`:""}
     ${todo.length?`<div class="sorthint" style="margin-top:6px">${fr
       ? `Le r\u00e9sultat reste affich\u00e9 dans son onglet.${cand.length>1?" Le premier choix est propos\u00e9 par d\u00e9faut ; \u00e0 l'int\u00e9rieur d'un m\u00eame niveau, l'ordre n'est pas une information."
         :""}`
@@ -208,6 +218,9 @@ function wire(){
     pendingOne=null; pendingBtn=null;
     if(pick==="one"&&one){ one(); return; }
     if(pick!=="sel") return;
+    /* Recorded whether or not anything was ticked to run: the choice is a
+       statement about the workbook, not only an argument to a design. */
+    S.pick=from||null;
     if(!toRun.length||!preparer){ exportProject(picked,btn); return; }
     /* Which sheets the run ADDED is read from the project itself rather than
        from a list of names written here: a sheet renamed in io/project.js would

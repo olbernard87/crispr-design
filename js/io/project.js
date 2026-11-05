@@ -8,7 +8,7 @@ import {SITE} from "../core/site.js";
 import {gShort} from "../bio/gdna.js";
 import {NUC} from "../bio/nucleases.js";
 import {$, nowStamp, say, today} from "../core/dom.js";
-import {F} from "../core/i18n.js";
+import {F, L} from "../core/i18n.js";
 import {S, assessed} from "../core/state.js";
 import {annotLabel, fitCols, glossaryBlock, mmCell, paintSheet, sangerOps, sheetFor, versionLabel, widenedRow} from "./export.js";
 import {legend as glLegend} from "../core/glossary.js";
@@ -131,6 +131,11 @@ function summarySequences(fr){
   const P=S.primers, Q=S.qpcr;
   const pOk=!!(P&&P.picked&&P.picked.length);
   const qOk=!!(Q&&Q.picked&&Q.picked.length);
+  /* The guide the reader chose in the export question. It is a statement
+     about what the workbook is for, and it used to drive nothing unless an
+     analysis happened to be run from it. Reported: "I choose candidate n2
+     but still sgRNA n1 is in the à commander section." */
+  const pick=S.pick||null;
   const ranked=(S.final||[]).find(x=>x.finalRank===1)||null;
   /* The fallback used to fire whenever nothing was ranked, which covers two
      opposite states: CRISPOR has not been run yet, or it ran and rejected
@@ -139,7 +144,7 @@ function summarySequences(fr){
      review. assessed() is the discriminator. */
   const noneLeft=!ranked&&assessed();
   const fallback=ranked||(assessed()?null:(S.guides||[]).find(x=>!x.fails.length))||null;
-  if(!pOk&&!qOk&&!fallback&&!noneLeft) return out;
+  if(!pOk&&!qOk&&!fallback&&!pick&&!noneLeft) return out;
 
   out.push([],[fr?"À COMMANDER":"TO ORDER",""]);
 
@@ -211,6 +216,18 @@ function summarySequences(fr){
 
   if(groups.length){
     groups.forEach(G0=>{ push(guideBlock(G0.R)); push(G0.rows); });
+    /* The reader chose one guide and the designs in the file rest on
+       another: both facts are true and the workbook states both, rather
+       than letting the choice disappear. */
+    if(pick&&!groups.some(G0=>G0.R&&G0.R.spacer===pick)){
+      const w=guideStatus({spacer:pick,gene:(S.cfg&&S.cfg.gene)||"",
+                           species:(S.cfg&&S.cfg.species)||""},fr);
+      out.push([fr?"ATTENTION":"WARNING",fr
+        ? "le guide choisi à l'export n'est celui d'aucune des conceptions ci-dessus : "
+          +w.seq+" ("+w.label+"). Aucune amorce de ce classeur ne repose sur lui."
+        : "the guide chosen at export is not the one any design above rests on: "
+          +w.seq+" ("+w.label+"). No primer in this workbook was designed from it."]);
+    }
     if(!pOk) out.push(none(SANGER));
     if(!qOk) out.push(none(QPCR));
   }else if(noneLeft){
@@ -240,7 +257,11 @@ function summarySequences(fr){
       +(fr?". Rien à commander. La feuille des guides écartés, si elle a été cochée à l'export, donne la raison ligne par ligne."
           :". Nothing to order. The rejected-guides sheet, if it was ticked at export, gives the reason row by row.")]);
   }else{
-    push(guideBlock({spacer:fallback.spacer,gene:(S.cfg&&S.cfg.gene)||"",species:(S.cfg&&S.cfg.species)||""}));
+    /* The chosen guide first, and the top-ranked one only as the default
+       nobody overrode. */
+    const sp=pick||(fallback&&fallback.spacer);
+    if(!sp) return out;
+    push(guideBlock({spacer:sp,gene:(S.cfg&&S.cfg.gene)||"",species:(S.cfg&&S.cfg.species)||""}));
     out.push(none(SANGER),none(QPCR));
   }
   return out;
@@ -273,8 +294,12 @@ export function projectSheets(){
     [fr?"Exon ciblé":"Target exon",S.exon?S.exon.n:""],
     [fr?"Exon recommandé":"Recommended exon",S.reco||""],
     ["UniProt",(S.dom&&S.dom.ok)?`${S.dom.acc} (${S.dom.len} aa, ${S.dom.n} ${fr?"éléments":"elements"})`:(fr?"non appliqué":"not applied")],
-    [fr?"Délivrance":"Delivery",(S.cfg&&S.cfg.deliv)||""],
-    [fr?"Nucléase":"Nuclease",(S.cfg&&S.cfg.nuc)||""],
+    /* These printed the internal keys - "rnp", "wt" - while the guide sheet
+       beside them printed "SpCas9 WT". A workbook is read by someone who
+       never saw the menu, and "wt" names nothing to them. */
+    [fr?"Délivrance":"Delivery",(S.cfg&&S.cfg.deliv)
+      ?(L()["opt-"+S.cfg.deliv]||S.cfg.deliv):""],
+    [fr?"Nucléase":"Nuclease",(S.cfg&&S.cfg.nuc)?NUC(S.cfg.nuc).label:""],
     [fr?"Généré le":"Generated",now],
     [fr?"Outil":"Tool",SITE],
     /* Which code produced this workbook. Without it a file found months later
@@ -349,7 +374,7 @@ export function projectSheets(){
       g.rs2==null?"":Math.round(g.rs2),g.cfd==null?"":Math.round(g.cfd),g.mit==null?"":Math.round(g.mit),
       g.oofFinal==null?"":Math.round(g.oofFinal),mmCell(g,fr),
       g.exonN==null?"":(g.exonN+((g.exonGenes&&g.exonGenes.length)?" ("+g.exonGenes.join(", ")+")":"")),
-      g.exonWorst==null?"":g.exonWorst,
+      g.exonWorst==null?"":+g.exonWorst.toFixed(3),
       g.notScored?(fr?"non évalué":"not assessed"):(g.gateFail?(fr?"écarté ":"rejected ")+g.gateFail:(g.finalRank<=S.cfg.n?(fr?"choix ":"choice ")+g.finalRank:(fr?"réserve":"backup")))];
   const gHead=[[fr?"Rang":"Rank","S",
       `Spacer ${nz.spacer} nt — ${fr?"À COMMANDER":"TO ORDER"}`,

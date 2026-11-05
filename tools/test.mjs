@@ -8584,6 +8584,74 @@ G("the candidate sheet tells a failed criterion from a caution");
   } finally { Object.assign(ST,keep); }
 }
 
+G("the guide chosen at export is the guide the workbook is about");
+/* Reported from a real export: "I choose candidate n2 but still sgRNA n1 is
+ * in the à commander section." He had ticked no analysis to run, so the
+ * chosen guide drove nothing and was recorded nowhere - the question he had
+ * just answered turned out to be about something else, and the Summary fell
+ * back to the top-ranked guide. The choice is now kept in S.pick by
+ * io/scope.js whether or not anything runs, and it is the guide the order
+ * block names. */
+{
+  const {S:ST}=await import("../js/core/state.js");
+  const {projectSheets:PS}=await import("../js/io/project.js");
+  const keep={cfg:ST.cfg,ref:ST.ref,exon:ST.exon,final:ST.final,guides:ST.guides,
+              primers:ST.primers,qpcr:ST.qpcr,exc:ST.exc,lang:ST.lang,pick:ST.pick};
+  const P=s0=>({seq:s0,tm:60,gc:50,run:2,clamp:true,ok:true});
+  const A="AAAACCCCGGGGTTTTACGT", B="TTTTGGGGCCCCAAAATGCA";
+  const rank=(sp,r)=>({spacer:sp,pam:"AGG",finalRank:r,needG:false,S:70,strand:"+",
+                       gc:50,cut:100,fails:[],warns:[]});
+  const sum=()=>{ const sh=PS().find(x=>/Résumé|Summary/.test(x.name));
+    const t=sh?sh.aoa.map(r=>r.join(" | ")).join("\n"):"";
+    return t.slice(t.indexOf("TO ORDER")); };
+  try{
+    ST.lang="en"; ST.cfg={gene:"GSDMD",species:"hg38",nuc:"wt",deliv:"rnp",n:3};
+    ST.ref={name:"ENST00000262580.9",chrom:"chr8"}; ST.exon={n:3};
+    ST.guides=[]; ST.primers=null; ST.qpcr=null; ST.exc=null; ST.pick=null;
+    ST.final=[rank(A,1),rank(B,2)];
+    ok("with no choice made, the top-ranked guide is the default",
+       /sgRNA #1/.test(sum())&&sum().includes(A),sum());
+    ST.pick=B;
+    const t=sum();
+    ok("a guide chosen at export is the one the order block names",
+       /sgRNA #2/.test(t)&&t.includes(B),t);
+    ok("...and the top-ranked guide is not named in its place",
+       !/sgRNA #1/.test(t)&&!t.includes(A),t);
+    /* And when designs DO exist, on another guide, the choice is not
+       silently dropped: both facts are stated. */
+    ST.primers={gene:"GSDMD",species:"hg38",spacer:A,pol:"q5",nM:250,
+      picked:[{F:P("ACGTGGCATTACCGAGTTCA"),R:P("TCAGGTTACCAGCATTGCAC"),
+               amp:500,toCut:200,independent:true}]};
+    const t2=sum();
+    ok("a choice no design rests on is said, not dropped",
+       /WARNING/.test(t2)&&/not the one any design above rests on/.test(t2)
+       &&t2.includes(B),t2);
+    ST.pick=A;
+    ok("...and nothing is said when the design rests on the chosen guide",
+       !/not the one any design above rests on/.test(sum()),sum());
+  } finally { Object.assign(ST,keep); }
+}
+
+G("the summary prints words, not the keys the menus use");
+/* The workbook said "Nucléase | wt" and "Délivrance | rnp" while the guide
+ * sheet beside it said "SpCas9 WT". A workbook is read by someone who never
+ * saw the menu. Seen in a real export. */
+{
+  const {S:ST}=await import("../js/core/state.js");
+  const {projectSheets:PS}=await import("../js/io/project.js");
+  const keep={cfg:ST.cfg,final:ST.final,guides:ST.guides,primers:ST.primers,
+              qpcr:ST.qpcr,exc:ST.exc,lang:ST.lang,pick:ST.pick};
+  try{
+    ST.lang="en"; ST.cfg={gene:"GSDMD",species:"hg38",nuc:"cas12a",deliv:"rnp",n:3};
+    ST.final=[]; ST.guides=[]; ST.primers=null; ST.qpcr=null; ST.exc=null; ST.pick=null;
+    const t=PS().find(x=>/Résumé|Summary/.test(x.name)).aoa.map(r=>r.join(" | ")).join("\n");
+    ok("the nuclease is named, not keyed",/Nuclease \| AsCas12a/.test(t),
+       (t.split("\n").find(r=>/Nuclease/.test(r))||""));
+    ok("...and so is the delivery",/Delivery \| RNP \(nucleofection/.test(t),
+       (t.split("\n").find(r=>/Delivery/.test(r))||""));
+  } finally { Object.assign(ST,keep); }
+}
+
 G("the green mark asserts a provenance, so it must not assert the wrong one");
 /* Found by an outside review. The fill in the Spacer column says "the
  * primers in this workbook were built from this row". It was matched on the

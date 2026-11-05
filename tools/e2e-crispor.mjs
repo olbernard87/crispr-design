@@ -773,6 +773,48 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
   add("...and no other row is marked",green.length<=2,green.map(c=>c.cell));
 }
 
+/* The guide picked in the export question is the guide the workbook is
+   about. Reported from a real export: "I choose candidate n2 but still
+   sgRNA n1 is in the à commander section." The list was shown only when an
+   analysis was still pending, the choice was passed to that analysis and to
+   nothing else, and a reader who ticked nothing to run had answered a
+   question that changed no byte of the file. Driven through the real dialog
+   here, because the unit tests set S.pick themselves and would pass with
+   the dialog wired to nothing at all. */
+{
+  const q=await pg.evaluate(async()=>{
+    window.__written=[];
+    document.querySelector('[data-tab="design"]').click();
+    await new Promise(r=>setTimeout(r,120));
+    document.getElementById("dlXlsx").click();
+    await new Promise(r=>setTimeout(r,250));
+    const sel=document.getElementById("xlFrom");
+    if(!sel) return {noSelect:true};
+    const S=window.__crisprDesign.S;
+    const used=[S.primers&&S.primers.spacer,S.qpcr&&S.qpcr.spacer].filter(Boolean);
+    const opts=[...sel.options].map(o=>o.value);
+    /* A value no design in the session rests on, so the choice cannot be
+       satisfied by accident. */
+    const want=opts.find(v=>used.indexOf(v)<0)||opts[opts.length-1];
+    sel.value=want;
+    sel.dispatchEvent(new Event("change",{bubbles:true}));
+    document.querySelector('[data-xlpick="sel"]').click();
+    for(let i=0;i<400;i++){ await new Promise(r=>setTimeout(r,20));
+      const g=document.querySelector('[data-gateans="ok"]'); if(g) g.click();
+      if(window.__written.length) break; }
+    const w=window.__written[0]||null;
+    const i=w?w.sheets.findIndex(n=>/Résumé|Summary/i.test(n)):-1;
+    return {want,opts,used,pick:S.pick,
+            summary:i>=0?w.all[i].map(r=>r.join(" | ")).join("\n"):""};
+  });
+  add("the export question offers the guide list",!q.noSelect,q);
+  add("...and the guide picked there is recorded in the session",
+      q.pick===q.want,{pick:q.pick,want:q.want});
+  add("...and the summary names it, rather than quietly keeping guide n° 1",
+      !!q.summary&&q.summary.indexOf(q.want)>=0,
+      (q.summary||"").slice((q.summary||"").search(/À COMMANDER|TO ORDER/)).slice(0,400));
+}
+
 /* A SECOND gene, which is where it was found: the RT-qPCR tab showed the
    new gene's name over the previous gene's spacer - "sgRNA absent de CALM1" -
    and the project workbook, named after the new gene, still carried the old
