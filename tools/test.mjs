@@ -8685,6 +8685,186 @@ G("under a hydrolysis probe there is no primer pair to order");
   } finally { Object.assign(ST,keep); }
 }
 
+G("the catalogue panel: what it sends the reader to, and what it claims");
+/* An outside review of the probe route, every finding below reproduced in the
+ * code or in a browser before it was fixed. */
+{
+  const {catalogueVendor:CV,junctionsAfterCut:JAC}=await import("../js/tabs/qpcr.js");
+  const q=readFileSync("js/tabs/qpcr.js","utf8");
+
+  /* --- the vendor links ------------------------------------------------ */
+  /* The GeneGlobe link was not merely species-blind, it was broken:
+     geneglobe.qiagen.com/us/search?searchTerm=KLK14 answers with a generic
+     "Discover Products" page and an EMPTY search box. Their own search puts
+     the term in BOTH searchTerm and q, under /us/search/products. Opened in a
+     browser to find this out, and again to confirm the replacement. */
+  const qg=CV("qiagen").url("KLK14","hg38");
+  ok("the GeneGlobe link uses the path their own search uses",
+     qg.includes("geneglobe.qiagen.com/us/search/products"),qg);
+  ok("...and carries the gene in both fields their search fills",
+     /[?&]searchTerm=KLK14(&|$)/.test(qg)&&/[?&]q=KLK14(&|$)/.test(qg),qg);
+  /* A gene symbol is not unique across species: KLK14 answers with human,
+     mouse and rat products at once. */
+  const qgm=decodeURIComponent(CV("qiagen").url("Gsdmd","mm39"));
+  ok("...and the species of the design, not whatever the catalogue defaults to",
+     /"species":\["Mouse"\]/.test(qgm)&&!/Human/.test(qgm),qgm);
+  /* Qiagen answers one gene with siRNA, dPCR copy-number and FOUR qPCR
+     families, of which exactly one is a hydrolysis probe. Sending a reader
+     who has just chosen a probe to the SYBR families is the other chemistry. */
+  ok("...and only the one Qiagen family that is a hydrolysis probe",
+     /"productFamily":\["QuantiNova LNA Probe PCR Assays"\]/.test(qgm),qgm);
+  const th=decodeURIComponent(CV("thermo").url("Tp53","rn7"));
+  ok("the TaqMan link carries the species too, in the vendor's own spelling",
+     th.includes("species/Rat [Rn]")&&th.includes("keyword=Tp53"),th);
+  ok("...and an unknown supplier falls back rather than building no link",
+     CV("").name===CV("thermo").name&&CV("nope").url("A","hg38").includes("thermofisher"));
+
+  /* --- the advice belongs to the vendor it describes -------------------- */
+  /* Thermo's suffixes were printed under Qiagen, where no such identifier
+     exists: advice that cannot be followed. */
+  for(const fr of [true,false]){
+    const qa=CV("qiagen").advice(fr), ta=CV("thermo").advice(fr);
+    ok(`the Thermo suffix glossary is shown under Thermo (${fr?"fr":"en"})`,
+       /_m1/.test(ta)&&/_s1/.test(ta),ta.slice(0,80));
+    ok(`...and not under Qiagen, which publishes no such suffix (${fr?"fr":"en"})`,
+       !/_m1|_g1|_s1/.test(qa),qa.slice(0,120));
+    ok(`...which names the Qiagen probe family instead (${fr?"fr":"en"})`,
+       /QuantiNova LNA Probe PCR Assays/.test(qa)
+       &&/QuantiTect|RT/.test(qa),qa.slice(0,120));
+    /* Thermo's own definition, read off their single-tube assay page: a _g1
+       carries its primers AND probe inside one exon, exactly like a _s1. The
+       panel said "_g1 spans a junction but may amplify genomic DNA", so a
+       reader who accepted a _g1 believing the probe crossed a junction had no
+       genomic-DNA discrimination at all. */
+    const g1=ta.slice(ta.indexOf("_g1"),ta.indexOf("_s1"));
+    ok(`_g1 is not described as spanning a junction (${fr?"fr":"en"})`,
+       !/jonction|junction/.test(g1)&&/exon/.test(g1),g1);
+  }
+
+  /* --- what the junction list claims ----------------------------------- */
+  /* The panel said the listed junctions read "downstream of the premature
+     stop". The filter applied is the CUT; where the stop falls depends on the
+     indel the cell makes, which this tool does not know. */
+  ok("the junction prose says downstream of the cut, which is what was filtered",
+     /en aval de la coupure/.test(q)&&/downstream of the cut/.test(q));
+  ok("...and does not claim to know where the premature stop fell",
+     !/en aval du codon stop prématuré/.test(q)
+     &&!/downstream of the premature stop/.test(q));
+  ok("...and says what depends on the indel instead",
+     /dépend de l'indel/.test(q)&&/depends on the indel/.test(q));
+  /* With the cut off this transcript nothing is filtered and every junction
+     is listed - while the prose went on saying upstream ones were excluded. */
+  ok("...and when nothing was excluded, it says so rather than the opposite",
+     /aucune jonction n'a été écartée/.test(q)
+     &&/no junction has been set aside/.test(q));
+
+  /* --- a junction needs both of its ends ------------------------------- */
+  /* Two junctions can share a donor and differ at the acceptor, so a donor
+     coordinate alone does not name the junction the panel tells the reader to
+     match on. */
+  const T={minus:false,junc:[{leftExon:1,rightExon:2,intron:500,at:100},
+                             {leftExon:1,rightExon:3,intron:900,at:100}],
+           blocks:[{gStart:1000,gEnd:1100},{gStart:1600,gEnd:1700},
+                   {gStart:2000,gEnd:2100}]};
+  const J=JAC(T,50);
+  ok("two junctions sharing a donor are told apart by the acceptor",
+     J.length===2&&J[0].gPos===J[1].gPos&&J[0].gAcc!==J[1].gAcc,J);
+  const M={minus:true,junc:[{leftExon:1,rightExon:2,intron:500,at:100}],
+           blocks:[{gStart:1000,gEnd:1100},{gStart:1600,gEnd:1700}]};
+  ok("...and on the minus strand both ends are exonic bases, in transcript order",
+     JAC(M,50)[0].gPos===1001&&JAC(M,50)[0].gAcc===1700,JAC(M,50)[0]);
+  ok("the panel prints the acceptor beside the donor",
+     /accepteur/.test(q)&&/acceptor/.test(q)&&/J\.gAcc/.test(q));
+  /* A coordinate a reader is told to match a vendor's against is unusable
+     without the assembly, the strand and the base convention. */
+  /* Tested on the PANEL, not on the constant. Written as a `conv` const that
+     the template interpolates, it can go on existing in the file while the
+     panel stops printing it - which is what a mutation of this very line
+     proved: deleting ${conv} from the table broke nothing. */
+  const cat=q.slice(q.indexOf("function renderQpcrCatalogue"));
+  ok("...under the assembly, the strand and the base convention",
+     /1-based/.test(q)&&/Q\.minus\?/.test(q)&&/Q\.species/.test(q)
+     &&/\$\{conv\}/.test(cat.slice(0,cat.indexOf("catalogueTrap"))),cat.slice(0,60));
+  /* And before a design has run there is no table, so "the coordinate above"
+     pointed at nothing. */
+  ok("the exon-numbering warning points at coordinates that are on the page",
+     /coordonnées génomiques que la conception vous donnera/.test(q)
+     &&/the genomic coordinates the design will give you/.test(q));
+
+  /* --- what RT-qPCR does not show -------------------------------------- */
+  /* A reader could run this, order the recommended assay, measure a clean
+     drop and write "knockout" having demonstrated no such thing. */
+  ok("both catalogue panels carry the caveat, because one function writes it",
+     (q.match(/\$\{catalogueCaveat\(fr\)\}/g)||[]).length===2);
+  ok("...which says a drop in transcript is not a demonstration of knockout",
+     /pas une démonstration de knock-out/.test(q)
+     &&/not a demonstration of knockout/.test(q));
+  ok("...nor an unchanged signal a demonstration of the opposite",
+     /n'exclut pas le knock-out/.test(q)&&/does not rule a knockout out/.test(q));
+  /* The CRISPR-specific one: the cut itself can remove the junction the assay
+     reads, so the number moves for a reason unrelated to protein. */
+  ok("...and names exon skipping caused by the cut, which drops the assay",
+     /saut de l'exon ciblé/.test(q)&&/the targeted exon skip/.test(q));
+
+  /* --- the criteria lead with the experiment, not the catalogue -------- */
+  const cri=q.slice(q.indexOf("function catalogueCriteria"),
+                    q.indexOf("function catalogueLink"));
+  const iDown=cri.indexOf("downstream of the cut"),
+        iProbe=cri.indexOf("The <b>probe itself</b>"),
+        iAmp=cri.indexOf("Amplicon between"),
+        iCov=cri.indexOf("transcript coverage");
+  ok("the first criterion is the one that decides whether the assay measures anything",
+     iDown>0&&iDown<iProbe&&iProbe<iAmp&&iAmp<iCov,{iDown,iProbe,iAmp,iCov});
+  ok("...and it gives the reason, instead of a number to match",
+     /n'est une dégradation du transcrit|est une dégradation du transcrit/.test(cri)
+     &&/no longer anneals on the edited allele/.test(cri));
+}
+
+G("a failed run does not outlive the chemistry it failed under");
+/* A run that keeps no pair leaves S.qpcr null and S.qpcrRun set, and
+ * S.qpcrRun is what tells the export the tab ran at all. The guard tested
+ * S.qpcr only, so a failed SYBR run followed by a switch to a probe left that
+ * marker standing and the workbook went on offering an RT-qPCR sheet whose
+ * one fact was a SYBR failure the reader had just moved away from. */
+{
+  const app=readFileSync("js/app.js","utf8");
+  const sv=app.slice(app.indexOf("function syncVendor"),
+                     app.indexOf("addEventListener(\"change\",syncVendor)"));
+  ok("the chemistry guard reads the failure marker as well as the result",
+     /S\.qpcrRun&&S\.qpcrRun\.chem!==chem\.value/.test(sv),sv.slice(0,200));
+  ok("...and clears both when either is answering the other chemistry",
+     /if\(stale\)\{ S\.qpcr=null; S\.qpcrRun=null;/.test(sv));
+  ok("...and the marker carries the chemistry, or there is nothing to compare",
+     /S\.qpcrRun=\{gene,species,empty:true,chem:\$\("qChem"\)\.value\}/
+       .test(readFileSync("js/tabs/qpcr.js","utf8")));
+}
+
+G("the full reference has an action of its own");
+/* Shortening the footer credit to a parenthesis was asked for and is right -
+ * a methods section wants "(guides were designed with the help of ...)", not
+ * an author-title-year entry. But the full reference was then reachable only
+ * through the Summary sheet of a workbook, which carries a tick box and can
+ * be unticked, so a reader who wanted to cite the site properly had to export
+ * a file to find out how. */
+{
+  const app=readFileSync("js/app.js","utf8");
+  const html=readFileSync("index.html","utf8");
+  const {T:DICT}=await import("../js/core/i18n.js");
+  ok("the footer offers the full reference as well as the credit line",
+     /id="f-ref-copy"/.test(html)&&/id="f-cite-copy"/.test(html));
+  ok("...and the two buttons copy two different things",
+     /\$\("f-cite-copy"\)[\s\S]{0,400}?copy\(buildMethods\(/.test(app)
+     &&/\$\("f-ref-copy"\)[\s\S]{0,400}?copy\(buildCitation\(\)/.test(app));
+  ok("...and the new one is unhidden with the rest of the footer",
+     /"f-cite-copy","f-ref-copy"/.test(app));
+  /* A label added in one language is a label missing in the other. */
+  for(const k of ["f-cite-copy","f-ref-copy"])
+    ok(`${k} has words in both languages`,
+       !!DICT.fr[k]&&!!DICT.en[k]&&DICT.fr[k]!==DICT.en[k],[DICT.fr[k],DICT.en[k]]);
+  ok("the credit button no longer calls itself the citation",
+     !/citation/i.test(DICT.en["f-cite-copy"]),DICT.en["f-cite-copy"]);
+}
+
 G("the guide chosen at export is the guide the workbook is about");
 /* Reported from a real export: "I choose candidate n2 but still sgRNA n1 is
  * in the à commander section." He had ticked no analysis to run, so the
@@ -9324,9 +9504,18 @@ G("a design that failed keeps the message that says why");
   ok("...and both designers really do clear their result before running",
      /^\s*S\.primers=null;/m.test(readFileSync("js/tabs/primers.js","utf8"))
      &&/S\.qpcr=null; S\.qpcrRun=null;/.test(readFileSync("js/tabs/qpcr.js","utf8")));
-  ok("...and set it only on the path that completed",
+  /* This counted ONE assignment, which was a count of a shape rather than
+     the rule. There are two now: the hydrolysis-probe route answers before a
+     primer is searched for - it does not depend on one and must not fail
+     with one - and the SYBR route answers after. The rule is that each
+     assignment is a FINISHED answer, which here means the render of that
+     answer follows it. */
+  ok("...and set it only on a path that has finished its own work",
      (readFileSync("js/tabs/primers.js","utf8").match(/S\.primers=\{/g)||[]).length===1
-     &&(readFileSync("js/tabs/qpcr.js","utf8").match(/S\.qpcr=\{/g)||[]).length===1);
+     &&(()=>{const q=readFileSync("js/tabs/qpcr.js","utf8");
+             const after=q.split(/S\.qpcr=\{/).slice(1);
+             return after.length>=1
+               &&after.every(p=>/renderQpcr\(\)/.test(p.slice(0,900)));})());
 }
 
 G("the copy button comes back in the language it is wearing now");

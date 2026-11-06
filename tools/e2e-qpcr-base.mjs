@@ -290,9 +290,11 @@ async function qpcrCase(minus){
     v.value="qiagen"; v.dispatchEvent(new Event("change",{bubbles:true}));
     await new Promise(r=>setTimeout(r,60));
     const after={link:link(),junc:junc(),vendor:S.qpcr&&S.qpcr.vendor,
-                 kept:!!S.qpcr};
+                 kept:!!S.qpcr,
+                 panel:(document.getElementById("qOut").textContent||"").replace(/\s+/g," ")};
+    const species=document.getElementById("qSpecies").value;
     chem.value="sybr"; chem.dispatchEvent(new Event("change",{bubbles:true}));
-    return {before,after};
+    return {before,after,species};
   },{sp:site.spacer});
   add(`${who}, RT-qPCR probe: the panel offers the supplier that is selected`,
       /thermofisher\.com/.test(vend.before.link),vend.before);
@@ -302,6 +304,36 @@ async function qpcrCase(minus){
       vend.after.vendor==="qiagen",vend.after);
   /* The junction list is a property of the cut, not of the catalogue: a
      vendor change must not throw away a computation it had no part in. */
+  /* A link is only an answer if it lands on the gene's own assays. The
+     GeneGlobe one did not: their /us/search?searchTerm= page came back with
+     an empty search box and no results, which only opening it showed. Both
+     links now carry the design's species - gene symbols collide across
+     species - and the Qiagen one the single product family that is a
+     hydrolysis probe, since their catalogue answers a gene with siRNA and
+     SYBR assays as well. */
+  add(`${who}, RT-qPCR probe: the Qiagen link uses the path that actually searches`,
+      /geneglobe\.qiagen\.com\/us\/search\/products\?/.test(vend.after.link)
+      &&/[?&]q=/.test(vend.after.link),vend.after.link);
+  add(`${who}, RT-qPCR probe: ...carrying the design's species and the probe family`,
+      decodeURIComponent(vend.after.link).includes(
+        {hg38:"Human",mm39:"Mouse",rn7:"Rat"}[vend.species])
+      &&decodeURIComponent(vend.after.link).includes("QuantiNova LNA Probe PCR Assays"),
+      decodeURIComponent(vend.after.link));
+  /* Thermo's suffixes name nothing in Qiagen's catalogue. */
+  add(`${who}, RT-qPCR probe: ...and the panel drops the Thermo suffixes under Qiagen`,
+      !/_m1|_g1|_s1/.test(vend.after.panel)
+      &&/QuantiNova LNA Probe PCR Assays/.test(vend.after.panel),
+      vend.after.panel.slice(0,160));
+  /* The caveat no catalogue prints. */
+  add(`${who}, RT-qPCR probe: ...and says a drop in transcript is not a knockout`,
+      /d\u00e9monstration de knock-out|demonstration of knockout/.test(vend.after.panel)
+      &&/saut de l'exon|exon skip/.test(vend.after.panel),
+      vend.after.panel.slice(-260));
+  add(`${who}, RT-qPCR probe: ...and reads downstream of the CUT, not of a stop it cannot know`,
+      /en aval de la coupure|downstream of the cut/.test(vend.after.panel)
+      &&!/en aval du codon stop pr\u00e9matur\u00e9|downstream of the premature stop/.test(vend.after.panel)
+      &&/d\u00e9pend de l'indel|depends on the indel/.test(vend.after.panel),
+      vend.after.panel.slice(0,320));
   add(`${who}, RT-qPCR probe: ...without discarding the junctions it did not affect`,
       vend.after.kept===true&&vend.after.junc===vend.before.junc&&vend.before.junc>0,vend);
 
@@ -400,6 +432,42 @@ async function singleExonCase(){
       /jonction|junction/.test(R.msg),R.msg.slice(0,170));
   add("single-exon gene, RT-qPCR: a DNase and a no-RT control are named as the only guarantee",
       /DNase/.test(R.msg)&&/transcriptase/.test(R.msg),R.msg.slice(-180));
+
+  /* The same gene, under a hydrolysis probe. The primer search fails here for
+     a reason that has nothing to do with buying an assay - one exon, so no
+     junction to cross - and the run used to return on that failure WHATEVER
+     the chemistry, leaving a reader who wanted only the junction list with
+     "no combination satisfies every constraint at once". A SYBR failure is
+     not evidence that no commercial probe assay exists. Found by an outside
+     review, which reproduced it on a mocked transcript. An empty junction
+     list is a finished answer, and the panel says so in its own words. */
+  const Rp=await pg.evaluate(async({sp})=>{
+    const chem=document.getElementById("qChem");
+    chem.value="probe"; chem.dispatchEvent(new Event("change",{bubbles:true}));
+    document.getElementById("qGene").value="SYNTH";
+    document.getElementById("qSeq").value=sp;
+    document.getElementById("goQpcr").click();
+    for(let i=0;i<600&&document.getElementById("goQpcr").disabled;i++)
+      await new Promise(r=>setTimeout(r,20));
+    await new Promise(r=>setTimeout(r,80));
+    const S=window.__crisprDesign.S;
+    const out=(document.getElementById("qOut").textContent||"").replace(/\s+/g," ");
+    const r={chem:S.qpcr&&S.qpcr.chem, pairs:S.qpcr&&S.qpcr.picked?S.qpcr.picked.length:null,
+             junc:S.qpcr&&S.qpcr.okJunc?S.qpcr.okJunc.length:null,
+             link:!!document.querySelector("#qOut a.btn"), msg:out};
+    /* Read the state BEFORE putting the chemistry back: the change handler
+       drops S.qpcr by design, so a capture after the restore reads null and
+       says nothing about the run. */
+    chem.value="sybr"; chem.dispatchEvent(new Event("change",{bubbles:true}));
+    return r;
+  },{sp:site.spacer});
+  add("single-exon gene, probe: the run finishes instead of failing on a primer search",
+      Rp.chem==="probe"&&Rp.pairs===0,Rp);
+  add("single-exon gene, probe: ...and the catalogue panel is what is shown",
+      Rp.link===true&&/_m1/.test(Rp.msg),Rp.msg.slice(0,200));
+  add("single-exon gene, probe: ...with no junction, said as a fact and not as a failure",
+      Rp.junc===0&&!/satisfait toutes les contraintes|satisfies every constraint/.test(Rp.msg),
+      Rp.msg.slice(0,200));
   /* No percentage here on purpose: a share of rejections would understate an
      absolute fact. Pairs killed earlier by dTm or by a dimer never reach the
      junction gate, so the measured share came out at 56 % on this very gene -

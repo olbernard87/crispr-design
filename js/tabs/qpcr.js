@@ -321,6 +321,34 @@ export function emptyWhy(gate,mlen,cutM,fr,nJunc,nDown){
    against a copy of it. */
 export const keepPairs=(chem,picked)=>chem==="probe"?[]:(picked||[]);
 
+/* The junctions a catalogue assay may sit on: those downstream of the cut on
+   the reference transcript built here. Written once because two places need
+   it - the probe route, which is the whole answer there, and the SYBR route,
+   which carries it alongside the pairs - and two copies of a coordinate
+   convention is two chances to get the strand wrong.
+
+   `dCut` is null when the cut is not on this transcript at all (cutM < 0);
+   every junction is then listed, because nothing has been excluded and the
+   panel must not claim otherwise. */
+export function junctionsAfterCut(T,cutM){
+  return T.junc.filter(J=>cutM<0||J.at>cutM).map(J=>{
+    const L=T.blocks[J.leftExon-1], R=T.blocks[J.rightExon-1];
+    return {left:J.leftExon,right:J.rightExon,intron:J.intron,mPos:J.at,
+            /* UCSC exons are 0-based half-open, so the last exonic base in
+               TRANSCRIPT order is gEnd on the plus strand (gEnd-1 zero-based,
+               gEnd one-based) and gStart+1 on the minus strand. Reporting
+               gStart gave the first INTRONIC base - one off, on every
+               minus-strand gene.
+               BOTH ends are reported: a donor coordinate alone does not
+               identify a junction, because two junctions can share a donor
+               and differ at the acceptor, and the panel tells the reader to
+               match on the coordinate. Found by an outside review. */
+            gPos:T.minus?L.gStart+1:L.gEnd,
+            gAcc:R?(T.minus?R.gEnd:R.gStart+1):null,
+            dCut:cutM>=0?J.at-cutM:null};
+  });
+}
+
 export async function designQpcr(){
   const fr=S.lang==="fr";
   let gene=$("qGene").value.trim(), species=$("qSpecies").value;
@@ -376,6 +404,27 @@ export async function designQpcr(){
     const cutG=a+site.cut;
     const cutM=genomicToMrna(T,cutG);
     const mr=T.mrna;
+    /* The hydrolysis-probe route is answered HERE, before a single primer is
+       searched for, because it does not depend on one and must not fail with
+       one. The search ran for both chemistries and returned early whenever it
+       kept nothing - so a reader who had chosen a catalogue assay, and wanted
+       only the list of junctions the tool had already computed the inputs
+       for, was told instead that "no combination satisfies every constraint
+       at once". A SYBR primer failure is not evidence that no commercial
+       probe assay exists. Reproduced by an outside review on a mocked 80 nt
+       transcript: cut at 10, junction at 40, chemistry "probe", the room gate
+       stopped the search and the run came back with nothing.
+       An empty junction list is a finished answer too, and the panel says so
+       in the table; it is not a failure. */
+    if($("qChem").value==="probe"){
+      S.qpcr={gene,species,chrom:loc.chrom,ref:ref.name,cutM,mlen:mr.length,
+              nExons:T.blocks.length,minus:T.minus,picked:[],site,nM:primerNmNow(),
+              nCand:0,nIndependent:0,okJunc:junctionsAfterCut(T,cutM),dropped:[],
+              chem:"probe",vendor:$("qVendor").value,spacer};
+      say("stQ","");
+      renderQpcr();
+      return;
+    }
     say("stQ",(fr)=>fr?"Calcul des amorces…":"Computing primers…");
 
     const mk=(s,m)=>primerStats(s,primerNmNow(),m);
@@ -492,7 +541,9 @@ export async function designQpcr(){
          export question could not tell this apart from a run that fell over,
          and told the user his analysis "did not finish" when it had. This records
          the attempt and its gene; nothing reads it as a result. */
-      S.qpcrRun={gene,species,empty:true};
+      /* Stamped with the chemistry it failed under, so a chemistry change can
+         tell a marker that still answers the question from one that does not. */
+      S.qpcrRun={gene,species,empty:true,chem:$("qChem").value};
       return;
     }
     out.sort((x,y)=>x.pen-y.pen);
@@ -511,18 +562,9 @@ export async function designQpcr(){
      * workbook listing a pair labelled "indistinguishable from the cDNA" is
      * exactly how an ordering mistake happens. */
     const dropped=pickDropped(out,picked);
-    const okJunc=T.junc.filter(J=>cutM<0||J.at>cutM).map(J=>{
-      const L=T.blocks[J.leftExon-1];
-      return {left:J.leftExon,right:J.rightExon,intron:J.intron,mPos:J.at,
-              /* UCSC exons are 0-based half-open, so the last exonic base in TRANSCRIPT
-         order is gEnd on the plus strand (gEnd-1 zero-based, gEnd one-based)
-         and gStart+1 on the minus strand. Reporting gStart gave the first
-         INTRONIC base - one off, on every minus-strand gene, in the single
-         number the catalogue panel tells the reader to trust over the exon
-         number. */
-              gPos:T.minus?L.gStart+1:L.gEnd, dCut:cutM>=0?J.at-cutM:null};
-    });
+    const okJunc=junctionsAfterCut(T,cutM);
     S.qpcr={gene,species,chrom:loc.chrom,ref:ref.name,cutM,mlen:mr.length,nExons:T.blocks.length,
+            minus:T.minus,
             picked:keepPairs($("qChem").value,picked),site,
             nM:primerNmNow(),
             nCand:out.length,nIndependent,
@@ -590,15 +632,16 @@ function renderQpcrEmpty(fr){
   const out=$("qOut"); if(!out) return;
   const chem=$("qChem");
   if(!chem||chem.value!=="probe"){ out.innerHTML=""; return; }
-  const V=VENDORS[($("qVendor")&&$("qVendor").value)]||VENDORS.thermo;
+  const V=catalogueVendor($("qVendor")&&$("qVendor").value);
   const gene=(($("qGene")&&$("qGene").value)||"").trim();
   out.innerHTML=`
     <p style="color:var(--fg-dim);font-size:13.5px;margin:4px 0 0">${fr
       ?"Sous sonde d'hydrolyse, le site ne dessine pas d'amorces : l'assay vient du catalogue d'un fournisseur. Ce qu'il peut faire, et qu'aucun catalogue ne fait, c'est dire quelles jonctions sont acceptables pour VOTRE coupure — lancez la conception pour les obtenir."
       :"Under a hydrolysis probe the site designs no primers: the assay comes from a vendor's catalogue. What it can do, and no catalogue does, is say which junctions are acceptable for YOUR cut — run the design to get them."}</p>
-    ${catalogueTrap(null,fr)}
-    ${catalogueCriteria(fr,false)}
-    ${gene?catalogueLink(V,gene,fr):""}`;
+    ${catalogueTrap(null,fr,false)}
+    ${catalogueCriteria(fr,false,V)}
+    ${catalogueCaveat(fr)}
+    ${gene?catalogueLink(V,gene,(($("qSpecies")&&$("qSpecies").value)||""),fr):""}`;
 }
 
 export function renderQpcr(){
@@ -775,11 +818,77 @@ export function renderQpcr(){
   }
 }
 
+/* Both search URLs below were opened in a browser and watched to come back
+   with the gene's own assays before being written here - the rule this panel
+   states to the reader, applied to the panel itself. The GeneGlobe one failed
+   that test outright: /us/search?searchTerm=KLK14 answered with a generic
+   "Discover Products" page and an EMPTY search box, so a reader who clicked
+   it arrived at no results and no gene. GeneGlobe's own search produces
+   /us/search/products carrying BOTH searchTerm and q, with its facets as a
+   JSON `filters` object. An outside review flagged the link as "gene-only, no
+   species"; driving the site showed it was broken, which the review could not
+   see from the code.
+
+   SPECIES is now carried for both. A human keyword search is the wrong
+   catalogue for a mouse design, and the gene symbols collide: KLK14 answers
+   with 33 human, 17 mouse and 14 rat products mixed together without it.
+
+   Qiagen needs the PRODUCT FAMILY as well. One gene there answers with siRNA,
+   dPCR copy-number and four separate qPCR families, of which only QuantiNova
+   LNA Probe PCR Assays is a hydrolysis probe - QuantiNova LNA PCR Assays for
+   Real-Time PCR, QuantiTect Primer Assays and RT2 qPCR Primer Assays are SYBR
+   primer pairs. Sending a reader who has just chosen a hydrolysis probe to
+   all of them is sending them to the other chemistry. Thermo's query is a
+   TaqMan-only one already.
+
+   Measured 2026-11-06: KLK14/Human and Gsdmd/Mouse at GeneGlobe, Gsdmd/Mouse
+   and Tp53/Rat at Thermo, each from a cold navigation. */
+const QIAGEN_PROBE_FAMILY="QuantiNova LNA Probe PCR Assays";
+/* One way in, so an unknown or empty select value falls back in exactly one
+   place, and so the URLs and the advice can be exercised as production uses
+   them rather than through a copy of the table. */
+export const catalogueVendor=k=>VENDORS[k]||VENDORS.thermo;
 const VENDORS={
-  thermo:{name:"Thermo Fisher — TaqMan",
-    url:g=>`https://www.thermofisher.com/taqman/gene-expression/assay/query?keyword=${encodeURIComponent(g)}&productType=ge&productSubtype=ge`},
-  qiagen:{name:"Qiagen — GeneGlobe",
-    url:g=>`https://geneglobe.qiagen.com/us/search?searchTerm=${encodeURIComponent(g)}`}
+  thermo:{
+    name:"Thermo Fisher — TaqMan",
+    species:{hg38:"Human [Hs]",mm39:"Mouse [Mm]",rn7:"Rat [Rn]"},
+    url(g,sp){
+      const sel=this.species[sp];
+      return "https://www.thermofisher.com/taqman/gene-expression/assay/query"
+        +"?keyword="+encodeURIComponent(g)
+        +(sel?"&filters="+encodeURIComponent("species/"+sel):"")
+        +"&productType=ge&productSubtype=ge";
+    },
+    /* Thermo's own definitions, quoted from their single-tube assay page and
+       their assay FAQ rather than from the lore. The panel used to say "_g1
+       spans a junction but may amplify genomic DNA", which is not what Thermo
+       says: a _g1 carries its primers AND probe inside one exon, exactly like
+       a _s1. A reader who accepted a _g1 believing the probe crossed a
+       junction would have had no genomic-DNA discrimination at all, and would
+       have been reading the wrong thing for a junction this tool listed.
+       Flagged by an outside review, then checked against the vendor. */
+    advice:fr=>fr
+      ? `<b>Suffixe de l'identifiant</b>, selon les définitions de Thermo. <b>_m1</b> : la sonde franchit une jonction exon-exon, et l'ADN génomique n'est pas détecté — c'est le seul suffixe qui satisfait les deux premiers critères. <b>_g1</b> : amorces et sonde à l'intérieur d'un seul exon, l'ADN génomique peut être détecté. <b>_s1</b> : amorces et sonde dans un seul exon, l'ADN génomique est détecté. <b>_u</b> : l'amplicon franchit une jonction mais la sonde tient dans un exon, donc la sonde ne lit pas la jonction. Un <b>H</b> final (_mH, _gH, _sH) marque un dessin fait pour discriminer des homologues proches. Thermo précise que l'ADN génomique n'est pas le substrat prévu mais que certains assays le détectent selon leur dessin : le traitement DNase et le contrôle sans transcriptase inverse restent la vérification.`
+      : `<b>Assay-ID suffix</b>, as Thermo defines it. <b>_m1</b>: the probe spans an exon-exon junction and genomic DNA is not detected — the only suffix that satisfies the first two criteria. <b>_g1</b>: primers and probe lie within a single exon and genomic DNA may be detected. <b>_s1</b>: primers and probe within a single exon, and genomic DNA is detected. <b>_u</b>: the amplicon spans a junction but the probe sits inside one exon, so the probe does not read the junction. A trailing <b>H</b> (_mH, _gH, _sH) marks a design made to tell close homologues apart. Thermo adds that genomic DNA is not an intended template but that some assays detect it depending on their design: the DNase treatment and the no-RT control stay the check.`
+  },
+  qiagen:{
+    name:"Qiagen — GeneGlobe",
+    species:{hg38:"Human",mm39:"Mouse",rn7:"Rat"},
+    url(g,sp){
+      const sel=this.species[sp];
+      const f={}; if(sel) f.species=[sel]; f.productFamily=[QIAGEN_PROBE_FAMILY];
+      return "https://geneglobe.qiagen.com/us/search/products"
+        +"?searchTerm="+encodeURIComponent(g)
+        +"&q="+encodeURIComponent(g)
+        +"&page=1&filters="+encodeURIComponent(JSON.stringify(f));
+    },
+    /* The Thermo suffix glossary was being shown under Qiagen too, where no
+       such identifier exists: advice for one vendor printed under another is
+       advice that cannot be followed. */
+    advice:fr=>fr
+      ? `<b>Famille de produit.</b> Chez Qiagen, seuls les <b>${QIAGEN_PROBE_FAMILY}</b> sont des sondes d'hydrolyse ; les QuantiNova LNA PCR Assays, QuantiTect Primer Assays et RT² qPCR Primer Assays sont des paires d'amorces SYBR Green, c'est-à-dire l'autre chimie. Le lien ci-dessous ne retient que la famille sonde. Qiagen ne publie pas de suffixe d'identifiant équivalent à ceux de Thermo : la jonction franchie et le nombre de transcrits couverts se lisent sur la fiche de chaque produit.`
+      : `<b>Product family.</b> At Qiagen only the <b>${QIAGEN_PROBE_FAMILY}</b> are hydrolysis probes; the QuantiNova LNA PCR Assays, QuantiTect Primer Assays and RT² qPCR Primer Assays are SYBR Green primer pairs, which is the other chemistry. The link below keeps the probe family only. Qiagen publishes no assay-ID suffix matching Thermo's: the junction spanned and the transcript coverage are read off each product's own page.`
+  }
 };
 
 /* The three parts of the catalogue panel that do NOT depend on a finished
@@ -787,63 +896,123 @@ const VENDORS={
    now shows them on their own when the chemistry is a hydrolysis probe and
    nothing has been designed yet. Written once, so the pre-run panel and the
    post-run panel cannot drift apart. */
-function catalogueTrap(ref,fr){
+function catalogueTrap(ref,fr,table){
+  /* Where to look is not the same before and after a design: with no table on
+     the page, "the coordinate above" pointed at nothing. */
+  const where=table
+    ? (fr?"au couple de coordonnées génomiques ci-dessus":"the pair of genomic coordinates above")
+    : (fr?"aux coordonnées génomiques que la conception vous donnera":"the genomic coordinates the design will give you");
   return `
     <div class="note warn" style="margin-top:14px"><b>${fr?"La numérotation des exons est un piège.":"Exon numbering is a trap."}</b> ${fr
-      ?`Les fournisseurs annoncent la jonction d'un assay contre <i>leur</i> transcrit de référence, qui n'est pas forcément le nôtre${ref?` (${ref})`:""}. Pour ${CATALOGUE.jGene}, une même jonction — les mêmes bases — s'appelle ${CATALOGUE.jCanonLo}–${CATALOGUE.jCanonHi} sur ${CATALOGUE.jCanon} (${CATALOGUE.jCanonExons} exons) et ${CATALOGUE.jOtherLo}–${CATALOGUE.jOtherHi} sur ${CATALOGUE.jOther} (${CATALOGUE.jOtherExons} exons). Fiez-vous à la coordonnée génomique ci-dessus, pas au numéro d'exon.`
-      :`Vendors state an assay's junction against <i>their</i> reference transcript, which need not be ours${ref?` (${ref})`:""}. For ${CATALOGUE.jGene} one junction — the very same bases — is called ${CATALOGUE.jCanonLo}–${CATALOGUE.jCanonHi} on ${CATALOGUE.jCanon} (${CATALOGUE.jCanonExons} exons) and ${CATALOGUE.jOtherLo}–${CATALOGUE.jOtherHi} on ${CATALOGUE.jOther} (${CATALOGUE.jOtherExons} exons). Trust the genomic coordinate above, not the exon number.`}</div>`;
+      ?`Les fournisseurs annoncent la jonction d'un assay contre <i>leur</i> transcrit de référence, qui n'est pas forcément le nôtre${ref?` (${ref})`:""}. Pour ${CATALOGUE.jGene}, une même jonction — les mêmes bases — s'appelle ${CATALOGUE.jCanonLo}–${CATALOGUE.jCanonHi} sur ${CATALOGUE.jCanon} (${CATALOGUE.jCanonExons} exons) et ${CATALOGUE.jOtherLo}–${CATALOGUE.jOtherHi} sur ${CATALOGUE.jOther} (${CATALOGUE.jOtherExons} exons). Fiez-vous ${where}, pas au numéro d'exon.`
+      :`Vendors state an assay's junction against <i>their</i> reference transcript, which need not be ours${ref?` (${ref})`:""}. For ${CATALOGUE.jGene} one junction — the very same bases — is called ${CATALOGUE.jCanonLo}–${CATALOGUE.jCanonHi} on ${CATALOGUE.jCanon} (${CATALOGUE.jCanonExons} exons) and ${CATALOGUE.jOtherLo}–${CATALOGUE.jOtherHi} on ${CATALOGUE.jOther} (${CATALOGUE.jOtherExons} exons). Trust ${where}, not the exon number.`}</div>`;
 }
 /* `table` says whether the junction table is on the page: before a design has
    run it is not, and the first criterion must not point at something that is
-   not there. */
-function catalogueCriteria(fr,table){
+   not there. `V` is the chosen vendor, because the suffix glossary is Thermo's
+   and means nothing at Qiagen.
+
+   Ordered biology first, then catalogue metadata. It used to read as a
+   shopping checklist whose first two entries were a number to match and a
+   suffix to prefer, with no reason given for either; an outside review called
+   that putting the vendor's fields ahead of the experiment. The two rules
+   that decide whether the assay measures anything now come first, and say
+   why. */
+function catalogueCriteria(fr,table,V){
+  const li=t=>`<li>${t}</li>`;
+  const sub=t=>`<p style="color:var(--fg-dim);font-size:12.5px;margin:10px 0 2px;font-weight:600">${t}</p>`;
+  const ul=t=>`<ul style="color:var(--fg-dim);font-size:13.5px;margin:0 0 4px;padding-left:19px">${t}</ul>`;
   return `
     <h3 style="font-size:14px;margin:18px 0 4px">${fr?"Critères d'acceptation":"Acceptance criteria"}</h3>
-    <ul style="color:var(--fg-dim);font-size:13.5px;margin:0 0 12px;padding-left:19px">
-      <li>${table
-        ? (fr?"La jonction annonc\u00e9e figure dans le tableau ci-dessus.":"The stated junction appears in the table above.")
-        : (fr?"La jonction annonc\u00e9e doit figurer parmi les jonctions acceptables pour cette coupure \u2014 lancez la conception pour les obtenir.":"The stated junction must be one of the junctions that suit this cut \u2014 run the design to get them.")}</li>
-      <li>${fr?"Suffixe <b>_m1</b> de préférence : la sonde franchit une jonction et l'ADN génomique n'est pas détecté. <b>_g1</b> franchit une jonction mais peut amplifier l'ADN génomique, <b>_s1</b> tient dans un seul exon et l'amplifie toujours.":"Prefer the <b>_m1</b> suffix: the probe spans a junction and genomic DNA is not detected. <b>_g1</b> spans a junction but may amplify genomic DNA, <b>_s1</b> sits within one exon and always amplifies it."}</li>
-      <li>${fr?"Amplicon de 60 à 150 pb.":"Amplicon between 60 and 150 bp."}</li>
-      <li>${fr?"Aucun SNP signalé sous une amorce ou la sonde — critique sur cellules primaires de plusieurs donneurs.":"No SNP flagged under a primer or the probe — critical with primary cells from several donors."}</li>
-      <li>${fr?"Le nombre de transcrits couverts est élevé : un assay qui ne voit que quelques isoformes manquera une partie du signal.":"A high transcript coverage: an assay seeing only a few isoforms will miss part of the signal."}</li>
-    </ul>`;
+    ${sub(fr?"Ce qui décide si l'assay mesure quelque chose":"What decides whether the assay measures anything")}
+    ${ul(
+      li(fr
+        ? `L'assay doit lire l'ARNm <b>en aval de la coupure</b> : ${table?"sa jonction doit figurer dans le tableau ci-dessus":"sa jonction doit figurer parmi les jonctions acceptables pour cette coupure — lancez la conception pour les obtenir"}. En aval, la séquence est inchangée, donc une baisse du signal est une dégradation du transcrit et non une amorce qui ne s'hybride plus sur l'allèle édité.`
+        : `The assay must read the mRNA <b>downstream of the cut</b>: ${table?"its junction must appear in the table above":"its junction must be one of the junctions that suit this cut — run the design to get them"}. Downstream the sequence is unchanged, so a drop in signal is the transcript being degraded and not a primer that no longer anneals on the edited allele.`)
+      +li(fr
+        ? "La <b>sonde elle-même</b> doit franchir cette jonction, pas seulement l'amplicon : c'est la sonde qui donne la discrimination vis-à-vis de l'ADN génomique."
+        : "The <b>probe itself</b> must span that junction, not merely the amplicon: the probe is what gives the discrimination against genomic DNA.")
+      +li(fr
+        ? "Aucun SNP signalé sous une amorce ou la sonde — critique sur cellules primaires de plusieurs donneurs, où une chute de signal propre à un donneur se lit comme un effet du guide."
+        : "No SNP flagged under a primer or the probe — critical with primary cells from several donors, where a signal drop in one donor reads as an effect of the guide."))}
+    ${sub(fr?"Ensuite, parmi ceux qui conviennent":"Then, among those that qualify")}
+    ${ul(
+      li(V.advice(fr))
+      +li(fr?"Amplicon de 60 à 150 pb.":"Amplicon between 60 and 150 bp.")
+      +li(fr
+        ? "Le nombre de transcrits couverts est élevé : un assay qui ne voit que quelques isoformes manquera une partie du signal."
+        : "A high transcript coverage: an assay seeing only a few isoforms will miss part of the signal."))}`;
 }
-function catalogueLink(V,gene,fr){
+function catalogueLink(V,gene,species,fr){
   return `
-    <div class="row"><a class="btn" href="${V.url(gene)}" target="_blank" rel="noopener">${fr?`Chercher ${gene} chez ${V.name}`:`Search ${gene} at ${V.name}`}</a></div>
+    <div class="row"><a class="btn" href="${V.url(gene,species)}" target="_blank" rel="noopener">${fr?`Chercher ${gene} chez ${V.name}`:`Search ${gene} at ${V.name}`}</a></div>
     <div class="sorthint">${fr
-      ?"Le site ne peut pas interroger ces catalogues en direct : aucun n'expose d'API publique et les requêtes cross-origin vers leurs pages sont refusées. Seuls les fournisseurs dont l'URL de recherche a été testée figurent ici."
-      :"The site cannot query these catalogues live: none exposes a public API and cross-origin requests to their pages are refused. Only vendors whose search URL was tested appear here."}</div>`;
+      ?"Le lien porte l'espèce de la conception, et chez Qiagen la famille sonde. Le site ne peut pas interroger ces catalogues en direct : aucun n'expose d'API publique et les requêtes cross-origin vers leurs pages sont refusées. Seuls les fournisseurs dont l'URL de recherche a été ouverte et vérifiée figurent ici."
+      :"The link carries the design's species, and at Qiagen the probe family. The site cannot query these catalogues live: none exposes a public API and cross-origin requests to their pages are refused. Only vendors whose search URL was opened and checked appear here."}</div>`;
+}
+
+/* What a catalogue assay cannot tell the reader, on both panels. The tab was
+   silent on it: a reader could run this, order a recommended assay, measure a
+   clean two-log drop and write "knockout" having demonstrated no such thing.
+   Raised by an outside review, which also named the CRISPR-specific failure -
+   a cut that makes the targeted exon skip removes the very junction the assay
+   reads, so the number moves for a reason that has nothing to do with how
+   much protein is made. */
+function catalogueCaveat(fr){
+  return `
+    <div class="note" style="margin-top:14px"><b>${fr?"Ce que la RT-qPCR ne montre pas.":"What RT-qPCR does not show."}</b> ${fr
+      ?"Une baisse du transcrit est une présomption, pas une démonstration de knock-out : une protéine tronquée peut rester traduite quand le NMD ne s'engage pas, et un allèle réparé dans le cadre de lecture donne un transcrit de longueur normale. À l'inverse, un signal inchangé n'exclut pas le knock-out. Second piège, propre à CRISPR : la coupure peut provoquer le saut de l'exon ciblé. Le transcrit sans cet exon perd la jonction que votre assay franchit — le signal s'effondre alors que la protéine, parfois encore dans le cadre, continue d'être produite. Le niveau protéique et un séquençage de l'ARNm autour de la coupure restent nécessaires."
+      :"A drop in transcript is a presumption, not a demonstration of knockout: a truncated protein can still be translated when NMD does not engage, and an allele repaired in frame gives a transcript of normal length. Conversely an unchanged signal does not rule a knockout out. The second trap is specific to CRISPR: the cut can make the targeted exon skip. A transcript without that exon loses the very junction your assay spans — the signal collapses while the protein, sometimes still in frame, goes on being made. Protein level and sequencing the mRNA across the cut stay necessary."}</div>`;
 }
 
 function renderQpcrCatalogue(Q,fr){
-  const V=VENDORS[Q.vendor]||VENDORS.thermo;
+  const V=catalogueVendor(Q.vendor);
   const js=Q.okJunc;
   const rows=js.map(J=>`<tr>
       <td class="seq">${J.left}–${J.right}</td>
       <td class="num-c">${J.dCut==null?"—":"+"+J.dCut}</td>
       <td class="num-c">${J.mPos}</td>
       <td class="seq">${Q.chrom}:${coord(J.gPos)}</td>
+      <td class="seq">${J.gAcc==null?"—":Q.chrom+":"+coord(J.gAcc)}</td>
       <td class="num-c">${J.intron>=1000?(J.intron/1000).toFixed(1)+" kb":J.intron+" "+bp()}</td></tr>`).join("");
+  /* The prose used to claim the junctions read "downstream of the premature
+     stop", which this tool does not know: where the stop falls depends on the
+     indel the cell actually makes, and the filter applied here is the CUT.
+     It also said upstream junctions were excluded even when the cut is not on
+     this transcript at all, where nothing is excluded and every junction is
+     listed. Both flagged by an outside review. */
+  const why=Q.cutM>=0
+    ? (fr
+      ? "Un assay dont la sonde franchit l'une de ces jonctions lit l'ARNm <b>en aval de la coupure</b>, là où la séquence est inchangée : une baisse du signal y est une dégradation du transcrit et non une amorce qui ne s'hybride plus sur l'allèle édité. Les jonctions situées en amont de la coupure sont écartées pour cette raison. Où tombe exactement le codon stop prématuré dépend de l'indel obtenu et n'est pas connu ici."
+      : "An assay whose probe spans one of these junctions reads the mRNA <b>downstream of the cut</b>, where the sequence is unchanged: a drop in signal there is the transcript being degraded and not a primer that no longer anneals on the edited allele. Junctions upstream of the cut are set aside for that reason. Where the premature stop codon actually falls depends on the indel obtained and is not known here.")
+    : (fr
+      ? "La coupure ne tombe pas sur ce transcrit : <b>aucune jonction n'a été écartée</b>, elles sont toutes listées, et la colonne « nt après coupure » est vide. Choisissez la jonction en fonction de la région que votre guide modifie réellement."
+      : "The cut does not fall on this transcript: <b>no junction has been set aside</b>, they are all listed, and the “nt after cut” column is empty. Choose the junction from the region your guide actually changes.");
+  /* A donor coordinate alone does not name a junction - two junctions can
+     share a donor and differ at the acceptor - and a coordinate with no
+     assembly, strand or base convention cannot be matched against a vendor's.
+     Both raised by an outside review. */
+  const conv=fr
+    ? `Coordonnées 1-based sur <b>${Q.species}</b>, gène sur le brin <b>${Q.minus?"−":"+"}</b>. Donneur = dernière base exonique de l'exon de gauche ; accepteur = première base exonique de l'exon de droite, dans l'ordre du transcrit.`
+    : `1-based coordinates on <b>${Q.species}</b>, gene on the <b>${Q.minus?"−":"+"}</b> strand. Donor = last exonic base of the left exon; acceptor = first exonic base of the right exon, in transcript order.`;
   $("qOut").innerHTML=`
     <div class="kv" style="margin-top:4px">
       <div>${fr?"Transcrit de référence":"Reference transcript"} <b>${Q.ref}</b></div>
       <div>${Q.nExons} ${fr?"exons":"exons"}</div>
       <div>${fr?"Coupure sur l'ARNm en":"Cut on mRNA at"} <b>${Q.cutM>=0?Q.cutM+" nt":(fr?"position intronique":"intronic")}</b></div>
-      ${Q.site?`<div>${fr?"Nucl\u00e9ase d\u00e9duite":"Nuclease inferred"} <b>${siteGeom(Q.site,fr)}</b></div>`:""}
+      ${Q.site?`<div>${fr?"Nucléase déduite":"Nuclease inferred"} <b>${siteGeom(Q.site,fr)}</b></div>`:""}
     </div>
     <h3 style="font-size:14px;margin:16px 0 4px">${fr?`Jonctions acceptables — ${js.length} sur ${Q.nExons-1}`:`Acceptable junctions — ${js.length} of ${Q.nExons-1}`}</h3>
-    <p style="color:var(--fg-dim);font-size:13px;margin:0 0 6px">${fr
-      ?"Un assay dont la sonde franchit l'une de ces jonctions lit l'ARNm en aval du codon stop prématuré, là où la dégradation par NMD se mesure. Les jonctions situées en amont de la coupure sont exclues."
-      :"An assay whose probe spans one of these junctions reads the mRNA downstream of the premature stop, where NMD decay shows. Junctions upstream of the cut are excluded."}</p>
+    <p style="color:var(--fg-dim);font-size:13px;margin:0 0 6px">${why}</p>
     <div class="well"><table>
-      <thead><tr><th>${fr?"Exons":"Exons"}</th><th class="num-c">${fr?"nt après coupure":"nt after cut"}</th><th class="num-c">${fr?"position ARNm":"mRNA position"}</th><th>${fr?"coordonnée génomique":"genomic coordinate"}</th><th class="num-c">${fr?"intron":"intron"}</th></tr></thead>
-      <tbody>${rows||`<tr><td colspan="5">${fr?"Aucune jonction en aval de la coupure.":"No junction downstream of the cut."}</td></tr>`}</tbody>
+      <thead><tr><th>${fr?"Exons":"Exons"}</th><th class="num-c">${fr?"nt après coupure":"nt after cut"}</th><th class="num-c">${fr?"position ARNm":"mRNA position"}</th><th>${fr?"donneur":"donor"}</th><th>${fr?"accepteur":"acceptor"}</th><th class="num-c">${fr?"intron":"intron"}</th></tr></thead>
+      <tbody>${rows||`<tr><td colspan="6">${fr?"Aucune jonction en aval de la coupure.":"No junction downstream of the cut."}</td></tr>`}</tbody>
     </table></div>
-    ${catalogueTrap(Q.ref,fr)}
-    ${catalogueCriteria(fr,true)}
-    ${catalogueLink(V,Q.gene,fr)}`;
+    <div class="sorthint">${conv}</div>
+    ${catalogueTrap(Q.ref,fr,true)}
+    ${catalogueCriteria(fr,true,V)}
+    ${catalogueCaveat(fr)}
+    ${catalogueLink(V,Q.gene,Q.species,fr)}`;
 }
 
 /* ---------------- checking a pair the user already holds ---------------- */

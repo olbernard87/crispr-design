@@ -29,7 +29,7 @@ import {loadCrisporFile, loadOfftargetFile, parseCrispor} from "./io/crispor.js"
 import {fitCols, paintSheet, sheetFor, tableRows} from "./io/export.js";
 import {thanks} from "./ui/thanks.js";
 import {capturedErrors, installErrorCapture} from "./ui/report.js";
-import {buildMethods} from "./ui/cite.js";
+import {buildCitation, buildMethods} from "./ui/cite.js";
 import {askScope, setPreparer} from "./io/scope.js";
 import {designBase} from "./tabs/base.js";
 import {designExcision} from "./tabs/excision.js";
@@ -300,7 +300,16 @@ function syncVendor(){
      export. Dropped from state, not merely hidden: a pair that is invisible
      on screen and still in the file is the worse of the two failures. */
   if(!chem) return;
-  if(S.qpcr&&S.qpcr.chem!==chem.value){ S.qpcr=null; S.qpcrRun=null; say("stQ",""); }
+  /* Tested on BOTH, not on S.qpcr alone. A run that kept no pair leaves
+     S.qpcr null and S.qpcrRun set, and S.qpcrRun is what tells the export the
+     tab has run at all (js/io/scope.js). With the guard on S.qpcr only, a
+     failed SYBR run followed by a switch to a hydrolysis probe left that
+     marker standing: the workbook went on offering an RT-qPCR sheet whose
+     one fact was a SYBR failure the reader had just moved away from.
+     Found by an outside review. */
+  const stale=(S.qpcr&&S.qpcr.chem!==chem.value)
+            ||(S.qpcrRun&&S.qpcrRun.chem!==chem.value);
+  if(stale){ S.qpcr=null; S.qpcrRun=null; say("stQ",""); }
   /* The catalogue vendor decides which search the panel offers. It is not a
      design input - the junctions do not depend on it - so changing it updates
      the result instead of discarding it. What it must not do is what it did:
@@ -525,7 +534,7 @@ installErrorCapture(window);
    over a page that works. */
 if(window.__bootWarned){
   const f=$("stFoot"); if(f){ f.textContent=""; f.className="status"; }
-  ["f-cite","f-build","f-cite-copy"].forEach(id=>{const e=$(id); if(e) e.hidden=false;});
+  ["f-cite","f-build","f-cite-copy","f-ref-copy"].forEach(id=>{const e=$(id); if(e) e.hidden=false;});
   /* And the fallback's own textarea, if the reader pressed the button while
      the page was still arriving: it says "the page did not finish loading"
      and the page has since finished loading. */
@@ -557,7 +566,15 @@ if(window.__bootWarned){
 { const c=$("f-cite-copy");
   /* The short line, not the bibliography entry: this button is pressed to
      paste a credit into a methods section. */
-  if(c) c.onclick=e=>copy(buildMethods(S.lang==="fr"),"stFoot",e.currentTarget); }
+  if(c) c.onclick=e=>copy(buildMethods(S.lang==="fr"),"stFoot",e.currentTarget);
+  /* And the full reference on its own button. Shortening the first one was
+     asked for and is right - a methods section wants a parenthesis, not an
+     author-title-year entry - but the full reference was then reachable only
+     through the Summary sheet of a workbook, which carries a tick box and can
+     be unticked. A reader who wants to cite the site properly should not have
+     to export a file to find out how. Raised by an outside review. */
+  const r=$("f-ref-copy");
+  if(r) r.onclick=e=>copy(buildCitation(),"stFoot",e.currentTarget); }
 renderGateTable();
 /* initSteps BEFORE setStep: setStep now announces step:activate, and the
    listener that re-opens a folded step is registered by initSteps. In the

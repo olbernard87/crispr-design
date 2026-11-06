@@ -552,6 +552,19 @@ const ui=await pg.evaluate(async()=>{
       out.citeHasBuild=!!got&&/build [0-9a-f]{6,}/.test(got);
       out.citeNoFakeDoi=!!got&&!/doi\.org/.test(got);
     }
+    /* The full reference has a button of its own. Shortening the credit line
+       was right, but it left the author-title-year entry reachable only
+       through a workbook sheet that carries a tick box. */
+    const r=document.getElementById("f-ref-copy");
+    out.refButtonExists=!!r;
+    if(r){
+      got="";
+      r.click();
+      await new Promise(x=>setTimeout(x,120));
+      out.refHasAuthor=/Bernard O\./.test(got);
+      out.refIsNotTheCredit=!!got&&!/^\(.*\)$/.test(got.trim());
+      out.refHasVersion=/[Vv]ersion \d+\.\d+\.\d+/.test(got);
+    }
   }
 
   /* flash() stored the label it found the FIRST time a button was used and
@@ -561,15 +574,29 @@ const ui=await pg.evaluate(async()=>{
   {
     const c=document.getElementById("f-cite-copy");
     if(c){
+      /* The expected label is READ, not written here. It used to be the
+         literal "Copy the citation", so renaming that button - it copies a
+         credit line, not a citation - failed this assertion on all three
+         engines for a reason that had nothing to do with the behaviour it
+         guards. The rule is the same one tips.js states: a dictionary value
+         repeated in a second file is a second place to keep in step. */
+      document.querySelector('.lang button[data-lang="en"]').click();
+      await new Promise(r=>setTimeout(r,120));
+      const enLabel=c.textContent;
       document.querySelector('.lang button[data-lang="fr"]').click();
       await new Promise(r=>setTimeout(r,100));
+      const frLabel=c.textContent;
       c.click();                                   // pins the label, in French
       await new Promise(r=>setTimeout(r,150));
       document.querySelector('.lang button[data-lang="en"]').click();
       await new Promise(r=>setTimeout(r,120));
-      out.flashOrigFollowsLanguage=c.dataset.orig==="Copy the citation";
+      /* Both labels read off the page, and compared to each other: that is
+         what makes the two assertions below a test of the flash rather than
+         of a string copied into this file. */
+      out.flashLabelRead=!!enLabel&&!!frLabel&&enLabel!==frLabel;
+      out.flashOrigFollowsLanguage=c.dataset.orig===enLabel;
       await new Promise(r=>setTimeout(r,2300));    // let the flash run out
-      out.flashRestoresCurrentLanguage=c.textContent==="Copy the citation";
+      out.flashRestoresCurrentLanguage=c.textContent===enLabel;
       document.querySelector('.lang button[data-lang="fr"]').click();
       await new Promise(r=>setTimeout(r,120));
     }
@@ -680,6 +707,14 @@ add("...so a footer button does not erase a step-1 error",
 add("...and the footer confirms the copy where the button is",ui.footerSaysCopied,ui);
 add("...in the language on screen, even after the switch",
     ui.footerConfirmFollowsLanguage,ui);
+add("the full reference has a button of its own, beside the credit line",
+    ui.refButtonExists,ui);
+add("...and it copies the reference, author and all, not the parenthesis again",
+    ui.refHasAuthor&&ui.refIsNotTheCredit&&ui.refHasVersion,ui);
+/* The label this next pair compares against is read off the page, not written
+   into this file. */
+add("the two footer labels really differ between the languages",
+    ui.flashLabelRead,ui);
 add("a flashed button remembers its label in the current language",
     ui.flashOrigFollowsLanguage,ui);
 add("...and restores it in that language, not the first one it ever saw",
