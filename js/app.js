@@ -29,7 +29,7 @@ import {loadCrisporFile, loadOfftargetFile, parseCrispor} from "./io/crispor.js"
 import {fitCols, paintSheet, sheetFor, tableRows} from "./io/export.js";
 import {thanks} from "./ui/thanks.js";
 import {capturedErrors, installErrorCapture} from "./ui/report.js";
-import {buildCitation} from "./ui/cite.js";
+import {buildMethods} from "./ui/cite.js";
 import {askScope, setPreparer} from "./io/scope.js";
 import {designBase} from "./tabs/base.js";
 import {designExcision} from "./tabs/excision.js";
@@ -299,15 +299,23 @@ function syncVendor(){
      and the workbook went on offering that pair. Reported from a real
      export. Dropped from state, not merely hidden: a pair that is invisible
      on screen and still in the file is the worse of the two failures. */
-  if(chem){
-    if(S.qpcr&&S.qpcr.chem!==chem.value){ S.qpcr=null; S.qpcrRun=null; say("stQ",""); }
-    /* Redrawn even when there was nothing to drop: choosing the probe with no
-       design yet is the commonest way to arrive here, and the advice and the
-       vendor link are the whole answer at that point. */
-    renderQpcr();
-  }
+  if(!chem) return;
+  if(S.qpcr&&S.qpcr.chem!==chem.value){ S.qpcr=null; S.qpcrRun=null; say("stQ",""); }
+  /* The catalogue vendor decides which search the panel offers. It is not a
+     design input - the junctions do not depend on it - so changing it updates
+     the result instead of discarding it. What it must not do is what it did:
+     nothing at all. The select had no listener, so picking GeneGlobe left
+     Thermo Fisher's name and link on the panel, and S.qpcr went on carrying
+     the vendor chosen at design time. Reported with the two side by side. */
+  const vend=$("qVendor");
+  if(S.qpcr&&vend&&S.qpcr.vendor!==vend.value) S.qpcr.vendor=vend.value;
+  /* Redrawn even when there was nothing to drop or change: choosing the probe
+     with no design yet is the commonest way to arrive here, and the advice and
+     the vendor link are the whole answer at that point. */
+  renderQpcr();
 }
 if($("qChem")) $("qChem").addEventListener("change",syncVendor);
+if($("qVendor")) $("qVendor").addEventListener("change",syncVendor);
 syncVendor();
 
 setPreparer(async (kinds,from)=>{
@@ -547,7 +555,9 @@ if(window.__bootWarned){
 /* The footer asks to be cited and used to offer only a build hash, which
    names no author, no title and no year. */
 { const c=$("f-cite-copy");
-  if(c) c.onclick=e=>copy(buildCitation(),"stFoot",e.currentTarget); }
+  /* The short line, not the bibliography entry: this button is pressed to
+     paste a credit into a methods section. */
+  if(c) c.onclick=e=>copy(buildMethods(S.lang==="fr"),"stFoot",e.currentTarget); }
 renderGateTable();
 /* initSteps BEFORE setStep: setStep now announces step:activate, and the
    listener that re-opens a folded step is registered by initSteps. In the

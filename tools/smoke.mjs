@@ -539,7 +539,16 @@ const ui=await pg.evaluate(async()=>{
       c.click();
       await new Promise(r=>setTimeout(r,150));
       out.citeCopied=typeof got==="string"&&got.length>40;
+      /* It used to hand over the bibliography entry, author and title and
+         all. Nobody writes four clauses inline about a web tool, so the
+         button now hands over the methods line - a parenthesis - and the
+         full reference moved to the workbook's Summary, where the reader who
+         needs an author is the one who opens a file months later. The build
+         stays in both: it is the only thing that pins a result to the code
+         that made it. */
+      out.citeIsParenthesis=!!got&&/^\(.*\)$/.test(got.trim());
       out.citeHasAuthor=!!got&&/Bernard O\./.test(got);
+      out.citeHasVersion=!!got&&/version \d+\.\d+\.\d+/.test(got);
       out.citeHasBuild=!!got&&/build [0-9a-f]{6,}/.test(got);
       out.citeNoFakeDoi=!!got&&!/doi\.org/.test(got);
     }
@@ -658,8 +667,10 @@ add("clipboard reports FAILURE when execCommand returns false",
     ui.failureReported&&ui.notClaimedCopied,ui);
 add("clipboard reports success when it really copied",ui.successReported,ui);
 add("the citation button is on the page",ui.citeButtonExists,ui);
-add("...and copies a line naming the author and the build",
-    ui.citeCopied&&ui.citeHasAuthor&&ui.citeHasBuild,ui);
+add("...and copies the methods line, which is a parenthesis and not a reference",
+    ui.citeCopied&&ui.citeIsParenthesis&&!ui.citeHasAuthor,ui);
+add("...naming the version AND the build, which is what pins a result to the code",
+    ui.citeHasVersion&&ui.citeHasBuild,ui);
 add("...with no DOI in it, because there is not one yet",ui.citeNoFakeDoi,ui);
 /* The footer has a status of its own. Before it did, its buttons wrote into
    step 1 and destroyed the message the reader was looking at. */

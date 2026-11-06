@@ -269,6 +269,42 @@ async function qpcrCase(minus){
   add(`${who}, RT-qPCR: ...with the link to the vendor's own search`,
       /thermofisher\.com/.test(swap.after.link),swap.after.link);
 
+  /* The supplier select had no listener at all: picking GeneGlobe left Thermo
+     Fisher's name and link on the panel, and the state went on carrying the
+     vendor chosen when the design ran. Reported with the two side by side.
+     The junctions do not depend on the vendor, so the result is updated
+     rather than discarded. */
+  const vend=await pg.evaluate(async({sp})=>{
+    const chem=document.getElementById("qChem"), v=document.getElementById("qVendor");
+    const S=window.__crisprDesign.S;
+    chem.value="probe"; chem.dispatchEvent(new Event("change",{bubbles:true}));
+    v.value="thermo"; v.dispatchEvent(new Event("change",{bubbles:true}));
+    document.getElementById("qSeq").value=sp;
+    document.getElementById("goQpcr").click();
+    for(let i=0;i<500&&document.getElementById("goQpcr").disabled;i++)
+      await new Promise(r=>setTimeout(r,20));
+    await new Promise(r=>setTimeout(r,80));
+    const link=()=>(document.querySelector("#qOut a.btn")||{}).href||"";
+    const junc=()=>document.querySelectorAll("#qOut tbody tr").length;
+    const before={link:link(),junc:junc(),vendor:S.qpcr&&S.qpcr.vendor};
+    v.value="qiagen"; v.dispatchEvent(new Event("change",{bubbles:true}));
+    await new Promise(r=>setTimeout(r,60));
+    const after={link:link(),junc:junc(),vendor:S.qpcr&&S.qpcr.vendor,
+                 kept:!!S.qpcr};
+    chem.value="sybr"; chem.dispatchEvent(new Event("change",{bubbles:true}));
+    return {before,after};
+  },{sp:site.spacer});
+  add(`${who}, RT-qPCR probe: the panel offers the supplier that is selected`,
+      /thermofisher\.com/.test(vend.before.link),vend.before);
+  add(`${who}, RT-qPCR probe: ...and follows a change of supplier`,
+      /geneglobe\.qiagen\.com/.test(vend.after.link),vend.after);
+  add(`${who}, RT-qPCR probe: ...in the state as well as on the panel`,
+      vend.after.vendor==="qiagen",vend.after);
+  /* The junction list is a property of the cut, not of the catalogue: a
+     vendor change must not throw away a computation it had no part in. */
+  add(`${who}, RT-qPCR probe: ...without discarding the junctions it did not affect`,
+      vend.after.kept===true&&vend.after.junc===vend.before.junc&&vend.before.junc>0,vend);
+
   add(`${who}, RT-qPCR: every pair carries its own In-Silico PCR link`,
       Q.ucscLinks.length>=Q.picked.length&&Q.ucscLinks.every(u=>/hgPcr/.test(u)),
       {links:Q.ucscLinks.length,pairs:Q.picked.length});

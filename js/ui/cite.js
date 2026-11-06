@@ -41,6 +41,35 @@ export function citationLine({version,build,date,doi}){
           doi?`https://doi.org/${doi}`:HOME].join(" ");
 }
 
+/** The line a METHODS SECTION wants, which is not the reference above.
+ *
+ *  A bibliography entry is four clauses - author, title, version, build,
+ *  URL - and nobody writes four clauses inline about a web tool; they write
+ *  a parenthesis. Reported: "use shorter version for the credit line ...
+ *  make it like: (guides were designed with the help of ... Version 1.0.0)".
+ *
+ *  The build STAYS in it. Ten characters, and it is the only thing here that
+ *  pins a result to the code that produced it - the rules this tool applies
+ *  have already changed more than once, and a methods section that names a
+ *  version without a build cannot say which of those rules were in force.
+ *  The full reference is not lost: CITATION.cff at the root carries it, and
+ *  GitHub renders APA and BibTeX from that file.
+ *
+ *  Bilingual, unlike the reference, because this one is a sentence. */
+export function methodsWords({version,build,doi},fr){
+  const where=doi?`https://doi.org/${doi}`:HOME;
+  const v=(version&&version!=="0.0.0")
+    ? `version ${version}`
+    : (fr?"version non publi\u00e9e":"unreleased version");
+  return fr
+    ? `(guides con\u00e7us avec l'aide de ${where}, ${v}, build ${build})`
+    : `(guides were designed with the help of ${where}, ${v}, build ${build})`;
+}
+
+/** The methods line for the code actually running. */
+export const buildMethods=(fr)=>methodsWords(
+  {version:VERSION.version,build:VERSION.build,doi:DOI},fr);
+
 /** The reference for the code actually running. */
 export const buildCitation=()=>citationLine(
   {version:VERSION.version,build:VERSION.build,date:VERSION.date,doi:DOI});

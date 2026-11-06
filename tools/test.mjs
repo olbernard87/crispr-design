@@ -3371,6 +3371,41 @@ G("Something to cite, and nothing pretending to be a DOI");
      &&!withDoi.includes(C.HOME),withDoi);
   ok("...while an unreleased tree says so instead of claiming a version",
      /Unreleased/.test(C.citationLine({version:"0.0.0",build:"x",date:"d"})));
+  /* The line a METHODS SECTION wants is not the bibliography entry. Nobody
+     writes four clauses inline about a web tool. Reported: "use shorter
+     version for the credit line ... make it like: (guides were designed with
+     the help of ... Version 1.0.0)". The build stays in it: ten characters,
+     and the only thing in the line that pins a result to the code that made
+     it - this tool's rules have already changed more than once. */
+  {
+    const en=C.buildMethods(false), fr=C.buildMethods(true);
+    ok("the methods line is one parenthesis, not a reference",
+       en.startsWith("(")&&en.endsWith(")")&&!en.includes(C.TITLE)
+       &&!en.includes(C.AUTHOR),en);
+    ok("...and still carries the version AND the build",
+       en.includes(v.version)&&en.includes(v.build)
+       &&fr.includes(v.version)&&fr.includes(v.build),{en,fr});
+    ok("...and the address, from the one constant that holds it",
+       en.includes(C.HOME)&&fr.includes(C.HOME),{en,fr});
+    ok("...in both languages, because it is a sentence",
+       /guides were designed/.test(en)&&/guides con/.test(fr)&&en!==fr,{en,fr});
+    ok("...shorter than the reference it replaces, which is the whole point",
+       en.length<C.buildCitation().length,
+       {methods:en.length,reference:C.buildCitation().length});
+    const d=C.methodsWords({version:"1.2.0",build:"abc123",
+                            doi:"10.5281/zenodo.1234567"},false);
+    ok("...and points at the DOI once there is one, not at the bare site",
+       d.includes("https://doi.org/10.5281/zenodo.1234567")&&!d.includes(C.HOME),d);
+    ok("...while an unreleased tree says so rather than naming a version",
+       /unreleased version/.test(C.methodsWords({version:"0.0.0",build:"x"},false))
+       &&/non publi/.test(C.methodsWords({version:"0.0.0",build:"x"},true)));
+    /* Which of the two each place hands over. The button is pressed to paste
+       a credit inline; the workbook is read months later by someone who needs
+       an author and a year. */
+    ok("the footer button hands over the short line",
+       /copy\(buildMethods\(S\.lang==="fr"\)/.test(readFileSync("js/app.js","utf8")));
+  }
+
   /* A citation file that drifts from the code is worse than none: it is the
      one a reader trusts without checking. */
   const cff=readFileSync("CITATION.cff","utf8");
@@ -8715,6 +8750,14 @@ G("the summary prints words, not the keys the menus use");
        (t.split("\n").find(r=>/Nuclease/.test(r))||""));
     ok("...and so is the delivery",/Delivery \| RNP \(nucleofection/.test(t),
        (t.split("\n").find(r=>/Delivery/.test(r))||""));
+    /* And the workbook keeps the FULL reference, which the footer button no
+       longer hands over: a file outlives the session that made it, and the
+       reader who opens it months later is the one who needs an author, a
+       title and a year. */
+    const C2=await import("../js/ui/cite.js");
+    ok("...and the Summary carries the full reference, author and all",
+       t.includes(C2.AUTHOR)&&t.includes(C2.TITLE),
+       (t.split("\n").find(r=>/^Citation/.test(r))||"absent"));
   } finally { Object.assign(ST,keep); }
 }
 

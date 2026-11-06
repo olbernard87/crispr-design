@@ -13,6 +13,7 @@ import {S, assessed} from "../core/state.js";
 import {annotLabel, fitCols, glossaryBlock, mmCell, paintSheet, sangerOps, sheetFor, versionLabel, widenedRow} from "./export.js";
 import {legend as glLegend} from "../core/glossary.js";
 import {exonMinWords} from "../ui/exon-floor.js";
+import {buildCitation} from "../ui/cite.js";
 import {thanks} from "../ui/thanks.js";
 import {END_RUN_MIN, TOCUT_BAND, taBoost} from "../bio/primers.js";
 
@@ -322,7 +323,13 @@ export function projectSheets(){
     /* Which code produced this workbook. Without it a file found months later
        cannot be attributed to the rules that made it, and those rules have
        already changed once. */
-    [fr?"Version du site":"Site version",versionLabel()]
+    [fr?"Version du site":"Site version",versionLabel()],
+    /* The full reference, here rather than on a button. The footer's button
+       now hands over the short methods line, which is what a reader pastes
+       inline - but a workbook outlives the session that made it, and the
+       person who opens it months later is the one who needs an author, a
+       title and a year. Two forms, each where it is actually used. */
+    [fr?"Citation":"Citation",buildCitation()]
   ].concat(summarySequences(fr)));
 
   /* Who the sheet is about, repeated on every sheet that can leave the
