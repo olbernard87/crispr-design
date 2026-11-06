@@ -217,8 +217,15 @@ async function qpcrCase(minus){
       probe.chem==="probe"&&probe.junc>0&&probe.cards===0&&probe.links===0,probe);
   add(`${who}, RT-qPCR probe: ...and the run keeps no pair, where the workbook would find it`,
       probe.inState===0,probe);
+  /* "none", not "ok". Both let the export carry on, which is all this
+     assertion used to test - but the answer is now WRITTEN INTO THE WORKBOOK,
+     and "ok" there means the reader checked these oligos. Under a catalogue
+     assay there are no oligos of ours and nobody was asked, so borrowing the
+     reader's "ok" would record a confirmation that never happened. */
   add(`${who}, RT-qPCR probe: ...so the export does not stop for a check that cannot be run`,
-      probe.answer==="ok"&&probe.box===false,probe);
+      probe.answer==="none"&&probe.box===false,probe);
+  add(`${who}, RT-qPCR probe: ...and does not record a confirmation nobody gave`,
+      probe.answer!=="ok",probe);
 
 
   /* Switching the chemistry is the one form change that makes the panel

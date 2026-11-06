@@ -26,3 +26,56 @@ export const S={lang:"fr",cfg:null,busy:false,tx:[],src:null,srcAsked:null,ref:n
  * Summary sheet, a guide the assessment had just thrown out. Found by an
  * outside review. */
 export const assessed=()=>((S.final||[]).length>0);
+
+/* WHAT THE READER ANSWERED to the specificity gate, and WHICH OLIGOS they
+   answered about.
+
+   The gate (js/ui/gate.js) has always had three answers, and "skip" is a real
+   one: it carries on, by design, so that the button is not a second Validate.
+   But the answer was read once, in js/app.js, to decide whether to keep
+   asking - and then thrown away. So two workbooks could be identical while one
+   reader had run In-Silico PCR and confirmed a single product and the other
+   had pressed skip. The file is what survives the session; of the two facts it
+   carried the ordering sequences and not whether anybody had checked them.
+   Raised by an outside review of the architecture.
+
+   The answer is stored WITH a signature of the oligos it was given about, and
+   read back only if the signature still matches. A confirmation is about
+   specific sequences, not about a tab: redesign the pair - a different
+   concentration, a widened window, another guide - and the old "ok" lapses by
+   itself rather than being inherited by oligos nobody looked at. That is the
+   same reason S.prefill records what it wrote (js/ui/handoff.js): state that
+   describes other state has to say which state it described.
+
+   It lives beside assessed() for the same reason assessed() does: io/project.js
+   and ui/gate.js both need it, and neither can import the other without
+   closing a cycle tools/audit.js refuses. */
+const oligoSig=kind=>{
+  const D=kind==="sanger"?S.primers:kind==="qpcr"?S.qpcr:null;
+  if(!D) return null;
+  /* Under a hydrolysis probe the site designs no oligos at all, so there is
+     nothing for a specificity check to be about - and gate.js does not ask.
+     That is not an unanswered check, and must not be reported as one. */
+  if(kind==="qpcr"&&D.chem==="probe") return "probe";
+  const picked=D.picked||[];
+  if(!picked.length) return null;
+  return picked.map(p=>(p.F&&p.F.seq||"")+"/"+(p.R&&p.R.seq||"")).join(",");
+};
+
+export function noteCheck(kind,answer){
+  const sig=oligoSig(kind);
+  if(!sig) return;
+  (S.checked||(S.checked={}))[kind]={answer,sig};
+}
+
+/* "ok" - the reader said they checked these very oligos.
+   "skip" - they were asked about them and declined.
+   "probe" - a catalogue assay: no oligos of ours, nothing to check.
+   null - never asked, or asked about oligos that have since been redesigned. */
+export function checkStatus(kind){
+  const sig=oligoSig(kind);
+  if(!sig) return null;
+  if(sig==="probe") return "probe";
+  const rec=(S.checked||{})[kind];
+  return rec&&rec.sig===sig?rec.answer:null;
+}

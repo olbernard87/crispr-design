@@ -737,7 +737,16 @@ const MIXED="guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\tofftargetCount\tDoe
      print guide n° 1 above both pairs, which is an order for two experiments
      that cannot be run. One guide line when they agree, two when they do
      not. */
-  const count=re=>(su?su.rows.filter(r=>re.test(r[0])).length:0);
+  /* Counted inside the TO ORDER block, not over the whole sheet. The rule
+     this states is "one pair of each under TO ORDER"; counting every row whose
+     first cell says "Sanger" was a stand-in for that, correct only while the
+     word appeared nowhere else. It appears elsewhere now - the provenance
+     block records whether anyone checked each design's specificity - and a
+     stand-in that breaks when an unrelated true row is added was never
+     stating the rule. */
+  const fromOrder=(su?su.rows:[]).slice(Math.max(0,
+    (su?su.rows:[]).findIndex(r=>/À COMMANDER|TO ORDER/.test(r[0]))));
+  const count=re=>fromOrder.filter(r=>re.test(r[0])).length;
   const split=!!(w.sanger&&w.qpcr&&w.sanger!==w.qpcr);
   add("...one pair of each, and one guide line per design, not the whole lists",
       count(/sgRNA/)===(split?2:1)&&count(/Sanger/)===2&&count(/RT-qPCR/)===2,

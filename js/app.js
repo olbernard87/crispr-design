@@ -17,7 +17,7 @@
 import {fillPrimerConc, wirePrimerConc} from "./ui/primer-conc.js";
 import {$, copy, say, setStep} from "./core/dom.js";
 import {F, toTsv} from "./core/i18n.js";
-import {S} from "./core/state.js";
+import {S, noteCheck} from "./core/state.js";
 import {SITE} from "./core/site.js";
 import {rememberPrefill} from "./ui/handoff.js";
 import {initValidate, remountAll, unmountAll} from "./validate.js";
@@ -340,9 +340,18 @@ setPreparer(async (kinds,from)=>{
   let ask=true;
   for(const k of kinds){
     await handOff(k,spacer);
-    if(!ask) continue;
+    /* A skip answers for the REST of this export, by design - so the kinds
+       that follow it are not unasked, they are declined, and the workbook
+       says so. Recording them as "never asked" would let a pair that was
+       waved through read as one that merely never came up. */
+    if(!ask){ noteCheck(k,"skip"); continue; }
     const a=await askCheck(k,S.lang==="fr");
     if(a==="cancel"){ if(back) back.click(); return false; }
+    /* The answer used to be read only to decide whether to keep asking, and
+       was then dropped. The workbook is what outlives the session, and it
+       carried the ordering sequences without carrying whether anyone had
+       checked them. */
+    if(a!=="none") noteCheck(k,a);
     if(a==="skip") ask=false;
   }
   if(back) back.click();

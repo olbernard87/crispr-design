@@ -9,7 +9,7 @@ import {gShort} from "../bio/gdna.js";
 import {NUC} from "../bio/nucleases.js";
 import {$, nowStamp, say, today} from "../core/dom.js";
 import {F, L} from "../core/i18n.js";
-import {S, assessed} from "../core/state.js";
+import {S, assessed, checkStatus} from "../core/state.js";
 import {annotLabel, fitCols, glossaryBlock, mmCell, paintSheet, sangerOps, sheetFor, versionLabel, widenedRow} from "./export.js";
 import {legend as glLegend} from "../core/glossary.js";
 import {exonMinWords} from "../ui/exon-floor.js";
@@ -127,6 +127,25 @@ function guideStatus(R,fr){
    Primers designed from guide n° 3 are not thereby useless for guide n° 1 -
    an amplicon can bracket both cuts - but nothing here has checked that, and
    a sheet must not imply a compatibility it has not established. */
+/* One row per analysis that is actually in this workbook, and none for an
+   analysis that is not: a line saying "not verified" about primers nobody
+   designed is noise that makes the real ones easier to skip over. */
+function checkRows(fr){
+  const WHAT={sanger:{fr:"Spécificité Sanger",en:"Sanger specificity",has:()=>!!(S.primers&&S.primers.picked&&S.primers.picked.length)},
+              qpcr  :{fr:"Spécificité RT-qPCR",en:"RT-qPCR specificity",has:()=>!!S.qpcr}};
+  const SAY={
+    ok  :fr?"vérifiée par l'utilisateur à l'export (In-Silico PCR UCSC) — le site ne la calcule pas"
+          :"confirmed by the user at export (UCSC In-Silico PCR) — the site does not compute it",
+    skip:fr?"NON vérifiée — contrôle ignoré à l'export"
+          :"NOT verified — check skipped at export",
+    probe:fr?"sans objet — assay de catalogue, aucune amorce dessinée ici"
+          :"not applicable — catalogue assay, no primers designed here",
+    none:fr?"NON vérifiée — aucune réponse enregistrée pour ces amorces"
+          :"NOT verified — no answer recorded for these primers"};
+  return Object.keys(WHAT).filter(k=>WHAT[k].has())
+    .map(k=>[WHAT[k][fr?"fr":"en"],SAY[checkStatus(k)||"none"]]);
+}
+
 function summarySequences(fr){
   const out=[];
   const P=S.primers, Q=S.qpcr;
@@ -318,6 +337,17 @@ export function projectSheets(){
     [fr?"Délivrance":"Delivery",(S.cfg&&S.cfg.deliv)
       ?(L()["opt-"+S.cfg.deliv]||S.cfg.deliv):""],
     [fr?"Nucléase":"Nuclease",(S.cfg&&S.cfg.nuc)?NUC(S.cfg.nuc).label:""],
+    /* Whether anyone checked that these oligos amplify ONE place. The site
+       cannot compute it - the UCSC host that answers BLAT and In-Silico PCR
+       refuses cross-origin requests - so the export asks the reader, and the
+       reader may legitimately say "skip". Until now the answer decided only
+       whether to keep asking and was then dropped, so a workbook carried the
+       sequences to order without carrying whether they had been checked: two
+       identical files, one verified and one waved through. The row states
+       what was ANSWERED, and says in the same breath that the site did not
+       compute it - a prediction and a reader's judgement are different
+       claims and must not collapse into one tick. */
+    ...checkRows(fr),
     [fr?"Généré le":"Generated",now],
     [fr?"Outil":"Tool",SITE],
     /* Which code produced this workbook. Without it a file found months later

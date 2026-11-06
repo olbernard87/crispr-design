@@ -14,6 +14,9 @@ import {S} from "../core/state.js";
  *              export, so the button is not just a second Validate;
  *   "cancel" - write nothing. Closing the box counts as cancel, because an
  *              export nobody approved should not arrive.
+ *   "none"   - no question was asked: there is nothing of ours to check, or
+ *              there is no panel to attach to. The caller must not record
+ *              this as a reader's answer.
  */
 const WHERE={ sanger:{out:"pOut", fr:"Primers Sanger",   en:"Sanger primers"},
               qpcr  :{out:"qOut", fr:"Amorces RT-qPCR", en:"RT-qPCR primers"} };
@@ -29,9 +32,13 @@ function nothingToCheck(kind){
 
 export function askCheck(kind,fr){
   const w=WHERE[kind];
-  if(!w||typeof document==="undefined"||nothingToCheck(kind)) return Promise.resolve("ok");
+  /* "none" rather than "ok": these two paths never put a question on screen,
+     and the caller now RECORDS the answer in the workbook. Resolving "ok" for
+     a box nobody saw would have written "checked by the reader" into a file
+     on the strength of a missing DOM node. */
+  if(!w||typeof document==="undefined"||nothingToCheck(kind)) return Promise.resolve("none");
   const host=$(w.out);
-  if(!host||!host.parentNode) return Promise.resolve("ok");
+  if(!host||!host.parentNode) return Promise.resolve("none");
   /* An existing box is ANSWERED, not merely removed. The line was
      `.forEach(n=>n.remove())`, which takes the node out of the document and
      leaves the promise its caller is awaiting pending for ever - an export

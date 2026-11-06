@@ -8865,6 +8865,128 @@ G("the full reference has an action of its own");
      !/citation/i.test(DICT.en["f-cite-copy"]),DICT.en["f-cite-copy"]);
 }
 
+G("the workbook says whether anybody checked the oligos it lists");
+/* The gate has always had three answers and "skip" is a real one - it carries
+ * on, by design. But js/app.js read the answer only to decide whether to keep
+ * asking, and then dropped it. So two workbooks could be identical while one
+ * reader had run In-Silico PCR and confirmed a single product and the other
+ * had pressed skip: the file carried the sequences to order and not whether
+ * anyone had checked them, and the file is what outlives the session.
+ * Raised by an outside review of the architecture. */
+{
+  const {S:ST, noteCheck:NC, checkStatus:CS}=await import("../js/core/state.js");
+  const {projectSheets:PS}=await import("../js/io/project.js");
+  const keep={cfg:ST.cfg,ref:ST.ref,exon:ST.exon,final:ST.final,guides:ST.guides,
+              primers:ST.primers,qpcr:ST.qpcr,exc:ST.exc,lang:ST.lang,pick:ST.pick,
+              checked:ST.checked};
+  const P=s0=>({seq:s0,tm:60,gc:50,run:2,clamp:true,ok:true});
+  const pair=(f,r)=>({F:P(f),R:P(r),amp:120,J:{leftExon:4,rightExon:5},
+                      spanning:true,gBlock:true,run3:0,dCut:30,independent:true});
+  const A=pair("CCATGGTACCGATTACGGTA","GGTACCATGGCTTAACCGTA");
+  const B=pair("TTCAGGTACCGATTACGGTA","AAGTCCATGGCTTAACCGTA");
+  const sum=()=>{ const sh=PS().find(x=>/Résumé|Summary/.test(x.name));
+                  return sh?sh.aoa.map(r=>r.join(" | ")).join("\n"):""; };
+  try{
+    ST.lang="en"; ST.cfg={gene:"KLK14",species:"hg38",n:3}; ST.guides=[]; ST.exc=null;
+    ST.ref={name:"NM_022046.4",chrom:"chr19"}; ST.exon={n:4}; ST.pick=null;
+    ST.final=[]; ST.qpcr=null; ST.checked=null;
+    ST.primers={gene:"KLK14",species:"hg38",spacer:"GCAGCCCGCACGGATCGGGA",picked:[A]};
+
+    /* Never asked is NOT the same as answered, and must not read as one. */
+    ok("with no answer recorded, the check reports nothing was answered",
+       CS("sanger")===null,CS("sanger"));
+    let t=sum();
+    ok("...and the Summary says so rather than staying silent about it",
+       /Sanger specificity/.test(t)&&/NOT verified/.test(t),
+       (t.split("\n").find(r=>/Sanger specificity/.test(r))||t.slice(0,120)));
+
+    NC("sanger","ok");
+    ok("a confirmation is readable afterwards",CS("sanger")==="ok");
+    t=sum();
+    const line=t.split("\n").find(r=>/Sanger specificity/.test(r))||"";
+    ok("...and the Summary records it as the READER's answer",
+       /confirmed by the user/.test(line),line);
+    /* A reader's judgement and a computed verdict are different claims. The
+       site computes no specificity at all, and the row says so in the same
+       breath, so the line cannot be read as the tool having checked. */
+    ok("...saying in the same line that the site did not compute it",
+       /does not compute it/.test(line),line);
+
+    /* The confirmation is about SEQUENCES, not about a tab. Redesign the pair
+       and the old answer must lapse by itself, or an "ok" given for one pair
+       is inherited by oligos nobody ever looked at. */
+    ST.primers={gene:"KLK14",species:"hg38",spacer:"GCAGCCCGCACGGATCGGGA",picked:[B]};
+    ok("a confirmation does not survive a redesign of the oligos it was about",
+       CS("sanger")===null,CS("sanger"));
+    ok("...and the Summary falls back to unverified rather than keeping the tick",
+       /NOT verified/.test((sum().split("\n")
+          .find(r=>/Sanger specificity/.test(r))||"")));
+
+    NC("sanger","skip");
+    ok("a skip is recorded as a skip, not as an absence",CS("sanger")==="skip");
+    ok("...and the Summary names it as a check that was skipped",
+       /check skipped at export/.test(sum()));
+
+    /* Under a hydrolysis probe the site designs no oligos, so there is nothing
+       of ours for a specificity check to be about. Reporting that as an
+       unanswered check would be an accusation with no object. */
+    ST.qpcr={gene:"KLK14",species:"hg38",chem:"probe",picked:[],
+             okJunc:[{left:4,right:5,mPos:698,dCut:96,gPos:51078951,gAcc:51078454,intron:498}]};
+    ok("a catalogue assay has no oligos of ours, so the check does not apply",
+       CS("qpcr")==="probe",CS("qpcr"));
+    ok("...and the Summary says so instead of reporting it unverified",
+       /not applicable — catalogue assay/.test(sum()));
+
+    /* The same workbook in French. Asserting only the English row let the
+       French clause be deleted without a single assertion moving - which a
+       mutation of this very line proved. A sentence that exists in one
+       language is a sentence missing in the other. */
+    ST.lang="fr"; ST.qpcr=null;
+    ST.primers={gene:"KLK14",species:"hg38",spacer:"GCAGCCCGCACGGATCGGGA",picked:[B]};
+    NC("sanger","ok");
+    const lf=sum().split("\n").find(r=>/Spécificité Sanger/.test(r))||"";
+    ok("the French Summary carries the same row",
+       /vérifiée par l'utilisateur/.test(lf),lf);
+    ok("...and the same clause saying the site does not compute it",
+       /le site ne la calcule pas/.test(lf),lf);
+    NC("sanger","skip");
+    ok("...and names a skipped check in French too",
+       /contrôle ignoré à l'export/.test(sum()));
+    ST.lang="en";
+
+    /* And an analysis that is not in the workbook gets no line: a row saying
+       "not verified" about primers nobody designed is noise around the rows
+       that matter. */
+    ST.qpcr=null; ST.primers=null;
+    ok("no row is written for an analysis this workbook does not carry",
+       !/Sanger specificity|RT-qPCR specificity/.test(sum()));
+  } finally { Object.assign(ST,keep); }
+}
+
+G("the gate does not answer on the reader's behalf");
+{
+  const g=readFileSync("js/ui/gate.js","utf8");
+  const app=readFileSync("js/app.js","utf8");
+  /* askCheck resolves without asking in two cases - nothing of ours to check,
+     and no panel to attach to. Those used to resolve "ok", which was harmless
+     while the answer only decided whether to keep asking, and is not harmless
+     now that it is written into a file: it would record "checked by the
+     reader" on the strength of a missing DOM node. */
+  ok("a question that was never put on screen resolves as not asked",
+     (g.match(/return Promise\.resolve\("none"\)/g)||[]).length===2
+     &&!/return Promise\.resolve\("ok"\)/.test(g));
+  ok("...and the caller records an answer only when there was one",
+     /if\(a!=="none"\) noteCheck\(k,a\)/.test(app),
+     (app.match(/noteCheck[^\n]*/g)||[]).join(" | "));
+  /* A skip answers for the REST of the export, by design. The kinds that
+     follow it are therefore declined, not unasked, and recording them as
+     "never asked" would let a pair that was waved through read as one that
+     merely never came up. */
+  ok("...and a skip is recorded for every kind it answers for",
+     /if\(!ask\)\{ noteCheck\(k,"skip"\); continue; \}/.test(app),
+     (app.match(/if\(!ask\)[^\n]*/g)||[]).join(" | "));
+}
+
 G("the guide chosen at export is the guide the workbook is about");
 /* Reported from a real export: "I choose candidate n2 but still sgRNA n1 is
  * in the à commander section." He had ticked no analysis to run, so the
