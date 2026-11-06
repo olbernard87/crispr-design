@@ -304,6 +304,23 @@ export function emptyWhy(gate,mlen,cutM,fr,nJunc,nDown){
     :`<b>No pair satisfies every constraint at once.</b> The constraint that discarded the most combinations is <b>${LBL[worst][1]}</b>: ${pct} % of the ${n(tot)} pairs formed. ${FIX[worst][1]}`;
 }
 
+/* What a run KEEPS, which is not the same as what it computed.
+
+   Under a hydrolysis probe the answer is the junction list and the catalogue
+   panel; the primer search still ran and its pair was stored anyway. Nothing
+   on screen showed it - renderQpcr branches on the chemistry - but
+   io/project.js asked two different questions about the same state: the qPCR
+   SHEET is built only when the chemistry is not "probe", while the À
+   COMMANDER block read `picked` without asking at all. So a workbook with no
+   qPCR sheet in it still listed "Paire RT-qPCR n° 1 - FORWARD/REVERSE" under
+   À COMMANDER. Seen on a real export: the reader was asking which TaqMan
+   assay to order while holding a file that already offered him SYBR primers
+   to order, designed for a chemistry he had not chosen.
+
+   Exported so the assertion runs against the rule production uses, not
+   against a copy of it. */
+export const keepPairs=(chem,picked)=>chem==="probe"?[]:(picked||[]);
+
 export async function designQpcr(){
   const fr=S.lang==="fr";
   let gene=$("qGene").value.trim(), species=$("qSpecies").value;
@@ -505,7 +522,8 @@ export async function designQpcr(){
          number. */
               gPos:T.minus?L.gStart+1:L.gEnd, dCut:cutM>=0?J.at-cutM:null};
     });
-    S.qpcr={gene,species,chrom:loc.chrom,ref:ref.name,cutM,mlen:mr.length,nExons:T.blocks.length,picked,site,
+    S.qpcr={gene,species,chrom:loc.chrom,ref:ref.name,cutM,mlen:mr.length,nExons:T.blocks.length,
+            picked:keepPairs($("qChem").value,picked),site,
             nM:primerNmNow(),
             nCand:out.length,nIndependent,
             okJunc,dropped,chem:$("qChem").value,vendor:$("qVendor").value,spacer};
@@ -559,9 +577,34 @@ function dropBlock(Q,fr){
   </details>`;
 }
 
+/* The panel before anything has been designed. It used to be left exactly as
+   it was, which was right while a result could only become stale by being
+   old - and wrong the moment a result could become stale by answering the
+   WRONG QUESTION. Switching the chemistry to a hydrolysis probe left a SYBR
+   pair on screen under a form now asking for a catalogue assay. Reported:
+   "when choosing Thermo Fisher TaqMan as the supplier, do not display the
+   previous SYBR Green design." It is dropped rather than annotated: a primer
+   pair is not a weaker answer to "which assay do I order", it is the answer
+   to a different question, and leaving it up invites ordering it. */
+function renderQpcrEmpty(fr){
+  const out=$("qOut"); if(!out) return;
+  const chem=$("qChem");
+  if(!chem||chem.value!=="probe"){ out.innerHTML=""; return; }
+  const V=VENDORS[($("qVendor")&&$("qVendor").value)]||VENDORS.thermo;
+  const gene=(($("qGene")&&$("qGene").value)||"").trim();
+  out.innerHTML=`
+    <p style="color:var(--fg-dim);font-size:13.5px;margin:4px 0 0">${fr
+      ?"Sous sonde d'hydrolyse, le site ne dessine pas d'amorces : l'assay vient du catalogue d'un fournisseur. Ce qu'il peut faire, et qu'aucun catalogue ne fait, c'est dire quelles jonctions sont acceptables pour VOTRE coupure — lancez la conception pour les obtenir."
+      :"Under a hydrolysis probe the site designs no primers: the assay comes from a vendor's catalogue. What it can do, and no catalogue does, is say which junctions are acceptable for YOUR cut — run the design to get them."}</p>
+    ${catalogueTrap(null,fr)}
+    ${catalogueCriteria(fr,false)}
+    ${gene?catalogueLink(V,gene,fr):""}`;
+}
+
 export function renderQpcr(){
-  const Q=S.qpcr; if(!Q) return;
+  const Q=S.qpcr;
   const fr=S.lang==="fr";
+  if(!Q){ renderQpcrEmpty(fr); return; }
   if(Q.chem==="probe"){ renderQpcrCatalogue(Q,fr); return; }
   const blocks=Q.picked.map((p,i)=>{
     /* The Sanger tab has shown the 3' end verdict since it existed; this one
@@ -739,6 +782,41 @@ const VENDORS={
     url:g=>`https://geneglobe.qiagen.com/us/search?searchTerm=${encodeURIComponent(g)}`}
 };
 
+/* The three parts of the catalogue panel that do NOT depend on a finished
+   design: they are true before the first run as well as after it, and the tab
+   now shows them on their own when the chemistry is a hydrolysis probe and
+   nothing has been designed yet. Written once, so the pre-run panel and the
+   post-run panel cannot drift apart. */
+function catalogueTrap(ref,fr){
+  return `
+    <div class="note warn" style="margin-top:14px"><b>${fr?"La numérotation des exons est un piège.":"Exon numbering is a trap."}</b> ${fr
+      ?`Les fournisseurs annoncent la jonction d'un assay contre <i>leur</i> transcrit de référence, qui n'est pas forcément le nôtre${ref?` (${ref})`:""}. Pour ${CATALOGUE.jGene}, une même jonction — les mêmes bases — s'appelle ${CATALOGUE.jCanonLo}–${CATALOGUE.jCanonHi} sur ${CATALOGUE.jCanon} (${CATALOGUE.jCanonExons} exons) et ${CATALOGUE.jOtherLo}–${CATALOGUE.jOtherHi} sur ${CATALOGUE.jOther} (${CATALOGUE.jOtherExons} exons). Fiez-vous à la coordonnée génomique ci-dessus, pas au numéro d'exon.`
+      :`Vendors state an assay's junction against <i>their</i> reference transcript, which need not be ours${ref?` (${ref})`:""}. For ${CATALOGUE.jGene} one junction — the very same bases — is called ${CATALOGUE.jCanonLo}–${CATALOGUE.jCanonHi} on ${CATALOGUE.jCanon} (${CATALOGUE.jCanonExons} exons) and ${CATALOGUE.jOtherLo}–${CATALOGUE.jOtherHi} on ${CATALOGUE.jOther} (${CATALOGUE.jOtherExons} exons). Trust the genomic coordinate above, not the exon number.`}</div>`;
+}
+/* `table` says whether the junction table is on the page: before a design has
+   run it is not, and the first criterion must not point at something that is
+   not there. */
+function catalogueCriteria(fr,table){
+  return `
+    <h3 style="font-size:14px;margin:18px 0 4px">${fr?"Critères d'acceptation":"Acceptance criteria"}</h3>
+    <ul style="color:var(--fg-dim);font-size:13.5px;margin:0 0 12px;padding-left:19px">
+      <li>${table
+        ? (fr?"La jonction annonc\u00e9e figure dans le tableau ci-dessus.":"The stated junction appears in the table above.")
+        : (fr?"La jonction annonc\u00e9e doit figurer parmi les jonctions acceptables pour cette coupure \u2014 lancez la conception pour les obtenir.":"The stated junction must be one of the junctions that suit this cut \u2014 run the design to get them.")}</li>
+      <li>${fr?"Suffixe <b>_m1</b> de préférence : la sonde franchit une jonction et l'ADN génomique n'est pas détecté. <b>_g1</b> franchit une jonction mais peut amplifier l'ADN génomique, <b>_s1</b> tient dans un seul exon et l'amplifie toujours.":"Prefer the <b>_m1</b> suffix: the probe spans a junction and genomic DNA is not detected. <b>_g1</b> spans a junction but may amplify genomic DNA, <b>_s1</b> sits within one exon and always amplifies it."}</li>
+      <li>${fr?"Amplicon de 60 à 150 pb.":"Amplicon between 60 and 150 bp."}</li>
+      <li>${fr?"Aucun SNP signalé sous une amorce ou la sonde — critique sur cellules primaires de plusieurs donneurs.":"No SNP flagged under a primer or the probe — critical with primary cells from several donors."}</li>
+      <li>${fr?"Le nombre de transcrits couverts est élevé : un assay qui ne voit que quelques isoformes manquera une partie du signal.":"A high transcript coverage: an assay seeing only a few isoforms will miss part of the signal."}</li>
+    </ul>`;
+}
+function catalogueLink(V,gene,fr){
+  return `
+    <div class="row"><a class="btn" href="${V.url(gene)}" target="_blank" rel="noopener">${fr?`Chercher ${gene} chez ${V.name}`:`Search ${gene} at ${V.name}`}</a></div>
+    <div class="sorthint">${fr
+      ?"Le site ne peut pas interroger ces catalogues en direct : aucun n'expose d'API publique et les requêtes cross-origin vers leurs pages sont refusées. Seuls les fournisseurs dont l'URL de recherche a été testée figurent ici."
+      :"The site cannot query these catalogues live: none exposes a public API and cross-origin requests to their pages are refused. Only vendors whose search URL was tested appear here."}</div>`;
+}
+
 function renderQpcrCatalogue(Q,fr){
   const V=VENDORS[Q.vendor]||VENDORS.thermo;
   const js=Q.okJunc;
@@ -763,21 +841,9 @@ function renderQpcrCatalogue(Q,fr){
       <thead><tr><th>${fr?"Exons":"Exons"}</th><th class="num-c">${fr?"nt après coupure":"nt after cut"}</th><th class="num-c">${fr?"position ARNm":"mRNA position"}</th><th>${fr?"coordonnée génomique":"genomic coordinate"}</th><th class="num-c">${fr?"intron":"intron"}</th></tr></thead>
       <tbody>${rows||`<tr><td colspan="5">${fr?"Aucune jonction en aval de la coupure.":"No junction downstream of the cut."}</td></tr>`}</tbody>
     </table></div>
-    <div class="note warn" style="margin-top:14px"><b>${fr?"La numérotation des exons est un piège.":"Exon numbering is a trap."}</b> ${fr
-      ?`Les fournisseurs annoncent la jonction d'un assay contre <i>leur</i> transcrit de référence, qui n'est pas forcément le nôtre (${Q.ref}). Pour ${CATALOGUE.jGene}, une même jonction — les mêmes bases — s'appelle ${CATALOGUE.jCanonLo}–${CATALOGUE.jCanonHi} sur ${CATALOGUE.jCanon} (${CATALOGUE.jCanonExons} exons) et ${CATALOGUE.jOtherLo}–${CATALOGUE.jOtherHi} sur ${CATALOGUE.jOther} (${CATALOGUE.jOtherExons} exons). Fiez-vous à la coordonnée génomique ci-dessus, pas au numéro d'exon.`
-      :`Vendors state an assay's junction against <i>their</i> reference transcript, which need not be ours (${Q.ref}). For ${CATALOGUE.jGene} one junction — the very same bases — is called ${CATALOGUE.jCanonLo}–${CATALOGUE.jCanonHi} on ${CATALOGUE.jCanon} (${CATALOGUE.jCanonExons} exons) and ${CATALOGUE.jOtherLo}–${CATALOGUE.jOtherHi} on ${CATALOGUE.jOther} (${CATALOGUE.jOtherExons} exons). Trust the genomic coordinate above, not the exon number.`}</div>
-    <h3 style="font-size:14px;margin:18px 0 4px">${fr?"Critères d'acceptation":"Acceptance criteria"}</h3>
-    <ul style="color:var(--fg-dim);font-size:13.5px;margin:0 0 12px;padding-left:19px">
-      <li>${fr?"La jonction annoncée figure dans le tableau ci-dessus.":"The stated junction appears in the table above."}</li>
-      <li>${fr?"Suffixe <b>_m1</b> de préférence : la sonde franchit une jonction et l'ADN génomique n'est pas détecté. <b>_g1</b> franchit une jonction mais peut amplifier l'ADN génomique, <b>_s1</b> tient dans un seul exon et l'amplifie toujours.":"Prefer the <b>_m1</b> suffix: the probe spans a junction and genomic DNA is not detected. <b>_g1</b> spans a junction but may amplify genomic DNA, <b>_s1</b> sits within one exon and always amplifies it."}</li>
-      <li>${fr?"Amplicon de 60 à 150 pb.":"Amplicon between 60 and 150 bp."}</li>
-      <li>${fr?"Aucun SNP signalé sous une amorce ou la sonde — critique sur cellules primaires de plusieurs donneurs.":"No SNP flagged under a primer or the probe — critical with primary cells from several donors."}</li>
-      <li>${fr?"Le nombre de transcrits couverts est élevé : un assay qui ne voit que quelques isoformes manquera une partie du signal.":"A high transcript coverage: an assay seeing only a few isoforms will miss part of the signal."}</li>
-    </ul>
-    <div class="row"><a class="btn" href="${V.url(Q.gene)}" target="_blank" rel="noopener">${fr?`Chercher ${Q.gene} chez ${V.name}`:`Search ${Q.gene} at ${V.name}`}</a></div>
-    <div class="sorthint">${fr
-      ?"Le site ne peut pas interroger ces catalogues en direct : aucun n'expose d'API publique et les requêtes cross-origin vers leurs pages sont refusées. Seuls les fournisseurs dont l'URL de recherche a été testée figurent ici."
-      :"The site cannot query these catalogues live: none exposes a public API and cross-origin requests to their pages are refused. Only vendors whose search URL was tested appear here."}</div>`;
+    ${catalogueTrap(Q.ref,fr)}
+    ${catalogueCriteria(fr,true)}
+    ${catalogueLink(V,Q.gene,fr)}`;
 }
 
 /* ---------------- checking a pair the user already holds ---------------- */

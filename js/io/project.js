@@ -130,7 +130,15 @@ function summarySequences(fr){
   const out=[];
   const P=S.primers, Q=S.qpcr;
   const pOk=!!(P&&P.picked&&P.picked.length);
-  const qOk=!!(Q&&Q.picked&&Q.picked.length);
+  /* The qPCR SHEET has always asked whether the chemistry is a hydrolysis
+     probe before building itself; this line did not ask at all. So a workbook
+     that correctly carried no qPCR sheet still offered, under À COMMANDER,
+     "Paire RT-qPCR n° 1 - FORWARD/REVERSE": SYBR primers, in a file whose
+     reader had chosen a catalogue assay and was at that moment asking which
+     TaqMan to buy. Two questions about one piece of state, answered
+     differently. Seen on a real export. */
+  const qProbe=!!(Q&&Q.chem==="probe");
+  const qOk=!qProbe&&!!(Q&&Q.picked&&Q.picked.length);
   /* The guide the reader chose in the export question. It is a statement
      about what the workbook is for, and it used to drive nothing unless an
      analysis happened to be run from it. Reported: "I choose candidate n2
@@ -155,6 +163,15 @@ function summarySequences(fr){
      Summary knows is only that there is no pair to order. Found by an
      outside review. */
   const none=k=>[k,fr?"aucune paire disponible":"no primer pair available"];
+  /* Under a hydrolysis probe there is no pair to order and never was one:
+     saying only "aucune paire disponible" reads as a design that failed. The
+     line says what the route actually is, and where the workbook puts the
+     part only this tool can give - the junctions that suit THIS cut. */
+  const noneQ=()=>qProbe
+    ? [QPCR,fr
+      ? "sonde d'hydrolyse — assay catalogue : rien à commander ici. La feuille « Jonctions qPCR » donne les jonctions acceptables pour cette coupure ; comparez-les au « Exon Boundary » annoncé par le fournisseur, qui le numérote sur SON transcrit de référence et pas forcément sur le nôtre."
+      : "hydrolysis probe — catalogue assay: nothing to order here. The qPCR junctions sheet lists the junctions that suit this cut; match them against the vendor's stated Exon Boundary, which they number on THEIR reference transcript and not necessarily on ours."]
+    : none(QPCR);
   const pair=(k,p)=>[[k+(fr?" n° 1 — FORWARD":" #1 — FORWARD"),p.F.seq],
                      [k+(fr?" n° 1 — REVERSE":" #1 — REVERSE"),p.R.seq]];
   /* A design carries its own gene and assembly. The per-analysis sheets warn
@@ -229,7 +246,7 @@ function summarySequences(fr){
           +w.seq+" ("+w.label+"). No primer in this workbook was designed from it."]);
     }
     if(!pOk) out.push(none(SANGER));
-    if(!qOk) out.push(none(QPCR));
+    if(!qOk) out.push(noneQ());
   }else if(noneLeft){
     /* Said here rather than only pointed at: the rejected-guides sheet is
        offered UNTICKED, so the workbook a colleague receives may not contain
@@ -262,7 +279,7 @@ function summarySequences(fr){
     const sp=pick||(fallback&&fallback.spacer);
     if(!sp) return out;
     push(guideBlock({spacer:sp,gene:(S.cfg&&S.cfg.gene)||"",species:(S.cfg&&S.cfg.species)||""}));
-    out.push(none(SANGER),none(QPCR));
+    out.push(none(SANGER),noneQ());
   }
   return out;
 }

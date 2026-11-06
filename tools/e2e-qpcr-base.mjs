@@ -200,18 +200,74 @@ async function qpcrCase(minus){
     const links=document.querySelectorAll("[data-ucscq]").length;
     chem.value="sybr"; chem.dispatchEvent(new Event("change",{bubbles:true}));
     return {chem:Q&&Q.chem, junc:Q&&Q.okJunc?Q.okJunc.length:0,
-            /* `picked` is still computed under probe chemistry - the design runs
-               and only the RENDER branches - so the property worth asserting is
-               what the reader is SHOWN, not what the state happens to hold. */
+            /* This used to read "`picked` is still computed under probe
+               chemistry - the design runs and only the RENDER branches - so
+               the property worth asserting is what the reader is SHOWN, not
+               what the state happens to hold", and it captured inState
+               without ever asserting on it. The state is exactly what
+               js/io/project.js reads: the À COMMANDER block offered that
+               unshown pair in a workbook whose reader had chosen a catalogue
+               assay. An assertion that records a defect instead of failing on
+               it is the defect's hiding place. */
             inState:Q&&Q.picked?Q.picked.length:0,
             cards:document.querySelectorAll(".qpick").length,
             answer, box, links};
   },{sp:site.spacer});
   add(`${who}, RT-qPCR probe: the catalogue view lists junctions and shows no pair`,
       probe.chem==="probe"&&probe.junc>0&&probe.cards===0&&probe.links===0,probe);
+  add(`${who}, RT-qPCR probe: ...and the run keeps no pair, where the workbook would find it`,
+      probe.inState===0,probe);
   add(`${who}, RT-qPCR probe: ...so the export does not stop for a check that cannot be run`,
       probe.answer==="ok"&&probe.box===false,probe);
 
+
+  /* Switching the chemistry is the one form change that makes the panel
+     answer a DIFFERENT question rather than an older version of the same one.
+     "A field takes effect at the design button" is the rule everywhere else
+     and stays; here it left the SYBR pair on screen - and in state, so the
+     workbook went on offering it - under a form now asking for a catalogue
+     assay. Reported: "when choosing Thermo Fisher TaqMan as the supplier, do
+     not display the previous SYBR Green design." */
+  const swap=await pg.evaluate(async({sp})=>{
+    const chem=document.getElementById("qChem"), S=window.__crisprDesign.S;
+    chem.value="sybr"; chem.dispatchEvent(new Event("change",{bubbles:true}));
+    document.getElementById("qSeq").value=sp;
+    document.getElementById("goQpcr").click();
+    for(let i=0;i<500&&document.getElementById("goQpcr").disabled;i++)
+      await new Promise(r=>setTimeout(r,20));
+    await new Promise(r=>setTimeout(r,80));
+    const before={cards:document.querySelectorAll(".qpick").length,
+                  inState:(S.qpcr&&S.qpcr.picked)?S.qpcr.picked.length:0};
+    chem.value="probe"; chem.dispatchEvent(new Event("change",{bubbles:true}));
+    await new Promise(r=>setTimeout(r,60));
+    const after={cards:document.querySelectorAll(".qpick").length,
+                 cleared:S.qpcr===null,
+                 link:(document.querySelector("#qOut a.btn")||{}).href||"",
+                 /* The whole panel: the _m1 criterion sits past the first
+                    500 characters, and a window that happens to miss the
+                    thing being asserted is an assertion about the window. */
+                 txt:(document.getElementById("qOut").textContent||"").replace(/\s+/g," ")};
+    chem.value="sybr"; chem.dispatchEvent(new Event("change",{bubbles:true}));
+    return {before,after};
+  },{sp:site.spacer});
+  add(`${who}, RT-qPCR: a SYBR design really was on screen first`,
+      swap.before.cards>0&&swap.before.inState>0,swap.before);
+  add(`${who}, RT-qPCR: choosing the probe removes that design from the panel`,
+      swap.after.cards===0,swap.after);
+  add(`${who}, RT-qPCR: ...and from the state the workbook reads`,
+      swap.after.cleared===true,swap.after);
+  add(`${who}, RT-qPCR: ...and puts the catalogue advice there instead`,
+      /_m1/.test(swap.after.txt)&&/pi\u00e8ge|trap/.test(swap.after.txt),
+      swap.after.txt.slice(0,300));
+  /* The first criterion points at the junction table in the post-run panel.
+     There is no table here, and a sentence pointing at nothing is worse than
+     no sentence. */
+  add(`${who}, RT-qPCR: ...whose criteria do not point at a table that is not there`,
+      !/tableau ci-dessus|table above/.test(swap.after.txt)
+      &&/lancez la conception|run the design/.test(swap.after.txt),
+      swap.after.txt.slice(0,300));
+  add(`${who}, RT-qPCR: ...with the link to the vendor's own search`,
+      /thermofisher\.com/.test(swap.after.link),swap.after.link);
 
   add(`${who}, RT-qPCR: every pair carries its own In-Silico PCR link`,
       Q.ucscLinks.length>=Q.picked.length&&Q.ucscLinks.every(u=>/hgPcr/.test(u)),

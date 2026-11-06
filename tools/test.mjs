@@ -8584,6 +8584,72 @@ G("the candidate sheet tells a failed criterion from a caution");
   } finally { Object.assign(ST,keep); }
 }
 
+G("under a hydrolysis probe there is no primer pair to order");
+/* Seen on a real export. The qPCR SHEET has always asked whether the
+ * chemistry is a probe before building itself - and under a probe it is not
+ * built, because the site designs no primers for one. The À COMMANDER block
+ * asked no such question: it read S.qpcr.picked. So a workbook containing no
+ * qPCR sheet at all still listed "Paire RT-qPCR n° 1 — FORWARD/REVERSE", and
+ * the reader - who had chosen a catalogue assay and was at that moment asking
+ * which TaqMan to buy - was being offered SYBR primers to order.
+ * Two fixes, because either alone leaves a hole: the run no longer KEEPS a
+ * pair under a probe (keepPairs, below), and the Summary no longer OFFERS one
+ * even if some older state carries it. */
+{
+  const {S:ST}=await import("../js/core/state.js");
+  const {projectSheets:PS}=await import("../js/io/project.js");
+  const {keepPairs}=await import("../js/tabs/qpcr.js");
+  const keep={cfg:ST.cfg,ref:ST.ref,exon:ST.exon,final:ST.final,guides:ST.guides,
+              primers:ST.primers,qpcr:ST.qpcr,exc:ST.exc,lang:ST.lang,pick:ST.pick};
+  const P=s0=>({seq:s0,tm:60,gc:50,run:2,clamp:true,ok:true});
+  const pair={F:P("CCATGGTACCGATTACGGTA"),R:P("GGTACCATGGCTTAACCGTA"),amp:120,
+              J:{leftExon:4,rightExon:5},spanning:true,gBlock:true,run3:0,dCut:30,
+              independent:true};
+  const sum=()=>{ const sh=PS().find(x=>/Résumé|Summary/.test(x.name));
+    const t=sh?sh.aoa.map(r=>r.join(" | ")).join("\n"):"";
+    return t.slice(t.indexOf("TO ORDER")); };
+
+  /* The rule the run uses, asserted on the exported function rather than on
+     a copy of it. */
+  ok("a run under a probe keeps no pair",keepPairs("probe",[pair]).length===0);
+  ok("...and a run under SYBR keeps what it designed",
+     keepPairs("sybr",[pair]).length===1);
+  ok("...and the designer really uses that rule",
+     /picked:keepPairs\(\$\("qChem"\)\.value,picked\)/
+       .test(readFileSync("js/tabs/qpcr.js","utf8")));
+
+  try{
+    ST.lang="en"; ST.cfg={gene:"KLK14",species:"hg38",n:3}; ST.guides=[]; ST.exc=null;
+    ST.ref={name:"ENST00000650543.2",chrom:"chr19"}; ST.exon={n:4}; ST.pick=null;
+    ST.final=[{spacer:"GCAGCCCGCACGGATCGGGA",pam:"GGG",finalRank:1,needG:false,
+               S:81,strand:"-",gc:75,cut:100,fails:[],warns:[]}];
+    ST.primers=null;
+
+    /* SYBR: the pair is what you order, and it is listed. */
+    ST.qpcr={gene:"KLK14",species:"hg38",chem:"sybr",spacer:"GCAGCCCGCACGGATCGGGA",
+             nM:250,picked:[pair]};
+    let t=sum();
+    ok("under SYBR the designed pair is offered",
+       /RT-qPCR pair #1 — FORWARD/.test(t)&&t.includes("CCATGGTACCGATTACGGTA"),t);
+
+    /* Probe: the same state, one field different, and nothing may be offered. */
+    ST.qpcr={gene:"KLK14",species:"hg38",chem:"probe",spacer:"GCAGCCCGCACGGATCGGGA",
+             nM:250,picked:[pair],okJunc:[{left:4,right:5,mPos:698,dCut:96,gPos:51078951,intron:498}]};
+    t=sum();
+    ok("under a probe no primer pair is offered",
+       !/RT-qPCR pair #1/.test(t)&&!t.includes("CCATGGTACCGATTACGGTA"),t);
+    /* The RT-qPCR line specifically: "no primer pair available" is the right
+       words for the Sanger line beside it, and the wrong ones here - under a
+       probe no pair was ever meant to exist, and reading it as a design that
+       failed sends the reader back to re-run something. */
+    const qline=t.split("\n").find(r=>/^RT-qPCR pair/.test(r))||"";
+    ok("...and the line says what the route is, not that a design failed",
+       /catalogue assay/.test(qline)&&!/no primer pair available/.test(qline),qline);
+    ok("...and sends the reader to the junctions, and to the vendor's own numbering",
+       /junctions sheet/.test(qline)&&/Exon Boundary/.test(qline),qline);
+  } finally { Object.assign(ST,keep); }
+}
+
 G("the guide chosen at export is the guide the workbook is about");
 /* Reported from a real export: "I choose candidate n2 but still sgRNA n1 is
  * in the à commander section." He had ticked no analysis to run, so the

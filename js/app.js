@@ -36,7 +36,7 @@ import {designExcision} from "./tabs/excision.js";
 import {revLookup} from "./tabs/guide.js";
 import {designPrime} from "./tabs/prime.js";
 import {designPrimers} from "./tabs/primers.js";
-import {designQpcr, verifyPrimers} from "./tabs/qpcr.js";
+import {designQpcr, renderQpcr, verifyPrimers} from "./tabs/qpcr.js";
 import {renderCrispor, renderExons, renderFinal, renderGateTable, renderGuides} from "./ui/render.js";
 import {SORT} from "./ui/sort.js";
 import {askCheck} from "./ui/gate.js";
@@ -291,6 +291,21 @@ function syncVendor(){
   const chem=$("qChem"), lab=$("l-qvend");
   const field=lab&&lab.closest?lab.closest("label.f"):null;
   if(chem&&field) field.hidden=(chem.value!=="probe");
+  /* A result answers the chemistry it was designed under, and this is the one
+     form field whose change makes the result on screen answer a DIFFERENT
+     QUESTION rather than an older version of the same one. "A field takes
+     effect at the design button" is the rule everywhere else and stays; here
+     it left a SYBR pair sitting under a form asking for a catalogue assay,
+     and the workbook went on offering that pair. Reported from a real
+     export. Dropped from state, not merely hidden: a pair that is invisible
+     on screen and still in the file is the worse of the two failures. */
+  if(chem){
+    if(S.qpcr&&S.qpcr.chem!==chem.value){ S.qpcr=null; S.qpcrRun=null; say("stQ",""); }
+    /* Redrawn even when there was nothing to drop: choosing the probe with no
+       design yet is the commonest way to arrive here, and the advice and the
+       vendor link are the whole answer at that point. */
+    renderQpcr();
+  }
 }
 if($("qChem")) $("qChem").addEventListener("change",syncVendor);
 syncVendor();
