@@ -36,7 +36,7 @@
  * Run:  node tools/e2e-nucleases.mjs        (ENGINE=chromium|firefox|webkit)
  */
 import http from "http"; import fs from "fs"; import path from "path";
-import {NUCLEASES, NUC} from "../js/bio/nucleases.js";
+import {NUCLEASES, NUC, crisporMaxSeq} from "../js/bio/nucleases.js";
 import {CHR,tx} from "./synth-gene.mjs";
 
 async function loadPlaywright(){
@@ -109,7 +109,7 @@ const design=key=>pg.evaluate(async key=>{
           step4:($("crisporBox")||{innerText:""}).innerText,
           deep:((($("crisporBox")||document.createElement("div"))
                   .querySelector('a[href*="crispor.py"]'))||{}).href||"",
-          seqStart:S.seqStart};
+          seqStart:S.seqStart, win:(S.seq||"").length};
 },key);
 
 /** Paste a Guides table and report how many guides the ranking matched. */
@@ -148,19 +148,24 @@ for(const key of Object.keys(NUCLEASES)){
      link that names the wrong enzyme or the wrong base would run perfectly
      and answer about something else. Measured against the live site: a
      request for 51078000 came back titled 51078001, so `pos` is 0-based. */
-  const SLOW=["spg","spry"];
-  if(SLOW.includes(key)){
-    /* The relaxed PAMs have a much smaller length ceiling in CRISPOR's source
-       than the one this window uses, and the two figures there disagree. An
-       unverified limit is not one to build a link on. */
-    add(`${key}: no prefilled link is offered for a PAM whose limit is unmeasured`,
-        d.deep==="",d.deep);
+  /* Whether a prefilled link is offered depends on how long a region CRISPOR
+     will take for THIS PAM, and those ceilings differ by a factor of fifteen:
+     150 bp for SpRY, 600 for SpG, 2300 for the rest. Each was read off the
+     running site. The harness asks the same question the page does rather
+     than carrying a list of nucleases, so a fixture whose window grows past
+     one of the ceilings changes the expectation here automatically instead of
+     failing as a mystery. */
+  const fits=d.win<=crisporMaxSeq(z.pam);
+  if(!fits){
+    add(`${key}: a window past this PAM's ceiling gets no link, not one that errors`,
+        d.deep==="",{win:d.win,max:crisporMaxSeq(z.pam),deep:d.deep});
     add(`${key}: ...and the copy-and-paste steps are still there`,
         /collez-la|paste it into step 1/.test(d.step4),d.step4.slice(0,200));
   } else {
     const q=d.deep?new URL(d.deep).searchParams:null;
     add(`${key}: the page offers a prefilled CRISPOR run`,
-        !!d.deep&&d.deep.startsWith("https://crispor.gi.ucsc.edu/crispor.py?"),d.deep);
+        !!d.deep&&d.deep.startsWith("https://crispor.gi.ucsc.edu/crispor.py?"),
+        {win:d.win,max:crisporMaxSeq(z.pam),deep:d.deep});
     add(`${key}: ...on this assembly, with this nuclease's own PAM`,
         !!q&&q.get("org")==="hg38"&&q.get("pam")===z.pam,
         {org:q&&q.get("org"),pam:q&&q.get("pam"),want:z.pam});

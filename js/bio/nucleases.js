@@ -87,17 +87,32 @@ export const NUC=k=>NUCLEASES[k]||NUCLEASES.wt;
    CRISPOR spells differently would produce a link that runs and answers about
    the wrong enzyme. */
 
-/* "Sorry, this tool cannot handle sequences longer than %d bp" - MAXSEQLEN in
-   crispor.py, applied to every run against a genome. */
-export const CRISPOR_MAXSEQ=2300;
+/* How long a region CRISPOR will take, per PAM. Every figure below was read
+   off the running site by asking it for an over-long region and keeping what
+   it said, because its source was not a reliable guide: crispor.py defines
+   MAXSEQLEN2 and MAXSEQLEN3 without using them in the file that was read, and
+   a first pass here treated the relaxed PAMs as simply unsupported on the
+   strength of two of its numbers that contradicted each other.
 
-/* The relaxed PAMs match almost everywhere and cost CRISPOR far more work.
-   Its source names a much smaller ceiling for them - MAXSEQLEN3, 150 bp, "NNN
-   SpRY or similar PAMs" - and also an isSlowPam comment saying 500, neither
-   of which appears enforced in the file that was read. Two unverified numbers
-   that disagree are not a limit to build a link on, so these keep the paste
-   route until the real ceiling is measured against the running site. */
-const SLOW_PAM=new Set(["NGN","NRN"]);
+   Measured 2026-11-15 against crispor.gi.ucsc.edu, version 5.2:
+   - 2300 is the general ceiling. 2300 bp of chr19 runs; 3000 answers "Input
+     sequence range too long. Please retry with a sequence range shorter than
+     2300 bp." Confirmed for NGG and, separately, for TTTV - Cas12a is NOT
+     one of the slow enzymes, whatever the message below names.
+   - NGN answers "xCas9, SCanis and enCas12a have so many PAM sites that we
+     are restricting the input sequence length to 600 bp".
+   - NRN answers "SpRY has so many PAM sites that we are restricting the input
+     sequence length to 150 bp".
+   NNGRRT and NNNRRT were not measured individually; neither appears in either
+   restriction message, so they take the general ceiling.
+
+   One trap for anyone re-measuring: a region that is too long is accepted,
+   given a batch id and shown as "Job Status: Converting alignments" for about
+   half a minute before the error replaces it. A single quick look says the
+   opposite of the truth. */
+export const CRISPOR_MAXSEQ=2300;
+const CRISPOR_PAM_MAXSEQ={NGN:600, NRN:150};
+export const crisporMaxSeq=pam=>CRISPOR_PAM_MAXSEQ[pam]||CRISPOR_MAXSEQ;
 
 /** A prefilled CRISPOR run, or null when one cannot be built honestly.
  *  `start` is 0-based and `end` exclusive, the way UCSC hands them over. */
@@ -105,8 +120,7 @@ export function crisporUrl({species,chrom,start,end,nuc}){
   if(!species||!chrom) return null;
   if(!(Number.isFinite(start)&&Number.isFinite(end)&&end>start)) return null;
   const pam=NUC(nuc).pam;
-  if(SLOW_PAM.has(pam)) return null;
-  if(end-start>CRISPOR_MAXSEQ) return null;
+  if(end-start>crisporMaxSeq(pam)) return null;
   return "https://crispor.gi.ucsc.edu/crispor.py"
     +"?org="+encodeURIComponent(species)
     +"&pos="+encodeURIComponent(`${chrom}:${start}-${end}`)

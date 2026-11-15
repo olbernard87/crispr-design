@@ -8872,7 +8872,7 @@ G("CRISPOR is opened on the locus, not described in five steps");
  * page already knows - with a warning underneath that exists because readers
  * answered the genome one wrongly. CRISPOR takes all three in its URL. */
 {
-  const {crisporUrl:CU, NUCLEASES:NZ, NUC:N, CRISPOR_MAXSEQ:MAXL}
+  const {crisporUrl:CU, NUCLEASES:NZ, NUC:N, crisporMaxSeq:MAXFOR}
     = await import("../js/bio/nucleases.js");
   const at=(u,k)=>new URL(u).searchParams.get(k);
   const base={species:"hg38",chrom:"chr19",start:51078000,end:51079000,nuc:"wt"};
@@ -8894,25 +8894,27 @@ G("CRISPOR is opened on the locus, not described in five steps");
      them with the same guide lengths (20/20/20/21/21/23). A nuclease added
      here with a PAM CRISPOR spells differently would build a link that runs
      and answers about the wrong enzyme, which is worse than no link. */
-  const SLOW=["spg","spry"];
+  /* Every ceiling below was read off the running CRISPOR, not off its source,
+     which defines two limits it does not appear to apply. A first version of
+     this file treated the relaxed PAMs as unsupported on the strength of
+     those; measuring showed SpG takes 600 bp and SpRY 150, so both are
+     linkable - just not at the window a whole exon usually needs. */
   for(const k of Object.keys(NZ)){
-    const url=CU({...base,nuc:k});
-    if(SLOW.includes(k)){
-      ok(`${k}: a PAM whose real length limit is unmeasured keeps the paste route`,
-         url===null,url);
-    } else {
-      ok(`${k}: the link carries this nuclease's own PAM, as CRISPOR spells it`,
-         !!url&&at(url,"pam")===N(k).pam,[k,url&&at(url,"pam"),N(k).pam]);
-    }
+    const lim=MAXFOR(N(k).pam);
+    const fit=CU({...base,nuc:k,end:base.start+lim});
+    ok(`${k}: a window at this PAM's measured ceiling still gets a link`,
+       !!fit&&at(fit,"pam")===N(k).pam,[k,lim,fit&&at(fit,"pam")]);
+    ok(`${k}: ...and one base past it gets none, instead of a link that errors`,
+       CU({...base,nuc:k,end:base.start+lim+1})===null,[k,lim]);
   }
+  /* The three ceilings CRISPOR actually enforces, named so a change to one
+     cannot pass as a change to all. */
+  ok("SpG is held to the 600 bp CRISPOR allows it",MAXFOR("NGN")===600);
+  ok("SpRY is held to 150, which is why a whole exon rarely fits",
+     MAXFOR("NRN")===150);
+  ok("...and everything else to the general 2300",
+     MAXFOR("NGG")===2300&&MAXFOR("TTTV")===2300&&MAXFOR("NNGRRT")===2300);
 
-  /* "Sorry, this tool cannot handle sequences longer than %d bp" is CRISPOR's
-     answer past MAXSEQLEN. A link that lands on that message is worse than the
-     steps it replaced, so it is not offered. */
-  ok("a window CRISPOR would refuse produces no link at all",
-     CU({...base,end:base.start+MAXL+1})===null);
-  ok("...and one that just fits still does",
-     !!CU({...base,end:base.start+MAXL}));
   for(const bad of [{species:""},{chrom:""},{end:base.start},{start:NaN}])
     ok(`nothing is built from an incomplete locus (${Object.keys(bad)[0]})`,
        CU({...base,...bad})===null,bad);
