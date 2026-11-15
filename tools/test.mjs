@@ -8865,6 +8865,37 @@ G("the full reference has an action of its own");
      !/citation/i.test(DICT.en["f-cite-copy"]),DICT.en["f-cite-copy"]);
 }
 
+G("the screen and the workbook agree about which strand a guide is on");
+/* UCSC stores a strand as the ASCII "-". The guide tab's "Gene and strand"
+ * row compared it against the typographic minus U+2212 that it also uses to
+ * PRINT the strand, so the comparison was false for every minus-strand gene
+ * and a gene-sense guide was labelled antisense on screen. The S.rev line
+ * forty lines below used ASCII and was right, so the exported sheet said the
+ * opposite of the page. Found by an outside review. */
+{
+  const g=readFileSync("js/tabs/guide.js","utf8");
+  ok("the sense is decided once, not once per place that shows it",
+     (g.match(/const geneSense=/g)||[]).length===1
+     &&(g.match(/geneSense\?/g)||[]).length===2,
+     {decl:(g.match(/const geneSense=[^\n;]*/g)||[]),
+      uses:(g.match(/geneSense\?/g)||[]).length});
+  /* The glyph belongs in the printed value, never in a comparison against
+     data. U+2212 is written out by code point so this assertion cannot be
+     defeated by the file's own encoding. */
+  const MINUS="−";
+  const compares=g.split("\n").filter(l=>
+     new RegExp("strand\\s*===\\s*\\(?[^\\n]*"+MINUS).test(l));
+  ok("...and no comparison is made against the typographic minus",
+     compares.length===0,compares.map(l=>l.trim().slice(0,110)));
+  ok("...while the strand is still PRINTED with it",
+     g.includes('<b>${plus?"+":"'+MINUS+'"}</b>'));
+  /* The two readers of that fact: the row on screen and the record the
+     workbook is built from. If one stops using the shared value the count
+     above moves. */
+  ok("the exported record takes the same answer as the screen",
+     /sense:geneSense\?/.test(g));
+}
+
 G("the guide handed to CRISPOR is the site the reader designed");
 /* js/tabs/guide.js built the protospacer to paste as `spacer+pam` for every
  * nuclease. Right for six of seven; wrong for Cas12a, whose PAM is in 5'.

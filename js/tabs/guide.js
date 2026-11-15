@@ -332,11 +332,25 @@ export async function revLookup(){
 
        `fr` is re-read here, not captured from revLookup: capturing it is what
        froze the language in the first place. */
+    /* ONE answer to "is this guide on the gene's strand", used by the screen
+       and by the workbook.
+
+       The two were computed separately and disagreed. UCSC stores a strand as
+       the ASCII "-"; the row below compared it against the typographic minus
+       U+2212 it also uses to PRINT the strand, so the comparison was false for
+       every minus-strand gene and the screen called a gene-sense guide
+       antisense. The S.rev line further down used ASCII and was right - so a
+       reader saw one answer on the page and the opposite in the exported
+       sheet. Found by an outside review.
+
+       The glyph stays in the printed value, where it belongs; it has no place
+       in a comparison against data. */
+    const geneSense=m.ref.strand===(plus?"+":"-");
     S.revDraw=()=>{
     const fr=S.lang==="fr";
       const rows=[
         [fr?"Nucléase":"Nuclease", `${nz.label} · ${fr?"spacer":"spacer"} ${SL} nt · PAM ${nz.pam} ${nz.side===3?(fr?"en 3′":"at the 3′ end"):(fr?"en 5′":"at the 5′ end")}`,"c.nuc"],
-        [fr?"Gène et brin":"Gene and strand", `<b>${gene}</b> · ${fr?"brin":"strand"} <b>${plus?"+":"−"}</b> · ${m.ref.strand===(plus?"+":"−")?(fr?"sens du gène":"gene sense"):(fr?"antisens du gène":"gene antisense")}`,"r.gene"],
+        [fr?"Gène et brin":"Gene and strand", `<b>${gene}</b> · ${fr?"brin":"strand"} <b>${plus?"+":"−"}</b> · ${geneSense?(fr?"sens du gène":"gene sense"):(fr?"antisens du gène":"gene antisense")}`,"r.gene"],
         [fr?"Position":"Position", `<span class="seq">${loc.chrom}:${coord(gStart+1)}–${coord(gEnd+1)}</span>${nHits>1?` ${chip("c-warn",fr?`${nHits} occurrences dans ce locus`:`${nHits} occurrences in this locus`)}`:""}`,"r.pos"],
         ["PAM", validPam
           ? `<span class="seq pam">${pam}</span> ${chip("c-pass",nz.pam+" ok")}${givenPam&&givenPam!==pam?` ${chip("c-warn",fr?`vous aviez écrit ${givenPam}`:`you wrote ${givenPam}`)}`:""}`
@@ -455,7 +469,7 @@ export async function revLookup(){
       S.rev={gene,species,spacer,chrom:loc.chrom,gStart,gEnd,cut,
              nuc:nucKey,nucLabel:nz.label,deliv,annot,hits:nHits,tRun:tr,
              strand:plus?"+":"-",
-             sense:m.ref.strand===(plus?"+":"-")?(fr?"sens du gène":"gene sense"):(fr?"antisens du gène":"gene antisense"),
+             sense:geneSense?(fr?"sens du gène":"gene sense"):(fr?"antisens du gène":"gene antisense"),
              pam,validPam,pamSpec:nz.pam,
              exon:exon?exon.n:null, exonTx:exon?`${exon.nTx}/${exon.nTot}`:"",
              cdsPct:(exon&&exon.cl>0)?Math.round(100*exon.pos):null,
