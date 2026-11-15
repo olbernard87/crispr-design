@@ -4,7 +4,7 @@ import {NUC, pamRegex, tRun} from "../bio/nucleases.js";
 import {GC, RC, baeOOF, cleanSeq} from "../bio/seq.js";
 import {appliesTo, explainIndel, forecastGuide} from "../bio/forecast.js";
 import {CFD_MIN} from "../bio/score.js";
-import {exonView, guideRows, guidesExport, lookupRow, metaMismatch, offtargetExport, offtargetRows, readMeta} from "../bio/crispor-rows.js";
+import {exonView, guideRows, guidesExport, lookupRow, metaMismatch, offtargetExport, offtargetRows, readMeta, targetWithPam} from "../bio/crispor-rows.js";
 import {ownExport} from "../io/crispor.js";
 import {fileToText} from "../io/crispor.js";
 import {$, copy, esc, needGene, say} from "../core/dom.js";
@@ -468,7 +468,8 @@ export async function revLookup(){
          with its PAM, pick the assembly, read the off-target counts - but it is
          the same errand, and the assembly warning matters as much here: an
          hg19 result for an hg38 design is not a check, it is a different gene. */
-      const target=spacer+pam;
+      /* PAM-first for Cas12a. See targetWithPam in bio/crispor-rows.js. */
+      const target=targetWithPam(spacer,pam,nucKey);
       const locus=`${loc.chrom}:${coord(gStart+1)}–${coord(gEnd+1)}`;
       const crisporBlock=`<div class="panel" style="margin-top:14px;background:var(--bg)">
         <h3 style="font-size:14px;margin-bottom:4px">${fr?"Étape 2 — Vérifier la spécificité sur CRISPOR":"Step 2 — Check specificity with CRISPOR"}</h3>

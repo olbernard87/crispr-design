@@ -37,6 +37,7 @@
  */
 import http from "http"; import fs from "fs"; import path from "path";
 import {NUCLEASES, NUC, crisporMaxSeq} from "../js/bio/nucleases.js";
+import {targetWithPam} from "../js/bio/crispor-rows.js";
 import {CHR,tx} from "./synth-gene.mjs";
 
 async function loadPlaywright(){
@@ -71,7 +72,11 @@ const pamOk=(pam,pattern)=>pam.length===pattern.length
   && pattern.split("").every((c,i)=>(IUPAC[c]||"").includes(pam[i]));
 
 /* CRISPOR's concatGuideAndPam, in one line and in the same words. */
-const asCrispor=(spacer,pam,key)=>NUC(key).side===5 ? pam+spacer : spacer+pam;
+/* The production rule, not a copy of it. This harness had the ordering right
+   while js/tabs/guide.js had it wrong, and nothing compared them - so the
+   fixture files were written CRISPOR-style and the page told the reader to
+   paste something else. */
+const asCrispor=(spacer,pam,key)=>targetWithPam(spacer,pam,key);
 
 const browser=await pw[ENGINE].launch();
 const pg=await browser.newPage();

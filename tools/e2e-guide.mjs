@@ -126,7 +126,9 @@ for(const key of Object.keys(NUCLEASES)){
         await new Promise(r=>setTimeout(r,50));
       await new Promise(r=>setTimeout(r,80));
       const el=document.getElementById("revOut");
+      const tgt=document.getElementById("revCrispor");
       return {html:el.innerHTML,text:el.textContent,
+              target:tgt?tgt.value:null,
               rev:window.__crisprDesign&&window.__crisprDesign.S
                   ? JSON.parse(JSON.stringify(window.__crisprDesign.S.rev||null)) : null};
     },{sp:site.spacer,key,gene:"SYNTH"});
@@ -135,6 +137,20 @@ for(const key of Object.keys(NUCLEASES)){
         /Conclusion/i.test(out.text),out.text.slice(0,120));
     add(`${nz.label} ${strand}: the genomic PAM is read on the right side`,
         !!out.rev&&out.rev.pam===site.pam,{got:out.rev&&out.rev.pam,want:site.pam});
+    /* The protospacer the tab tells the reader to paste into CRISPOR. It was
+       built as spacer+pam for every nuclease, so a Cas12a reader was handed a
+       27-mer with the motif on the wrong end - not the site they designed,
+       and CRISPOR would have answered about a different one. Asserted on the
+       value in the box, per nuclease, because the rule differs by nuclease
+       and a check on SpCas9 alone passes either way. */
+    add(`${nz.label} ${strand}: the target to paste carries the whole site`,
+        out.target===(nz.side===5 ? site.pam+site.spacer : site.spacer+site.pam),
+        {got:out.target,spacer:site.spacer,pam:site.pam,side:nz.side});
+    add(`${nz.label} ${strand}: ...with the PAM on the end this nuclease puts it`,
+        !!out.target&&(nz.side===5 ? out.target.startsWith(site.pam)
+                                   : out.target.endsWith(site.pam)),
+        {got:out.target,pam:site.pam,side:nz.side});
+
     add(`${nz.label} ${strand}: the PAM is accepted, not called unusable`,
         !!out.rev&&out.rev.validPam===true&&!/inutilisable|unusable/i.test(out.text),
         out.text.slice(0,160));

@@ -8865,6 +8865,58 @@ G("the full reference has an action of its own");
      !/citation/i.test(DICT.en["f-cite-copy"]),DICT.en["f-cite-copy"]);
 }
 
+G("the guide handed to CRISPOR is the site the reader designed");
+/* js/tabs/guide.js built the protospacer to paste as `spacer+pam` for every
+ * nuclease. Right for six of seven; wrong for Cas12a, whose PAM is in 5'.
+ * The same file honours nz.side when it EXTRACTS that PAM, and
+ * bio/crispor-rows.js honours it when it reads one back - so the tab read the
+ * genome correctly and then told a Cas12a reader to paste a 27-mer with the
+ * motif on the wrong end. That is not the site they designed, and CRISPOR
+ * would have answered about a different one.
+ * tools/e2e-nucleases.mjs had the rule RIGHT all along, for writing fixture
+ * files, and no assertion compared the two. Found by an outside review. */
+{
+  const {targetWithPam:TWP, spacerFromTarget:SFT}
+    = await import("../js/bio/crispor-rows.js");
+  const {NUCLEASES:NZ, NUC:N} = await import("../js/bio/nucleases.js");
+
+  ok("Cas12a's PAM goes in front of its spacer",
+     TWP("AAAGGTGTCCAGTGCTCTATTGA","TTTA","cas12a")
+       ==="TTTAAAAGGTGTCCAGTGCTCTATTGA",
+     TWP("AAAGGTGTCCAGTGCTCTATTGA","TTTA","cas12a"));
+  ok("...and SpCas9's behind it",
+     TWP("GCAGCCCGCACGGATCGGGA","TGG","wt")==="GCAGCCCGCACGGATCGGGATGG");
+
+  /* Stated as the inverse of the reader rather than as two spellings, so the
+     pair cannot drift: whatever this writes, spacerFromTarget must give the
+     spacer back, for every nuclease the menu offers. */
+  for(const k of Object.keys(NZ)){
+    const z=N(k);
+    const sp="ACGT".repeat(10).slice(0,z.spacer);
+    const pam=z.pam.replace(/N/g,"A").replace(/R/g,"G").replace(/V/g,"C")
+                   .replace(/Y/g,"C");
+    const t=TWP(sp,pam,k);
+    ok(`${k}: the written target carries the whole site`,
+       t.length===z.spacer+z.pam.length,{t,want:z.spacer+z.pam.length});
+    ok(`${k}: ...with the PAM on the end nucleases.js declares`,
+       z.side===5 ? t.startsWith(pam) : t.endsWith(pam),{k,side:z.side,t});
+    ok(`${k}: ...and reading it back returns the spacer unchanged`,
+       SFT(t,k)===sp,{k,back:SFT(t,k),sp});
+  }
+
+  const g=readFileSync("js/tabs/guide.js","utf8");
+  ok("the guide tab builds its target through that one rule",
+     /const target=targetWithPam\(spacer,pam,nucKey\)/.test(g)
+     &&!/const target=spacer\+pam/.test(g),
+     (g.match(/const target=[^\n;]*/g)||[]).join(" | "));
+  /* And the harness writes its fixtures with the production rule, so a file
+     written CRISPOR-style and a target shown to the reader cannot disagree
+     again without an assertion moving. */
+  const h=readFileSync("tools/e2e-nucleases.mjs","utf8");
+  ok("...and the harness writes its fixtures with the same one",
+     /const asCrispor=\(spacer,pam,key\)=>targetWithPam\(spacer,pam,key\)/.test(h));
+}
+
 G("CRISPOR is opened on the locus, not described in five steps");
 /* The page used to say: copy the sequence below, open CRISPOR, paste it into
  * step 1, set the genome in step 2, set the PAM in step 3. Several hundred

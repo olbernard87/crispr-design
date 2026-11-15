@@ -40,6 +40,30 @@ import {NUC, pamCovers} from "./nucleases.js";
 
    Measured in Chrome against a file written each way: PAM-first matched 0 of
    1, spacer-first and spacer+PAM matched 1 of 1. */
+/* The inverse: a protospacer written the way CRISPOR writes it, which is the
+   way a reader must paste it back in.
+
+   js/tabs/guide.js built this as `spacer+pam` for every nuclease. That is
+   right for six of the seven and wrong for Cas12a, whose PAM sits in 5' -
+   `side:5` in nucleases.js, which THIS file already honours two lines below,
+   and which the same guide.js honours when it EXTRACTS the PAM. So the tab
+   read the genome correctly and then told the reader to paste a 27-mer with
+   the motif on the wrong end, which is not the site they designed.
+
+   CRISPOR's own writer says the same thing:
+       def concatGuideAndPam(guideSeq, pamSeq, pamPlusSeq=""):
+           " return guide+pam or pam+guide, depending on pamIsFirst "
+   with pamIsFirst true for Cpf1.
+
+   The rule already existed in tools/e2e-nucleases.mjs, which writes fixture
+   files CRISPOR-style and had it right - so the harness knew what production
+   did not, and no assertion compared the two. It now calls this function, so
+   there is one rule rather than a correct copy and an incorrect one. Found
+   by an outside review. */
+export const targetWithPam=(spacer,pam,nucKey)=>
+  NUC(nucKey).side===5 ? String(pam||"")+String(spacer||"")
+                       : String(spacer||"")+String(pam||"");
+
 export const spacerFromTarget=(seq,nucKey)=>{
   const n=NUC(nucKey);
   const s=String(seq||"").toUpperCase().replace(/[^ACGT]/g,"");
