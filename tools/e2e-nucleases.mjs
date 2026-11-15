@@ -106,7 +106,10 @@ const design=key=>pg.evaluate(async key=>{
   const S=window.__crisprDesign.S;
   return {cfgNuc:S.cfg&&S.cfg.nuc,
           pool:(S.guides||[]).filter(g=>!g.fails.length).map(g=>({spacer:g.spacer,pam:g.pam})),
-          step4:($("crisporBox")||{innerText:""}).innerText};
+          step4:($("crisporBox")||{innerText:""}).innerText,
+          deep:((($("crisporBox")||document.createElement("div"))
+                  .querySelector('a[href*="crispor.py"]'))||{}).href||"",
+          seqStart:S.seqStart};
 },key);
 
 /** Paste a Guides table and report how many guides the ranking matched. */
@@ -138,6 +141,33 @@ for(const key of Object.keys(NUCLEASES)){
      wrong line here and a wrong reader are the same defect seen twice. */
   add(`${key}: step 4 names the CRISPOR setting "${z.crispor}"`,
       d.step4.includes(z.crispor),d.step4.slice(0,160));
+
+  /* The prefilled run, read off the rendered page rather than off the source.
+     CRISPOR takes the assembly, the region and the PAM in its URL, so the
+     three steps that asked the reader for them collapse into one link - and a
+     link that names the wrong enzyme or the wrong base would run perfectly
+     and answer about something else. Measured against the live site: a
+     request for 51078000 came back titled 51078001, so `pos` is 0-based. */
+  const SLOW=["spg","spry"];
+  if(SLOW.includes(key)){
+    /* The relaxed PAMs have a much smaller length ceiling in CRISPOR's source
+       than the one this window uses, and the two figures there disagree. An
+       unverified limit is not one to build a link on. */
+    add(`${key}: no prefilled link is offered for a PAM whose limit is unmeasured`,
+        d.deep==="",d.deep);
+    add(`${key}: ...and the copy-and-paste steps are still there`,
+        /collez-la|paste it into step 1/.test(d.step4),d.step4.slice(0,200));
+  } else {
+    const q=d.deep?new URL(d.deep).searchParams:null;
+    add(`${key}: the page offers a prefilled CRISPOR run`,
+        !!d.deep&&d.deep.startsWith("https://crispor.gi.ucsc.edu/crispor.py?"),d.deep);
+    add(`${key}: ...on this assembly, with this nuclease's own PAM`,
+        !!q&&q.get("org")==="hg38"&&q.get("pam")===z.pam,
+        {org:q&&q.get("org"),pam:q&&q.get("pam"),want:z.pam});
+    add(`${key}: ...starting at the 0-based coordinate the scan used`,
+        !!q&&q.get("pos").split(":")[1].split("-")[0]===String(d.seqStart),
+        {pos:q&&q.get("pos"),seqStart:d.seqStart});
+  }
 
   /* The round trip, with the column built the way CRISPOR builds it. */
   const some=d.pool.slice(0,6);

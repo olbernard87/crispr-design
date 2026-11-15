@@ -155,8 +155,16 @@ for(const sp of SPECIES){
   add(`${sp}: the design completes`,d.pool.length>0&&d.exon!=null,
       {st1:d.st1.slice(0,70),exon:d.exon,pool:d.pool.length});
   if(!d.pool.length) continue;
-  add(`${sp}: step 4 names the genome to pick in CRISPOR`,
-      new RegExp(`:\\s*${sp}\\b`).test(d.step4),d.step4.slice(0,140));
+  /* The INSTRUCTIONS name the assembly, not merely the warning underneath
+     them. Taken before the warning starts, so a step that stopped naming it
+     could not be covered by the warning that happens to repeat it.
+     This used to match `:\s*hg38`, which is the punctuation of one phrasing
+     rather than the rule: the steps now read "the genome (hg38) is already
+     set", which names the assembly just as plainly and failed the old test on
+     all three species. An assertion states the rule. */
+  const steps=d.step4.split(/V\u00e9rifiez le g\u00e9nome|Check the genome/)[0];
+  add(`${sp}: step 4 names the genome this design is on`,
+      new RegExp(`\\b${sp}\\b`).test(steps),steps.slice(0,160));
   /* PRIOR_ASM, not a constant: the warning named hg19 for a mouse design
      until it was fixed, which is a lookup replaced by the first value that
      happened to be right. */

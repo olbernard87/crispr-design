@@ -61,6 +61,58 @@ export const NUCLEASES={
 
 export const NUC=k=>NUCLEASES[k]||NUCLEASES.wt;
 
+/* Where to send a reader to have a design checked genome-wide, with the locus
+   and the enzyme already filled in.
+
+   The page used to say "copy the sequence below, open CRISPOR, paste it into
+   step 1, then set the genome in step 2 and the PAM in step 3". The thing to
+   copy is the exon plus its flanks - several hundred bases through the
+   clipboard - and the two dropdowns ask again for facts this page already
+   knows. Three chances to answer differently, and the warning underneath
+   exists precisely because readers answered the genome one wrong. CRISPOR
+   takes all three in a URL.
+
+   MEASURED, not inferred, because one parameter fails silently. A request for
+   chr19:51078000-51079000 came back from the live site titled
+   chr19:51078001-51079000, so `pos` carries a 0-BASED start and CRISPOR adds
+   the one for display. S.seqStart is 0-based already (it is UCSC's
+   getData/sequence `start`), so it goes across untouched. Passing the
+   1-based number the interface prints would shift every guide by a base, and
+   neither page would say a word.
+
+   `pam` is NUC(k).pam unchanged. CRISPOR's own pamDesc table carries NGG,
+   NGN, NRN, NNGRRT, NNNRRT and TTTV and pairs them with the guide lengths
+   this file already uses - 20, 20, 20, 21, 21, 23 - so the mapping is the
+   identity. The suite asserts that, because a nuclease added here with a PAM
+   CRISPOR spells differently would produce a link that runs and answers about
+   the wrong enzyme. */
+
+/* "Sorry, this tool cannot handle sequences longer than %d bp" - MAXSEQLEN in
+   crispor.py, applied to every run against a genome. */
+export const CRISPOR_MAXSEQ=2300;
+
+/* The relaxed PAMs match almost everywhere and cost CRISPOR far more work.
+   Its source names a much smaller ceiling for them - MAXSEQLEN3, 150 bp, "NNN
+   SpRY or similar PAMs" - and also an isSlowPam comment saying 500, neither
+   of which appears enforced in the file that was read. Two unverified numbers
+   that disagree are not a limit to build a link on, so these keep the paste
+   route until the real ceiling is measured against the running site. */
+const SLOW_PAM=new Set(["NGN","NRN"]);
+
+/** A prefilled CRISPOR run, or null when one cannot be built honestly.
+ *  `start` is 0-based and `end` exclusive, the way UCSC hands them over. */
+export function crisporUrl({species,chrom,start,end,nuc}){
+  if(!species||!chrom) return null;
+  if(!(Number.isFinite(start)&&Number.isFinite(end)&&end>start)) return null;
+  const pam=NUC(nuc).pam;
+  if(SLOW_PAM.has(pam)) return null;
+  if(end-start>CRISPOR_MAXSEQ) return null;
+  return "https://crispor.gi.ucsc.edu/crispor.py"
+    +"?org="+encodeURIComponent(species)
+    +"&pos="+encodeURIComponent(`${chrom}:${start}-${end}`)
+    +"&pam="+encodeURIComponent(pam);
+}
+
 function scanStrand(s,nz,rx){
   const out=[], pl=nz.pam.length, sl=nz.spacer;
   for(let p=0;p+pl<=s.length;p++){

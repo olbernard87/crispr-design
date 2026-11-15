@@ -8865,6 +8865,72 @@ G("the full reference has an action of its own");
      !/citation/i.test(DICT.en["f-cite-copy"]),DICT.en["f-cite-copy"]);
 }
 
+G("CRISPOR is opened on the locus, not described in five steps");
+/* The page used to say: copy the sequence below, open CRISPOR, paste it into
+ * step 1, set the genome in step 2, set the PAM in step 3. Several hundred
+ * bases through the clipboard, and two dropdowns asking again for facts this
+ * page already knows - with a warning underneath that exists because readers
+ * answered the genome one wrongly. CRISPOR takes all three in its URL. */
+{
+  const {crisporUrl:CU, NUCLEASES:NZ, NUC:N, CRISPOR_MAXSEQ:MAXL}
+    = await import("../js/bio/nucleases.js");
+  const at=(u,k)=>new URL(u).searchParams.get(k);
+  const base={species:"hg38",chrom:"chr19",start:51078000,end:51079000,nuc:"wt"};
+  const u=CU(base);
+
+  ok("the link goes to CRISPOR's own entry point",
+     !!u&&new URL(u).origin+new URL(u).pathname
+        ==="https://crispor.gi.ucsc.edu/crispor.py",u);
+  ok("...carrying the assembly this design was built on",at(u,"org")==="hg38",u);
+  /* The one parameter that fails silently. Asked for chr19:51078000-51079000,
+     the live site answered titled chr19:51078001-51079000 - so `pos` takes a
+     0-BASED start and CRISPOR adds the one for display. S.seqStart is 0-based
+     already. Sending the 1-based number the interface prints would shift every
+     guide by one base, and neither page would say so. Measured, not inferred. */
+  ok("...and a 0-based start, which is what CRISPOR adds its one to",
+     at(u,"pos")==="chr19:51078000-51079000",at(u,"pos"));
+
+  /* CRISPOR's pamDesc table spells these exactly as this file does, and pairs
+     them with the same guide lengths (20/20/20/21/21/23). A nuclease added
+     here with a PAM CRISPOR spells differently would build a link that runs
+     and answers about the wrong enzyme, which is worse than no link. */
+  const SLOW=["spg","spry"];
+  for(const k of Object.keys(NZ)){
+    const url=CU({...base,nuc:k});
+    if(SLOW.includes(k)){
+      ok(`${k}: a PAM whose real length limit is unmeasured keeps the paste route`,
+         url===null,url);
+    } else {
+      ok(`${k}: the link carries this nuclease's own PAM, as CRISPOR spells it`,
+         !!url&&at(url,"pam")===N(k).pam,[k,url&&at(url,"pam"),N(k).pam]);
+    }
+  }
+
+  /* "Sorry, this tool cannot handle sequences longer than %d bp" is CRISPOR's
+     answer past MAXSEQLEN. A link that lands on that message is worse than the
+     steps it replaced, so it is not offered. */
+  ok("a window CRISPOR would refuse produces no link at all",
+     CU({...base,end:base.start+MAXL+1})===null);
+  ok("...and one that just fits still does",
+     !!CU({...base,end:base.start+MAXL}));
+  for(const bad of [{species:""},{chrom:""},{end:base.start},{start:NaN}])
+    ok(`nothing is built from an incomplete locus (${Object.keys(bad)[0]})`,
+       CU({...base,...bad})===null,bad);
+
+  /* The Design tab must hand over S.seqStart as it stands. The interface
+     prints seqStart+1 right beside this call, which is exactly the value a
+     later edit would reach for. */
+  const r=readFileSync("js/ui/render.js","utf8");
+  ok("the Design tab passes the 0-based start, not the one it displays",
+     /start:S\.seqStart,end:S\.seqStart\+S\.seq\.length/.test(r)
+     &&!/start:S\.seqStart\+1/.test(r),
+     (r.match(/start:S\.seqStart[^,]*/g)||[]).join(" | "));
+  ok("...and keeps the copy-and-paste steps as the fallback",
+     /deepSteps\|\|`<li>/.test(r)&&/collez-la dans l/.test(r)&&/paste it into step 1/.test(r));
+  ok("...and offers the link in both languages",
+     /Ouvrez CRISPOR sur ce locus/.test(r)&&/Open CRISPOR on this locus/.test(r));
+}
+
 G("the workbook says whether anybody checked the oligos it lists");
 /* The gate has always had three answers and "skip" is a real one - it carries
  * on, by design. But js/app.js read the answer only to decide whether to keep

@@ -11,7 +11,7 @@
 const emit=(name,detail)=>document.dispatchEvent(new CustomEvent(name,{detail}));
 
 import {EXON_PAD, PRIOR_ASM, bestExon, refHowLabel} from "../bio/model.js";
-import {GC_COMFORT, GC_SEVERE, NUC, T_RUN_FAIL, T_RUN_WARN} from "../bio/nucleases.js";
+import {GC_COMFORT, GC_SEVERE, NUC, T_RUN_FAIL, T_RUN_WARN, crisporUrl} from "../bio/nucleases.js";
 import {appliesTo, forecastScanned} from "../bio/forecast.js";
 import {$, copy, esc, say} from "../core/dom.js";
 import {F, L, coord, exonWords, sE, sF} from "../core/i18n.js";
@@ -378,11 +378,25 @@ export function renderCrispor(){
   const prior=PRIOR_ASM[S.cfg.species]||null;
   const egFr=prior?`, par exemple ${prior} au lieu de ${S.cfg.species},`:",";
   const egEn=prior?`, for example ${prior} instead of ${S.cfg.species},`:",";
+  /* CRISPOR accepts the locus and the enzyme in its URL, so the first three
+     steps - copy several hundred bases, paste them, then set the genome and
+     the PAM by hand - collapse into one link that cannot be answered wrongly.
+     The three steps remain as the fallback, because crisporUrl() returns null
+     rather than guessing whenever it cannot build the link honestly: a window
+     past CRISPOR's own length limit, or one of the relaxed PAMs whose real
+     limit has not been measured. The sequence box below stays in both cases;
+     a reader who prefers to paste loses nothing. */
+  const deep=crisporUrl({species:S.cfg.species,chrom:S.ref.chrom,
+                         start:S.seqStart,end:S.seqStart+S.seq.length,
+                         nuc:S.cfg.nuc});
+  const deepSteps=deep?`<li>${fr
+    ? `<a href="${deep}" target="_blank" rel="noopener"><b>Ouvrez CRISPOR sur ce locus</b></a> — le génome (${S.cfg.species}), la région (${locus}) et le PAM (${nucTxt}) y sont déjà réglés. Rien à copier ni à choisir.`
+    : `<a href="${deep}" target="_blank" rel="noopener"><b>Open CRISPOR on this locus</b></a> — the genome (${S.cfg.species}), the region (${locus}) and the PAM (${nucTxt}) are already set. Nothing to copy or choose.`}</li>`:"";
   $("crisporBox").innerHTML=`
     <ol style="padding-left:19px;margin:0 0 12px;color:var(--fg-dim);font-size:13.5px">
-      <li>${fr?"Copiez la séquence ci-dessous.":"Copy the sequence below."}</li>
-      <li>${fr?'Ouvrez <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> et collez-la dans l\'étape 1.':'Open <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> and paste it into step 1.'}</li>
-      <li>${fr?"Étape 2, génome : ":"Step 2, genome: "}<b>${S.cfg.species}</b>. ${fr?"Étape 3, PAM : ":"Step 3, PAM: "}<b>${nucTxt}</b>.</li>
+      ${deepSteps||`<li>${fr?"Copiez la s\u00e9quence ci-dessous.":"Copy the sequence below."}</li>
+      <li>${fr?'Ouvrez <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> et collez-la dans l\'\u00e9tape 1.':'Open <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> and paste it into step 1.'}</li>
+      <li>${fr?"\u00c9tape 2, g\u00e9nome : ":"Step 2, genome: "}<b>${S.cfg.species}</b>. ${fr?"\u00c9tape 3, PAM : ":"Step 3, PAM: "}<b>${nucTxt}</b>.</li>`}
       <li>${fr?'Sur la page de résultats, cliquez <b>Download as Excel tables : Guides</b>, ouvrez le fichier, sélectionnez tout (Ctrl+A) et copiez (Ctrl+C). Ne copiez pas une séquence — c\'est le tableau de scores qu\'il faut.':'On the results page, click <b>Download as Excel tables: Guides</b>, open the file, select all (Ctrl+A) and copy (Ctrl+C). Do not copy a sequence — the score table is what is needed.'}</li>
       <li>${fr?"Collez-le dans le champ plus bas.":"Paste it into the field below."}</li>
     </ol>
