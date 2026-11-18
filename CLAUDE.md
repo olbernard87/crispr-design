@@ -57,8 +57,10 @@ answers:
 npm run check:log      # everything, e2e on chromium, smoke on all three
 npm run e2e:firefox    # every harness on firefox
 npm run e2e:webkit     # ...and on webkit
-npm run serve          # the preview server, port 5500 (Windows PowerShell)
-#                        npm run serve -- -Port 5501   if 5500 is taken
+npm run serve          # the preview server (Windows PowerShell). No argument:
+#                        the first free port from 5500 up, printed on start.
+#                        npm run serve -- -Port 5501   to name one exactly;
+#                        a named port that is busy stops rather than moving.
 ```
 
 `serve` is an npm script rather than a sentence telling someone to run

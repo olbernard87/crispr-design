@@ -9028,9 +9028,10 @@ G("the full reference has an action of its own");
 G("the preview server takes its port as an argument, not as an edit");
 /* The port was a constant, and the failure message told the reader to go and
  * change the line. That is a poor answer for a runtime choice: it leaves the
- * repository dirty, and the right number differs per machine - one of the two
- * this is developed on already runs another site on 5500, so every preview
- * there began by editing a tracked file and remembering to put it back.
+ * repository dirty, and the right number differs per machine and per moment -
+ * 5500 was held by something else on one of these machines in the morning and
+ * free the same afternoon, so a preview there began by editing a tracked file
+ * and remembering to put it back.
  * serve.cmd has forwarded %* since it was written, so an argument was always
  * the intended route; only the script never accepted one. */
 {
@@ -9049,15 +9050,72 @@ G("the preview server takes its port as an argument, not as an edit");
   ok("...as the first statement, which is where PowerShell requires it",
      /^param\(/.test(firstStatement||""),firstStatement);
   ok("...and uses it rather than a second hard-coded number",
-     /\$port\s*=\s*\$Port/.test(ps)&&!/\$port\s*=\s*\d/.test(ps),
-     (ps.match(/\$port\s*=\s*[^\n]*/g)||[]).join(" | "));
+     /\$chosen\s*=\s*\$Port/.test(ps)&&!/\$chosen\s*=\s*\d/.test(ps),
+     (ps.match(/\$chosen\s*=\s*[^\n]*/g)||[]).join(" | "));
+  /* POWERSHELL VARIABLE NAMES ARE CASE-INSENSITIVE, and nothing in a diff
+     looks wrong when that bites. The first version of the fallback kept the
+     requested port in $Port and the opened one in $port - one variable, not
+     two. The loop's `$port = $try` overwrote the parameter, so `$port -ne
+     $Port` was false by construction and the line telling the reader the
+     server had moved could never print. Found by running it: 5500, 5501 and
+     5502 were all held, the server came up on 5503 and said nothing.
+     The rule, not the instance: no two variables in this script may differ
+     only by case. A future $Root beside $root, or $Span beside $span, is the
+     same bug wearing another name. */
+  {
+    const names=[...new Set((ps.replace(/^\s*#[^\n]*$/gm,"")
+      .match(/\$[A-Za-z_][A-Za-z0-9_]*/g)||[]))];
+    const byLower={};
+    for(const n of names) (byLower[n.toLowerCase()]=byLower[n.toLowerCase()]||[]).push(n);
+    const clashes=Object.values(byLower).filter(v=>v.length>1);
+    ok("the variable scan found the script's variables",names.length>5,names.length);
+    ok("...and no two of them differ only by case, which PowerShell cannot tell apart",
+       clashes.length===0,clashes.map(c=>c.join(" vs ")).join(", "));
+  }
 
   ok("the failure no longer asks the reader to edit the source",
      !/change the number/i.test(ps)&&!/'port' line/i.test(ps),
      (ps.match(/[^\n]*change the number[^\n]*/g)||[]).join(" | "));
+
+  /* ASKED FOR versus MERELY DEFAULTED, which is the whole of the behaviour
+     below. Whether the default answers depends on what else is open - it is
+     the default of several editor preview extensions too - so refusing and
+     explaining the flag was a correct sentence and the wrong one: `npm run
+     serve` should bring the site up. But a port the reader NAMED must not be quietly swapped -
+     being handed 5503 after asking for 5502 points them at an address their
+     other window is not serving. $Port alone cannot tell the two apart,
+     since it reads 5500 either way; PSBoundParameters can. */
+  ok("the script knows whether the port was named or defaulted",
+     /\$explicit\s*=\s*\$PSBoundParameters\.ContainsKey\("Port"\)/.test(ps),
+     (ps.match(/[^\n]*PSBoundParameters[^\n]*/g)||["(none)"])[0]);
+  ok("...and only walks to another port when it was not named",
+     /\$span\s*=\s*if \(\$explicit\) \{ 0 \} else \{ \d+ \}/.test(ps),
+     (ps.match(/[^\n]*\$span[^\n]*/g)||["(none)"])[0]);
+  ok("...trying each candidate in turn rather than the first one only",
+     /foreach \(\$try in \$Port\.\.\(\$Port \+ \$span\)\)/.test(ps),
+     (ps.match(/[^\n]*foreach[^\n]*/g)||["(none)"])[0]);
+  /* A listener that failed to start is closed before the next one is made.
+     Leaking them would hold the very ports the loop is walking through. */
+  ok("...and closes the listener it could not start",
+     /catch \{[\s\S]{0,120}\$candidate\.Close\(\)/.test(ps),"");
+  /* The address is no longer predictable, so it has to be SAID. A banner
+     naming 5500 above a server on 5501 is worse than no number at all. */
+  ok("the banner prints the port it actually got, not the one asked for",
+     /Open:\s+http:\/\/localhost:\$chosen\//.test(ps)
+     &&/\$chosen -ne \$Port/.test(ps),
+     (ps.match(/[^\n]*Open:[^\n]*/g)||["(none)"])[0]);
+  ok("...and says so when it moved",
+     /Port \$Port was taken, so this is on \$chosen/.test(ps),"");
+  /* Both refusals still exist, and they say different things: one for a port
+     the reader named, one for a whole range that is full. */
+  ok("a named port that is busy still stops rather than moving",
+     /You asked for that port, so this stops rather than moving/.test(ps),"");
   ok("...and names the argument that actually fixes it",
-     /-Port \$\(\$port \+ 1\)/.test(ps),
-     (ps.match(/[^\n]*-Port[^\n]*/g)||[]).slice(0,3).join(" | "));
+     /-Port \$\(\$Port \+ 1\)/.test(ps),
+     (ps.match(/[^\n]*-Port \$\([^\n]*/g)||[]).slice(0,3).join(" | "));
+  ok("...while a full range says that instead, and does not pretend to know"
+     +" a free one",
+     /No free port between \$Port and \$\(\$Port \+ \$span\)/.test(ps),"");
 
   /* The wrapper is how the argument reaches the script. */
   ok("serve.cmd still forwards its arguments",/%~dp0serve\.ps1" %\*/.test(cmd));
