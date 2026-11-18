@@ -36,26 +36,23 @@
 
 import {createHash, randomBytes} from "node:crypto";
 import {spawnSync} from "node:child_process";
-import {existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync,
-        rmSync, statSync, writeFileSync} from "node:fs";
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 /* The site's own address is a constant, not a literal: tools/test.mjs refuses
    a second copy of it anywhere in the repository. */
 import {HOME} from "../js/core/site.js";
+import {shipped} from "./shipping.mjs";
 
 const HOST = "ftp.cluster129.hosting.ovh.net";
 const USER = "crisprc";
 const ROOT = "/home/crisprc/www";
 
-/* Everything the browser asks for, and nothing else. LICENSE and NOTICE are
-   here because Apache-2.0 section 4 asks for them to travel with the code,
-   and serving the modules IS distributing the code. */
-const ROOT_FILES = ["index.html", "robots.txt", "sitemap.xml",
-                    "LICENSE", "LICENSE-FORECasT.txt", "NOTICE"];
-const TREES      = ["css", "js", "data", "vendor"];
-const SERVED     = new Set(["html", "css", "js", "json", "woff2", "txt", "xml"]);
+/* Everything the browser asks for, and nothing else - the list lives in
+   tools/shipping.mjs because tools/stamp.mjs reads the same one. When the two
+   were separate, the model weights the site ships were absent from the build
+   id the site prints as their provenance. */
 
 const argv  = process.argv.slice(2);
 const DRY   = argv.includes("--dry-run");
@@ -65,33 +62,6 @@ const win   = process.platform === "win32";
 
 const die = m => { console.error("\n  " + m + "\n"); process.exit(1); };
 
-/* ---------- the file list ---------- */
-
-const walk = d => readdirSync(d, {withFileTypes: true}).flatMap(e =>
-  e.isDirectory() ? walk(d + "/" + e.name) : [d + "/" + e.name]);
-
-function shipping() {
-  const files = [];
-  for (const f of ROOT_FILES) {
-    if (!existsSync(f)) die(`${f} is missing. Run this from the repository root.`);
-    files.push(f);
-  }
-  for (const d of TREES) {
-    if (!existsSync(d)) die(`${d}/ is missing. Run this from the repository root.`);
-    for (const f of walk(d)) {
-      const ext = f.includes(".") ? f.split(".").pop().toLowerCase() : "";
-      /* A new kind of file under css/ js/ data/ vendor/ is either something
-         the site serves - add it to SERVED on purpose - or something that
-         should never have been there. Either way it stops the deploy rather
-         than riding along unnoticed. */
-      if (!SERVED.has(ext)) die(`${f} is not a kind of file the site serves.\n` +
-        `  Add its extension to SERVED in tools/deploy.mjs if it belongs on the web,\n` +
-        `  or move it out of ${f.split("/")[0]}/ if it does not.`);
-      files.push(f);
-    }
-  }
-  return files;
-}
 
 /* ---------- the preview gate ---------- */
 
@@ -166,7 +136,7 @@ function sftp(lines, password) {
 
 /* ---------- main ---------- */
 
-const files = shipping();
+const files = shipped(die);
 const dirs  = [...new Set(files.filter(f => f.includes("/"))
                                .map(f => f.slice(0, f.lastIndexOf("/"))))].sort();
 

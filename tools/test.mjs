@@ -55,6 +55,8 @@ import {chips} from "../js/data/variants.js";
 import {existsSync, readFileSync, readdirSync} from "fs";
 import {execFileSync} from "child_process";
 import {buildHash,storedVersion,pkgVersion} from "./stamp.mjs";
+import {sourceFiles} from "./stamp.mjs";
+import {shipped as shippedFiles,hashed,ROOT_FILES,TREES,HASHED,SERVED,ext} from "./shipping.mjs";
 import {RC as RC2, baeSplit} from "../js/bio/seq.js";
 import {T} from "../js/core/i18n.js";
 import {generateIndels, validateTarget} from "../js/bio/forecast-gen.js";
@@ -5243,6 +5245,70 @@ G("Build stamp: a result can be attributed to the code that produced it");
      /^v1\.0\.0 build [0-9a-f]{10} \(\d{4}-\d{2}-\d{2}\)$/.test(versionLabel()),versionLabel());
   ok("the footer has somewhere to show it",/id="f-build"/.test(readFileSync("index.html","utf8")));
   ok("...and app.js fills it in",/VERSION\.build/.test(readFileSync("js/app.js","utf8")));
+  /* WHAT the hash covers, which is the part that was wrong. stamp.mjs walked
+     js/, css/ and index.html; tools/deploy.mjs uploaded those AND data/ and
+     vendor/. So data/forecast-theta.json - 162 kB of FORECasT weights, which
+     decide every repair-outcome prediction - and vendor/xlsx.bundle.js, which
+     decides what the workbook contains, sat outside the identifier printed in
+     that workbook as the provenance of its numbers. Replace the weights and
+     two contradicting workbooks carry the same build id.
+     Stated as a rule rather than as "data/ is in the list": the two sides now
+     read ONE whitelist, tools/shipping.mjs, so the next data file is covered
+     the day it is added rather than the day someone remembers. */
+  {
+    const want=hashed().filter(f=>f!=="js/version.js").sort();
+    ok("the hash covers exactly what the deploy ships and can change a result",
+       JSON.stringify(sourceFiles())===JSON.stringify(want),
+       {missing:want.filter(f=>!sourceFiles().includes(f)),
+        extra:sourceFiles().filter(f=>!want.includes(f))});
+    /* One whitelist. A second copy in deploy.mjs is how they drifted apart in
+       the first place, so the absence of one is the assertion. */
+    const dep=readFileSync("tools/deploy.mjs","utf8");
+    ok("...and the deploy reads that same list rather than keeping its own",
+       /from "\.\/shipping\.mjs"/.test(dep)
+       &&!/const\s+(ROOT_FILES|TREES|SERVED)\s*=/.test(dep),"");
+    /* Every tree the deploy uploads that holds result-bearing files is
+       represented, computed from the tree list rather than named here. */
+    const absent=TREES.filter(d=>{
+      const mine=shippedFiles().filter(f=>f.startsWith(d+"/")&&HASHED.has(ext(f)));
+      return mine.length>0 && !mine.some(f=>sourceFiles().includes(f));
+    });
+    ok("...so no uploaded tree is missing from it",absent.length===0,absent.join(", "));
+    ok("...including the two that were",
+       sourceFiles().includes("data/forecast-theta.json")
+       &&sourceFiles().includes("vendor/xlsx.bundle.js"),"");
+    /* And the other way: a build id that moves when a licence gains a comma
+       is one nobody trusts, so the kinds that ship but cannot change a number
+       stay out. */
+    const inert=sourceFiles().filter(f=>!HASHED.has(ext(f)));
+    ok("...and nothing that ships without being able to change a result",
+       inert.length===0,inert.join(", "));
+    ok("the two sets are different sizes, or the split asserts nothing",
+       hashed().length<shippedFiles().length,{hashed:hashed().length,shipped:shippedFiles().length});
+    /* SERVED must stay a superset of HASHED, or hashed() silently returns
+       files the deploy refuses to upload. */
+    ok("every hashable kind is a kind the site serves",
+       [...HASHED].every(e=>SERVED.has(e)),[...HASHED].filter(e=>!SERVED.has(e)).join(", "));
+    ok("index.html is in the hash and is a root file, not a walked one",
+       sourceFiles().includes("index.html")&&ROOT_FILES.includes("index.html"));
+    /* The generated file explains itself to whoever opens it in a folder two
+       years from now, and that sentence said "every js, css and html source
+       file" for as long as the hash was wrong - it stayed wrong for a while
+       after the hash was fixed, because nothing checked it. If the header
+       names kinds of file at all, it must name the ones actually hashed. */
+    {
+      const head=(readFileSync("js/version.js","utf8").match(/\/\*[\s\S]*?\*\//)||[""])[0];
+      /* Not \bjson\b: a dot is a word boundary, so "package.json" in the line
+         above would match and the check could never fail. The kinds are being
+         NAMED here, not referred to as part of a filename. */
+      const named=[...SERVED].filter(e=>new RegExp("(^|[^.\\w])"+e+"\\b").test(head));
+      ok("the generated header names the kinds it hashes, or names none",
+         named.length===0||[...HASHED].every(e=>named.includes(e)),
+         {named,hashed:[...HASHED]});
+      ok("...and claims no kind it leaves out",
+         named.every(e=>HASHED.has(e)),named.filter(e=>!HASHED.has(e)).join(", "));
+    }
+  }
   /* version.js must not hash itself, or stamping would never settle. */
   ok("version.js is excluded from its own hash",
      !readFileSync("tools/stamp.mjs","utf8").includes("out.push(VERSION_FILE)"));
