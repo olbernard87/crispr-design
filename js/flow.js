@@ -258,7 +258,7 @@ export async function chooseExon(n){
        is shown — the annotation is a bonus, and a slow or failing UCSC track
        must not hold the design hostage. The table redraws when it lands. */
     S.ctx=null;
-    fetchContext(S.cfg.species,S.ref.chrom,start,end).then(ctx=>{
+    fetchContext(S.cfg.species,S.ref.chrom,start,end,(S.cfg&&S.cfg.nuc)||"wt").then(ctx=>{
       if(!mine()) return;          // user moved on, to another exon OR another gene
       S.ctx=ctx;
       S.guides.forEach(g=>annotate(g,ctx,(S.cfg&&S.cfg.nuc)||"wt"));

@@ -1,6 +1,7 @@
 import {NUC, pamRegex} from "../bio/nucleases.js";
 import {RC} from "../bio/seq.js";
-import {jget} from "./ucsc.js";
+import {jget, NO_SUCH_TRACK} from "./ucsc.js";
+import {CRISPR_TRACK, TRACK_BUILT, matchRow, readScore, rowSpan, trackCovers} from "./crispr-track.js";
 
 /* Common variants and repeats under the protospacer.
  *
@@ -32,9 +33,12 @@ const rows=j=>{ const k=Object.keys(j||{}).find(x=>Array.isArray(j[x])); return 
 
 /** One fetch per window, not per guide. Never throws: the annotation is a
  *  bonus, and losing it must not take the design down with it. */
-export async function fetchContext(species,chrom,start,end){
+export async function fetchContext(species,chrom,start,end,nucKey){
+  /* nucKey, because the third track below exists for one PAM only and asking
+     for it under another nuclease would answer a question nobody put. */
   const out={snps:[],reps:[],snpOk:!!SNP_TRACK[species],
-             failed:false,snpFailed:false,repFailed:false};
+             crispr:[],crisprOk:trackCovers(nucKey||"wt"),
+             failed:false,snpFailed:false,repFailed:false,crisprFailed:false};
   /* WHICH query failed, not merely that one did. The two tracks answer two
      different questions and one chip each, so a single `failed` flag could
      only be reported as "something went wrong somewhere" - which is why it
@@ -43,7 +47,19 @@ export async function fetchContext(species,chrom,start,end){
      the truth about itself. */
   const get=async(track,flag)=>{
     try{ return rows(await jget("/getData/track",{genome:species,track,chrom,start,end})); }
-    catch(e){ out.failed=true; out[flag]=true; return []; }
+    catch(e){
+      /* "This assembly has no such track" is not an outage, and must not be
+         reported as one. The CRISPR pre-check exists for some assemblies and
+         not others; on the others it simply does not apply, exactly as it
+         does not apply to a nuclease that is not NGG - and a chip on every
+         row saying UCSC is unavailable would be a false alarm about a check
+         nobody was promised. The variant and repeat tracks keep their old
+         behaviour: they are asked for everywhere this app runs. */
+      if(track===CRISPR_TRACK&&e&&NO_SUCH_TRACK.has(e.status)){
+        out.crisprOk=false; return [];
+      }
+      out.failed=true; out[flag]=true; return [];
+    }
   };
   /* The SNP track and rmsk are independent queries to the same host, and
      they used to be awaited one after the other: the second request was not
@@ -51,10 +67,19 @@ export async function fetchContext(species,chrom,start,end){
      round-trips end to end. Nothing in either depends on the other, and
      get() still swallows its own failure, so both can be in flight at once
      and the slower one sets the wall time. */
-  const [snps,reps]=await Promise.all([
+  const [snps,reps,crispr]=await Promise.all([
     out.snpOk?get(SNP_TRACK[species],"snpFailed"):Promise.resolve([]),
-    get("rmsk","repFailed")
+    get("rmsk","repFailed"),
+    out.crisprOk?get(CRISPR_TRACK,"crisprFailed"):Promise.resolve([])
   ]);
+  out.crispr=crispr;
+  /* A window the pre-check knows NOTHING about is a fact about the window,
+     not about each guide in it. Said once by saying nothing - every row
+     carrying "not in the pre-check" would be eight copies of one sentence,
+     and the sentence would be about UCSC's coverage rather than about any
+     guide. "Not found" is kept for what it should mean: the window IS
+     covered, other guides here have rows, and this one does not. */
+  if(out.crisprOk&&!out.crisprFailed&&!crispr.length) out.crisprOk=false;
   out.snps=snps.map(v=>({
     s:v.chromStart, e:v.chromEnd, id:v.name, ref:v.ref, alts:(v.alts||"").replace(/,+$/,"")
   }));
@@ -169,6 +194,38 @@ export function annotate(g,ctx,nucKey){
     g.snpSpacer=inSpacer;
     g.snpSeed=inSpacer.some(v=>v.seed);
   }
+  /* UCSC's precomputed CRISPR Targets row for this exact guide, if it has
+     one. Triage only - see js/data/crispr-track.js for what this may and may
+     not be used for. Three states are kept apart deliberately: the nuclease
+     is not covered by the track, the request did not come back, or we have a
+     row. A fourth - a row whose sequence disagrees with ours - means one of
+     the two strand conventions is wrong, and reading a neighbour's score as
+     this guide's is exactly the silent failure this file exists to refuse. */
+  g.trkOk=!!ctx.crisprOk;
+  g.trkFailed=!!(ctx.crisprOk&&ctx.crisprFailed);
+  g.trkRow=null; g.trkFound=null; g.trkDisagrees=false;
+  g.trkScored=null; g.trkWhy=null;
+  if(ctx.crisprOk&&!ctx.crisprFailed){
+    const m=matchRow(g,ctx.crispr);
+    g.trkFound=m.found;
+    g.trkRow=m.row;
+    /* Two independent checks of the same claim: the sequence we think is at
+       that coordinate, and the layout we derive for it. Either disagreeing is
+       a reason to say nothing about this guide rather than to say something
+       from a row that is not its own. */
+    const rs=m.row?rowSpan(m.row):null;
+    g.trkDisagrees=!!(m.found&&(m.disagrees||!rs
+      ||rs.sp0!==sp0||rs.sp1!==sp1||rs.pam0!==pam0||rs.pam1!==pam1));
+    /* The one thing read out of the row, and it is not the score. UCSC's own
+       words travel with it so the chip quotes the source rather than our
+       paraphrase of it. */
+    if(m.found&&!g.trkDisagrees){
+      const r=readScore(m.row);
+      g.trkScored=r.scored;
+      g.trkWhy=r.why;
+    }else{ g.trkScored=null; g.trkWhy=null; }
+  }else{ g.trkScored=null; g.trkWhy=null; }
+
   /* Same for rmsk, which has no species gate at all: every guide claimed "no
      repeat" whenever that one request failed. */
   g.repFailed=!!ctx.repFailed;
@@ -208,6 +265,35 @@ export function chips(g,fr){
       fr?`Variants non vérifiés pour cette espèce. Seul hg38 dispose d'une piste filtrée sur la fréquence (dbSnp155Common, MAF >= 1 %). Souris et rat n'ont qu'evaSnp, sans filtre de fréquence : environ 476 variants par 10 kb en mm39, soit un tous les 21 pb, ce qui signalerait presque tous les guides sans rien dire d'utile. Une case vide ici ne veut donc pas dire « propre », elle veut dire « pas regardé ». Sur une lignée consanguine la question est de toute façon différente : c'est l'écart entre VOTRE souche et la référence qui compte, et aucune piste publique ne le donne.`
          :`Variants not checked for this species. Only hg38 has a frequency-filtered track (dbSnp155Common, MAF >= 1 %). Mouse and rat have only evaSnp, unfiltered: about 476 variants per 10 kb in mm39, one every 21 bp, which would flag almost every guide while saying nothing useful. An empty cell here does not mean "clean", it means "not looked at". On an inbred line the question is different anyway: what matters is how YOUR strain differs from the reference, and no public track answers that.`
     }" tabindex="0">${fr?"non vérifié":"not checked"}</span>`);
+  /* UCSC's precomputed -NGG pre-check. Only the states that change what the
+     reader should DO are drawn; a guide UCSC scored gets no chip, because the
+     panel above already says in so many words that off-target specificity has
+     not been assessed yet. Silence here is therefore not the "checked, clean"
+     this file refuses elsewhere - the claim is made once, in the panel, and
+     not re-made per row.
+     Its own failure chip rather than a line in the one above: the two tracks
+     answer different questions, and a single "something went wrong somewhere"
+     is the shape that was set for a year and read by nobody. */
+  if(g.trkFailed)
+    out.push(`<span class="chip c-warn" data-tip="${
+      fr?`La requête UCSC du pré-contrôle CRISPR a échoué pour cette fenêtre. Ce guide n'a donc pas été comparé au catalogue des cibles -NGG : une case vide ne veut pas dire « unique ». Les autres colonnes sont intactes.`
+         :`The UCSC CRISPR pre-check query failed for this window, so this guide was not compared against the catalogue of -NGG targets: an empty cell here does not mean "unique". The other columns are unaffected.`
+    }" tabindex="0">${fr?"pré-contrôle indisponible":"pre-check unavailable"}</span>`);
+  if(g.trkScored===false)
+    out.push(`<span class="chip c-fail" data-tip="${
+      fr?`UCSC : « ${g.trkWhy||""} » Autrement dit, ce protospacer de 20 nt existe ailleurs dans le génome à l'identique, et la nucléase coupera donc aussi ces autres copies — un guide à écarter plutôt qu'à faire évaluer. C'est un pré-contrôle figé au ${TRACK_BUILT}, sur les nucléases NGG seulement ; l'évaluation de spécificité reste celle de l'étape 4.`
+         :`UCSC: "${g.trkWhy||""}" That is, this 20 nt protospacer exists identically elsewhere in the genome, so the nuclease will cut those copies too — a guide to drop rather than to send for assessment. This is a pre-check frozen at ${TRACK_BUILT}, for NGG nucleases only; the specificity assessment is still step 4's.`
+    }" tabindex="0">${fr?"séquence non unique":"sequence not unique"}</span>`);
+  if(g.trkOk&&!g.trkFailed&&g.trkFound===false)
+    out.push(`<span class="chip c-mut" data-tip="${
+      fr?`Ce guide n'a pas de ligne dans le catalogue UCSC des cibles -NGG (version du ${TRACK_BUILT}). Rien n'en est donc su, ni dans un sens ni dans l'autre : ce n'est pas « unique », c'est « pas trouvé ». Un assemblage mis à jour depuis cette date suffit à l'expliquer.`
+         :`This guide has no row in UCSC's catalogue of -NGG targets (built ${TRACK_BUILT}). Nothing is known about it either way: this is "not found", not "unique". An assembly updated since that date is enough to explain it.`
+    }" tabindex="0">${fr?"absent du pré-contrôle":"not in the pre-check"}</span>`);
+  if(g.trkDisagrees)
+    out.push(`<span class="chip c-warn" data-tip="${
+      fr?`La ligne UCSC trouvée à cette coordonnée ne décrit pas ce guide : la séquence ou la géométrie ne concordent pas. Rien n'en est rapporté — lire le score d'un guide voisin serait indiscernable d'une vraie réponse.`
+         :`The UCSC row found at this coordinate does not describe this guide: the sequence or the layout disagree. Nothing is reported from it — reading a neighbour's row would be indistinguishable from a real answer.`
+    }" tabindex="0">${fr?"pré-contrôle ignoré":"pre-check skipped"}</span>`);
   /* Landing on the PAM is not the same as destroying it. The three cases are
      said apart, because they ask the donor different questions. */
   /* The classification is the annotator's; this function must still speak if

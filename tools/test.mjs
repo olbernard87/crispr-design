@@ -10216,5 +10216,221 @@ G("a file read that has been superseded does not get to land");
      /ioInvalidate\(kind==="guides"\?"guides":"offt"\)/.test(render),"");
 }
 
+G("UCSC's CRISPR track: its geometry is checked against ours, not assumed");
+/* Triage before CRISPOR, not instead of it. UCSC scanned every -NGG site in
+ * hg38 once, in 2019, and stored an MIT specificity score for each. The rows
+ * below are REAL ones from
+ *   api.genome.ucsc.edu/getData/track?genome=hg38;track=crisprAllTargets
+ *     ;chrom=chr19;start=51078000;end=51078050
+ * kept verbatim, because the whole risk in this feature is reading a row that
+ * belongs to a different guide: the rows carry no id - `name` is "" - so a
+ * guide is matched on its coordinate, and the match is only trusted when the
+ * sequence and the layout agree too. A neighbour's score presented as this
+ * guide's would be indistinguishable from a real answer. */
+{
+  const {trackCovers,rowSpan,matchRow}=await import("../js/data/crispr-track.js");
+  const {spans,annotate}=await import("../js/data/variants.js");
+  const {NUCLEASES:NUCS,NUC}=await import("../js/bio/nucleases.js");
+  const ROWS=[
+    {chrom:"chr19",chromStart:51077986,chromEnd:51078009,name:"",score:81,strand:"-",
+     thickStart:51077989,thickEnd:51078009,guideSeq:"TGATGGTCTTCACGGTGGGA",pam:"TGG",
+     scoreDesc:"81",reserved:"0,200,0"},
+    {chrom:"chr19",chromStart:51078032,chromEnd:51078055,name:"",score:78,strand:"+",
+     thickStart:51078032,thickEnd:51078052,guideSeq:"TCCAGCTTCTGTACTTGCAC",pam:"AGG",
+     scoreDesc:"78",reserved:"255,255,0"},
+    {chrom:"chr19",chromStart:51078036,chromEnd:51078059,name:"",score:75,strand:"+",
+     thickStart:51078036,thickEnd:51078056,guideSeq:"GCTTCTGTACTTGCACAGGT",pam:"TGG",
+     scoreDesc:"75",reserved:"0,200,0"},
+    {chrom:"chr19",chromStart:51078049,chromEnd:51078072,name:"",score:42,strand:"+",
+     thickStart:51078049,thickEnd:51078069,guideSeq:"CACAGGTTGGTGTAGACACC",pam:"GGG",
+     scoreDesc:"42",reserved:"80,80,80"}];
+  /* The shape this module assumes, stated against the fixture rather than
+     left in a comment: 23 bases of which 20 are the guide. */
+  ok("every fixture row spans a 20mer and its 3-base PAM",
+     ROWS.every(r=>r.chromEnd-r.chromStart===23&&r.thickEnd-r.thickStart===20
+                 &&r.guideSeq.length===20&&r.pam.length===3),
+     ROWS.map(r=>(r.chromEnd-r.chromStart)+"/"+(r.thickEnd-r.thickStart)).join(" "));
+  ok("...and the fixture carries both strands, or it proves half the rule",
+     ROWS.some(r=>r.strand==="+")&&ROWS.some(r=>r.strand==="-"),
+     ROWS.map(r=>r.strand).join(""));
+  /* THE cross-check. A guide is rebuilt from each row and handed to our own
+     spans(), which derives the layout from the nuclease and knows nothing
+     about UCSC. If the two disagree on either strand, one of us has the
+     convention backwards - which is the error this repository has made in
+     this exact place before, five times over, on the minus strand. */
+  const asGuide=r=>({spacer:r.guideSeq,pam:r.pam,strand:r.strand,gStart:r.chromStart,
+                     gEnd:r.chromEnd,cut:r.chromStart+17});
+  for(const r of ROWS){
+    const mine=spans(asGuide(r),"wt"), theirs=rowSpan(r);
+    ok(`UCSC's layout and ours agree on the ${r.strand} strand at ${r.chromStart}`,
+       mine.sp0===theirs.sp0&&mine.sp1===theirs.sp1
+       &&mine.pam0===theirs.pam0&&mine.pam1===theirs.pam1
+       &&mine.pamFirst===theirs.pamFirst,{mine,theirs});
+  }
+  /* And that the check can fail: a row read with the wrong strand convention
+     must NOT agree, or the assertion above is passing on a coincidence. */
+  {
+    const r=ROWS[0], flipped=Object.assign({},r,{strand:"+"});
+    const mine=spans(asGuide(flipped),"wt"), theirs=rowSpan(r);
+    ok("...and disagree when the strand is read the other way round",
+       !(mine.sp0===theirs.sp0&&mine.pam0===theirs.pam0),{mine,theirs});
+  }
+  /* Matching: the coordinate picks the row, the sequence confirms it is the
+     right one. */
+  {
+    const g=asGuide(ROWS[2]);
+    const m=matchRow(g,ROWS);
+    ok("a guide finds its own row by coordinate and strand",
+       m.found&&m.row.guideSeq===ROWS[2].guideSeq&&!m.disagrees,m);
+    const wrong=matchRow(Object.assign({},g,{spacer:"AAAAAAAAAAAAAAAAAAAA"}),ROWS);
+    ok("...and a row whose sequence is not ours is reported, not used",
+       wrong.found&&wrong.disagrees===true,wrong);
+    const other=matchRow(Object.assign({},g,{strand:"-"}),ROWS);
+    ok("...and the same coordinate on the other strand is a different guide",
+       other.found===false,other);
+    /* The state the refusal will key on: UCSC's methods say non-unique guide
+       sequences were skipped when the track was built, so a candidate with no
+       row is the case this feature exists for. It must be distinguishable
+       from every other state, including from a row that disagrees. */
+    const absent=matchRow(Object.assign({},g,{gStart:g.gStart+1}),ROWS);
+    ok("...and a guide the track does not list is 'not found', not 'clean'",
+       absent.found===false&&absent.row===null&&absent.disagrees===false,absent);
+  }
+  /* The nuclease gate, as a rule over the catalogue rather than a list of
+     names: the track is -NGG only, so a nuclease added later is excluded
+     until somebody looks at it. */
+  {
+    const keys=Object.keys(NUCS);
+    ok("the track scan found the nuclease catalogue",keys.length>=7,keys.length);
+    const covered=keys.filter(k=>trackCovers(k));
+    ok("exactly the NGG nucleases are covered, computed from their PAM",
+       covered.length===keys.filter(k=>NUC(k).pam==="NGG").length
+       &&covered.every(k=>NUC(k).pam==="NGG"),covered.join(", "));
+    ok("...which is more than one, and not all of them",
+       covered.length>1&&covered.length<keys.length,
+       covered.length+" of "+keys.length);
+  }
+  /* SCORED OR NOT, which is the whole refusal - and the obvious test is wrong.
+     Two real windows of hg38 chr19, both returning score 0:
+       the MSR1 satellite at 51,077,700 - scoreDesc "0", genuinely scored, MIT
+         specificity really is nil;
+       the AluSc8 at 51,071,700 - scoreDesc carrying UCSC's sentence saying
+         the sequence is not unique and the scores were not determined.
+     A refusal keyed on score===0 cannot tell them apart, and would call every
+     low-specificity guide "not unique". The rows below are verbatim. */
+  {
+    const {readScore}=await import("../js/data/crispr-track.js");
+    const SCORED_ZERO={chrom:"chr19",chromStart:51077678,chromEnd:51077701,name:"",score:0,
+      strand:"+",thickStart:51077678,thickEnd:51077698,reserved:"80,80,80",
+      guideSeq:"TGGATTCCTGGGTCTGAGGG",pam:"AGG",scoreDesc:"0"};
+    const NOT_UNIQUE={chrom:"chr19",chromStart:51071680,chromEnd:51071703,name:"",score:0,
+      strand:"-",thickStart:51071683,thickEnd:51071703,reserved:"150,150,150",
+      guideSeq:"GAGAATTGCTTGAACCCGGG",pam:"AGG",
+      scoreDesc:"This guide sequence is not unique in the genome. The specificity scores were not determined."};
+    ok("the two fixtures are the trap: both read score 0",
+       SCORED_ZERO.score===0&&NOT_UNIQUE.score===0,
+       [SCORED_ZERO.score,NOT_UNIQUE.score]);
+    ok("...so the number cannot be what the refusal reads",
+       readScore(SCORED_ZERO).scored!==readScore(NOT_UNIQUE).scored,
+       [readScore(SCORED_ZERO),readScore(NOT_UNIQUE)]);
+    ok("a numeric scoreDesc means UCSC scored the guide, zero included",
+       readScore(SCORED_ZERO).scored===true&&readScore(SCORED_ZERO).why===null,
+       readScore(SCORED_ZERO));
+    ok("...and anything else means it did not",
+       readScore(NOT_UNIQUE).scored===false,readScore(NOT_UNIQUE));
+    ok("...carrying UCSC's own words, not our paraphrase of them",
+       readScore(NOT_UNIQUE).why===NOT_UNIQUE.scoreDesc,readScore(NOT_UNIQUE).why);
+    ok("a scored guide at the top of the range reads the same way",
+       readScore({scoreDesc:"86"}).scored===true,readScore({scoreDesc:"86"}));
+    /* The rule is "is it a number", not "does it say not unique": a reason
+       UCSC adds later must still be caught as unscored rather than silently
+       treated as a score. */
+    ok("a reason nobody has seen before is still 'not scored'",
+       readScore({scoreDesc:"Some future reason we have never met."}).scored===false,"");
+    ok("...and so is a row with no scoreDesc at all",
+       readScore({}).scored===false&&readScore({}).why===null,readScore({}));
+    /* End to end through annotate and the cell the reader actually sees. */
+    const g=asGuide(NOT_UNIQUE);
+    annotate(g,{snpOk:false,snps:[],reps:[],crisprOk:true,crispr:[NOT_UNIQUE]},"wt");
+    ok("a not-unique guide is marked found, agreeing, and unscored",
+       g.trkFound===true&&g.trkDisagrees===false&&g.trkScored===false,
+       {found:g.trkFound,dis:g.trkDisagrees,scored:g.trkScored});
+    const cell=fr=>chips(Object.assign({},g,{snpSpacer:[],rep:null}),fr);
+    ok("...and the cell refuses it, in both languages",
+       /sequence not unique/.test(cell(false))&&/séquence non unique/.test(cell(true)),
+       [cell(false).slice(0,80),cell(true).slice(0,80)]);
+    ok("...quoting UCSC rather than paraphrasing, in both",
+       cell(false).includes("not unique in the genome")
+       &&cell(true).includes("not unique in the genome"),"");
+    ok("...and says it is a pre-check and not the assessment, in both",
+       /step 4/.test(cell(false))&&/étape 4/.test(cell(true)),"");
+    /* And the guide UCSC DID score gets no chip, because the panel above
+       already states that specificity has not been assessed. A chip here
+       would be a second, quieter claim that it has. */
+    const h=asGuide(SCORED_ZERO);
+    annotate(h,{snpOk:false,snps:[],reps:[],crisprOk:true,crispr:[SCORED_ZERO]},"wt");
+    const hCell=fr=>chips(Object.assign({},h,{snpSpacer:[],rep:null}),fr);
+    ok("a guide UCSC scored raises nothing, even at score 0",
+       h.trkScored===true&&!/not unique|non unique/.test(hCell(false)+hCell(true)),
+       {scored:h.trkScored,cell:hCell(false)});
+    /* The panel is where the claim is made once, so it has to make it. */
+    {
+      const i18n=readFileSync("js/core/i18n.js","utf8");
+      ok("the step 3 panel says the pre-check is about uniqueness, in both",
+         /pré-contrôle UCSC signale seulement, ici, les guides dont le protospacer n'est pas unique/.test(i18n)
+         &&/UCSC pre-check flags only, here, the guides whose protospacer is not unique/.test(i18n),"");
+      ok("...and that it covers NGG nucleases only, in both",
+         /il ne couvre que les nucléases NGG/.test(i18n)
+         &&/it covers NGG nucleases only/.test(i18n),"");
+      ok("...and index.html carries the same French, or the first paint lies",
+         readFileSync("index.html","utf8")
+           .includes("il ne couvre que les nucléases NGG"),"");
+    }
+    /* The date the reader is shown is the track's, taken from the code. */
+    {
+      const {TRACK_BUILT}=await import("../js/data/crispr-track.js");
+      ok("the snapshot date shown is the one the module states",
+         cell(false).includes(TRACK_BUILT)&&cell(true).includes(TRACK_BUILT),TRACK_BUILT);
+      ok("...and no module writes that date out a second time",
+         (readFileSync("js/data/variants.js","utf8").match(/2019-\d\d-\d\d/g)||[]).length===0,"");
+    }
+  }
+
+  /* annotate() must say WHICH of the states a guide is in, and must not
+     quietly leave an unchecked guide looking like a checked one. */
+  {
+    const g=asGuide(ROWS[2]);
+    annotate(g,{snpOk:false,snps:[],reps:[],crisprOk:true,crispr:ROWS},"wt");
+    ok("a covered guide with a row is marked found, and agreeing",
+       g.trkOk===true&&g.trkFound===true&&g.trkDisagrees===false,
+       {ok:g.trkOk,found:g.trkFound,dis:g.trkDisagrees});
+    const h=asGuide(ROWS[2]);
+    annotate(h,{snpOk:false,snps:[],reps:[],crisprOk:false,crispr:[]},"spg");
+    ok("...while an uncovered nuclease is not 'found nothing', it is 'not asked'",
+       h.trkOk===false&&h.trkFound===null,{ok:h.trkOk,found:h.trkFound});
+    const k=asGuide(ROWS[2]);
+    annotate(k,{snpOk:false,snps:[],reps:[],crisprOk:true,crisprFailed:true,crispr:[]},"wt");
+    ok("...and a request that did not come back is neither of those",
+       k.trkFailed===true&&k.trkFound===null,{failed:k.trkFailed,found:k.trkFound});
+    /* Two quiet states, both of which used to shout. An assembly that does
+       not carry the track at all, and a window the track returns nothing for,
+       are facts about COVERAGE, not about any guide - and a chip on every row
+       announcing that UCSC is unavailable would be a false alarm about a
+       check nobody was promised. Both are therefore folded into "does not
+       apply here", exactly like a nuclease that is not NGG. */
+    const src=readFileSync("js/data/variants.js","utf8");
+    ok("an assembly with no such track is not reported as an outage",
+       /NO_SUCH_TRACK\.has\(e\.status\)/.test(src)&&/out\.crisprOk=false; return \[\];/.test(src),"");
+    ok("...and neither is a window the track returns nothing for",
+       /if\(out\.crisprOk&&!out\.crisprFailed&&!crispr\.length\) out\.crisprOk=false;/.test(src),"");
+    const q=asGuide(ROWS[2]);
+    annotate(q,{snpOk:false,snps:[],reps:[],crisprOk:false,crispr:[]},"wt");
+    const qCell=fr=>chips(Object.assign({},q,{snpSpacer:[],rep:null}),fr);
+    ok("...so a guide in an uncovered window raises no pre-check chip at all",
+       !/pre-check|pré-contrôle/.test(qCell(false)+qCell(true)),
+       [qCell(false),qCell(true)].join(" | "));
+  }
+}
+
 console.log(`\n${p}/${n} passed`);
 process.exit(p===n?0:1);

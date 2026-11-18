@@ -79,8 +79,31 @@ await pg.addInitScript(({CHR,T0})=>{
   window.fetch=async(url)=>{
     const u=new URL(String(url)), q=u.searchParams, body={};
     if(u.pathname==="/search") body.positionMatches=[{matches:[{posName:q.get("search"),position:"chr1:1001-4400"}]}];
-    else if(u.pathname==="/getData/track")
-      body[q.get("track")]= q.get("track")==="knownGene"?[window.__tx]:[];
+    else if(u.pathname==="/getData/track"){
+      const t=q.get("track");
+      /* The CRISPR pre-check is answered FROM THE PAGE'S OWN GUIDES, which is
+         possible because js/flow.js computes them before it asks UCSC for the
+         context. So the stub can hand back exactly the rows a real track
+         would hold for this locus - same coordinates, same strands, same
+         20mers - instead of a fixture nobody can check against the scanner.
+         __notUnique names the spacer whose row carries UCSC's "not unique"
+         sentence; every other row is scored. */
+      if(t==="crisprAllTargets"&&window.__crisprStub){
+        const S=window.__crisprDesign&&window.__crisprDesign.S;
+        body[t]=((S&&S.guides)||[]).map(g=>{
+          const minus=g.strand==="-", pamLen=g.pam.length;
+          const end=g.gStart+g.spacer.length+pamLen;
+          return {chrom:"chr1",chromStart:g.gStart,chromEnd:end,name:"",score:0,
+                  strand:g.strand,
+                  thickStart:minus?g.gStart+pamLen:g.gStart,
+                  thickEnd:minus?end:g.gStart+g.spacer.length,
+                  reserved:"0,200,0",guideSeq:g.spacer,pam:g.pam,
+                  scoreDesc:g.spacer===window.__notUnique
+                    ? "This guide sequence is not unique in the genome. The specificity scores were not determined."
+                    : "77"};
+        });
+      } else body[t]= t==="knownGene"?[window.__tx]:[];
+    }
     else if(u.pathname==="/getData/sequence") body.dna=CHR.slice(+q.get("start"),+q.get("end"));
     return {ok:true,status:200,json:async()=>body};
   };
@@ -252,6 +275,53 @@ for(const [label,T] of SHAPES){
     add(`${label}: its guides still make the CRISPOR round trip`,
         r.ranked>=rows.length,{ranked:r.ranked,sent:rows.length,st4:r.st4.slice(0,90)});
   }
+}
+
+/* THE PRE-CHECK, in the cell the reader actually looks at.
+ *
+ * UCSC's CRISPR Targets track answers "is this 20mer unique in the genome",
+ * and the two states it can answer with are indistinguishable by score: both
+ * read 0. The discriminator is scoreDesc - a number means scored, anything
+ * else is UCSC saying why not - and this drives it end to end, from the
+ * fetched row through the match to the chip, rather than asserting on the
+ * classifier alone. The stub builds its rows from the page's own guides, so a
+ * coordinate or strand convention that disagreed with the scanner would show
+ * up here as "no chip" rather than as a passing test. */
+{
+  /* addInitScript, not evaluate: design() navigates, and a flag set on the
+     old document does not survive that. The first version of this block armed
+     the stub with evaluate and read back zero rows - the stub was never armed
+     on the document the assertions then looked at, so every one of them
+     failed for a reason that had nothing to do with the feature. */
+  const d=await design("hg38",tx(false));
+  const target=d.pool.length?d.pool[0].spacer:null;
+  await pg.addInitScript(sp=>{window.__crisprStub=true;window.__notUnique=sp;},target);
+  await design("hg38",tx(false));
+  const cells=await pg.evaluate(()=>{
+    const S=window.__crisprDesign.S, g=S.guides||[];
+    return {ok:S.ctx&&S.ctx.crisprOk, rows:S.ctx&&S.ctx.crispr?S.ctx.crispr.length:null,
+            found:g.filter(x=>x.trkFound===true).length,
+            scored:g.filter(x=>x.trkScored===true).length,
+            notScored:g.filter(x=>x.trkScored===false).length,
+            disagree:g.filter(x=>x.trkDisagrees===true).length,
+            html:document.getElementById("s3")?document.getElementById("s3").innerHTML:""};
+  });
+  add("the pre-check applies and the stub answered for this window",
+      cells.ok===true&&cells.rows>0,{ok:cells.ok,rows:cells.rows});
+  add("...and every guide the scanner found matched its own row",
+      cells.found>0&&cells.found===cells.rows&&cells.disagree===0,cells);
+  add("...which is the coordinate and strand convention agreeing with UCSC's",
+      cells.disagree===0&&cells.scored+cells.notScored===cells.found,cells);
+  add("exactly the guide UCSC could not score is refused",
+      cells.notScored===1&&cells.scored===cells.found-1,cells);
+  add("...and the cell says so, in French",
+      /séquence non unique/.test(cells.html),cells.html.slice(0,0));
+  add("...quoting UCSC rather than paraphrasing it",
+      cells.html.includes("not unique in the genome"),"");
+  add("...and the guides UCSC scored carry no pre-check chip",
+      (cells.html.match(/séquence non unique/g)||[]).length===1
+      &&!/absent du pré-contrôle|pré-contrôle indisponible/.test(cells.html),
+      (cells.html.match(/pré-contrôle[^<]{0,30}/g)||[]).join(" | "));
 }
 
 add("no uncaught exception anywhere in the sweep",errors.length===0,errors.slice(0,2));

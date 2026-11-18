@@ -192,7 +192,11 @@ const NO_SELECT=new Set();
    statuses that say the thing asked for does not exist. Anything else - 403,
    429, every 5xx, a dropped connection - is the request not getting through,
    and is retried. */
-const NO_SUCH_TRACK=new Set([400,404,410]);
+/* Exported since js/data/variants.js asks the same question of the CRISPR
+   track: a status meaning THE REQUEST NAMED SOMETHING THAT IS NOT THERE is a
+   different fact from a request that failed, and only one of them is worth
+   telling the reader about. */
+export const NO_SUCH_TRACK=new Set([400,404,410]);
 
 async function refseqSelect(genome,chrom,start,end){
   const key=[genome,chrom,start,end].join(":");
