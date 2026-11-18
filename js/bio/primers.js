@@ -220,11 +220,38 @@ export const structTmMax=()=>TM_PREF[0]-STRUCT_TM_DROP;
  * mismatches and bulges, which a perfect-run scan cannot see by
  * construction. This is a screen, not a replacement for a thermodynamic
  * aligner, and the numbers above say by how much.
+ *
+ * Those counts were measured while the two directions were ranked by run
+ * LENGTH, which was wrong (see dimerRisk below). Re-measured after the fix,
+ * against the same primer3-py 2.4.0 at the same conditions: on 4400 freshly
+ * drawn pairs the two rankings give the SAME counts, and on 200 000 random
+ * 18-26mers both ends carry a run of 5 or more in 308 pairs, the two
+ * rankings disagree about which run to report in 20 of those, and the
+ * verdict flips in none. The fix is therefore not a better score on random
+ * primers; it closes a shape random primers almost never take and designed
+ * ones do - a GC clamp at one 3' end against an AT-rich stretch at the
+ * other - where the longer run is the colder one and the hotter duplex was
+ * discarded before its Tm was computed. The fixture in dimerRisk is that
+ * shape, and the old rule passes it.
  */
 export function dimerRisk(a,b,nM){
-  const r=[dimer3Run(a,b),dimer3Run(b,a)].sort((x,y)=>y.length-x.length)[0]||"";
-  const tm=r.length>=5?primerTm(r,nM):null;
-  return {run:r, tm, hot:tm!==null&&tm>=structTmMax(),
+  /* The two directions are ranked by Tm, not by length, and that is the whole
+     point of the check. Sorting by length and then taking that run's Tm asks
+     a thermodynamic question and answers it with a ruler: a 12 nt AT run
+     melts at 7.5 C and a 10 nt GC run at 50.1 C, so the longer run is
+     routinely the colder one. Found by an outside review; this pair, both
+     25-mers, went through unflagged:
+       TCGCCGCGGCCTTATATATATATAT  /  AATATATATATATTTGGCCGCGGCG
+     dimer3 answers false both ways, the AT run wins on length at 7.5 C, and
+     the 50.1 C duplex that actually forms at the anneal is never looked at.
+     Where neither run reaches the 5 nt the Tm table needs, there is no Tm to
+     rank by and the longer run is still the better one to report. */
+  const tmOf=s=>s.length>=5?primerTm(s,nM):null;
+  const seen=[dimer3Run(a,b),dimer3Run(b,a)].map(run=>({run,tm:tmOf(run)}));
+  seen.sort((x,y)=>(y.tm===null?-Infinity:y.tm)-(x.tm===null?-Infinity:x.tm)
+                 ||y.run.length-x.run.length);
+  const {run,tm}=seen[0];
+  return {run, tm, hot:tm!==null&&tm>=structTmMax(),
           end:dimer3(a,b)||dimer3(b,a)};
 }
 

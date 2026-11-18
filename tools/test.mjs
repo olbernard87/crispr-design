@@ -8245,6 +8245,51 @@ G("a dimer is judged where the polymerase extends, not only end to end");
      threshold, because extension stabilises it as it goes. */
   ok("the four-base terminal rule still fires on its own class",
      dimerRisk("AAAAAAAAAAAAAAAAGCTA","AAAAAAAAAAAAAAAATAGC").end===true);
+  /* Found by a second outside review. The two directions were ranked by RUN
+     LENGTH and the winner's Tm was then reported - a thermodynamic question
+     answered with a ruler. Composition decides the Tm, so the longer run is
+     routinely the colder one, and the hotter direction was discarded before
+     its Tm was ever computed. Stated as the property rather than as the
+     fixture: the Tm a pair is judged on must be the highest of the two
+     directions, whichever run is longer. */
+  {
+    const hot="TCGCCGCGGCCTTATATATATATAT", cold="AATATATATATATTTGGCCGCGGCG";
+    const runs=[dimer3Run(hot,cold),dimer3Run(cold,hot)];
+    ok("the fixture has a long cold run and a short hot one, which is the trap",
+       runs[0].length>runs[1].length
+       &&primerTm(runs[0])<structTmMax()&&primerTm(runs[1])>=structTmMax(),
+       runs.map(r=>r+" "+primerTm(r).toFixed(1)).join(" | "));
+    ok("...and the old rule would have let it through",
+       dimer3(hot,cold)===false&&dimer3(cold,hot)===false);
+    ok("...so the pair is judged on the hotter duplex, not the longer one",
+       dimerRisk(hot,cold).hot===true&&dimerRisk(hot,cold).run===runs[1],
+       dimerRisk(hot,cold));
+    ok("...and the order of the two primers still does not change it",
+       dimerRisk(hot,cold).tm===dimerRisk(cold,hot).tm,
+       [dimerRisk(hot,cold),dimerRisk(cold,hot)]);
+    /* The rule, over pairs rather than over one fixture: reported Tm is the
+       max of the two directions, always. A length-ranked implementation
+       fails this wherever composition and length disagree. */
+    /* Math.imul, not seed*1103515245: the plain multiply leaves 2^53 behind
+       on the first step, the bits below it are lost, and the generator
+       collapses to a handful of distinct oligos. Measured while writing this
+       - the degenerate version produced ZERO pairs with a run at both ends in
+       200 000 draws, where a sound one produces about 300, so the loop
+       claimed to be a survey and was a constant. */
+    const rnd=(seed=>()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;})(7);
+    const B="ACGT", oligo=n=>Array.from({length:n},()=>B[(rnd()*4)|0]).join("");
+    let checked=0, wrong=0;
+    for(let i=0;i<12000;i++){
+      const x=oligo(18+((rnd()*9)|0)), y=oligo(18+((rnd()*9)|0));
+      const rs=[dimer3Run(x,y),dimer3Run(y,x)].filter(r=>r.length>=5);
+      if(!rs.length) continue;
+      checked++;
+      const best=Math.max(...rs.map(r=>primerTm(r)));
+      if(Math.abs(dimerRisk(x,y).tm-best)>1e-9) wrong++;
+    }
+    ok("over 12000 pairs, the Tm reported is the hotter direction's, every time",
+       checked>400&&wrong===0,{checked,wrong});
+  }
 }
 
 G("what this file does not screen is said, not left blank");
