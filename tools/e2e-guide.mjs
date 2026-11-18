@@ -264,12 +264,16 @@ const revBefore=await pg.evaluate(async()=>{
 });
 add("...and S.rev carries a usable verdict with no file loaded",
     !!revBefore&&!!revBefore.verdict&&!!revBefore.spacer&&revBefore.cut!=null,revBefore);
-/* Where the reader is looking must survive the redraw. Loading a file inserts
-   the table, the verdict and the FORECasT block ABOVE the zone that was just
-   used, so the page grows by several hundred pixels above the scroll position
-   and the zone drops out of view - measured in Chrome at 949 px: the
-   Off-targets zone went from 434 to 1325 while the page grew 919, which reads
-   as the page jumping to the top. */
+/* Where the reader is looking must survive the redraw.
+   This used to need compensating: the table, the verdict and the FORECasT
+   block were inserted ABOVE the zone just used, so the page grew by several
+   hundred pixels above the scroll position and the zone dropped out of view -
+   measured in Chrome at 949 px, the Off-targets zone going from 434 to 1325
+   while the page grew 919, which reads as the page jumping to the top.
+   The results now render BELOW the step that produces them, so nothing above
+   the zone changes size and there is nothing to compensate. The assertion
+   stays, and is now a statement that the order is right rather than that the
+   arithmetic is: break the order and it fails again. */
 const zoneTopBefore=await pg.evaluate(()=>{
   const z=document.getElementById("revDropGuides");
   z.scrollIntoView({block:"center"});
@@ -296,6 +300,25 @@ add("...without the conclusion still calling specificity unassessed",
 add("...and CFD is spelled out somewhere the reader can see it",
     afterSpec.cfdSpelledOut,afterSpec);
 
+/* Reading order and growth order agree. Asserted as document order rather
+   than as pixels, because that is the rule: the answer belongs under the step
+   that produced it. Reported as "the window moves up to display the results".
+   compareDocumentPosition returns DOCUMENT_POSITION_FOLLOWING (4) when the
+   table comes after the zone. */
+const order=await pg.evaluate(()=>{
+  const z=document.getElementById("revDropGuides");
+  const t=document.getElementById("revTable");
+  if(!z||!t) return {zone:!!z,table:!!t,follows:null};
+  return {zone:true,table:true,
+          follows:!!(z.compareDocumentPosition(t)&Node.DOCUMENT_POSITION_FOLLOWING),
+          zoneTop:Math.round(z.getBoundingClientRect().top),
+          tableTop:Math.round(t.getBoundingClientRect().top)};
+});
+add("the results sit below the step that produced them, not above it",
+    order.follows===true,order);
+add("...on screen as well as in the markup",
+    order.tableTop>order.zoneTop,order);
+
 /* The SECOND file is the other half of the verdict - the Guides file carries
    CFD and MIT, the Off-targets file the per-mismatch breakdown - so once both
    are in there is nothing left to drop on, and holding the reader at an empty
@@ -311,8 +334,15 @@ add("...and CFD is spelled out somewhere the reader can see it",
     const t=document.getElementById("revTable");
     return {table:t?Math.round(t.getBoundingClientRect().top):null, h:window.innerHeight};
   });
-  add("with one file in, the conclusion table is above the fold, out of sight",
-      before.table!=null&&before.table<0,before);
+  /* Direction-agnostic on purpose. This read `before.table < 0`, which was
+     true only because the old layout put the table ABOVE the drop zones and
+     so off the top of the screen; the rule it was guarding is that the second
+     file TAKES THE READER TO THE CONCLUSION, and that is the same rule
+     whichever side of the zones the table sits on. With the results now
+     below, the move is downward and the old form failed on a layout change
+     that did not touch the behaviour it was about. */
+  add("with one file in, the conclusion table is not already in place",
+      before.table!=null&&Math.abs(before.table)>40,before);
   await pg.setInputFiles("#revOtFile",{
     name:"offtargets_synth.tsv", mimeType:"text/tab-separated-values",
     buffer:Buffer.from("guideId\tguideSeq\tofftargetSeq\tmismatchPos\tmismatchCount\t"+
@@ -331,7 +361,8 @@ add("...and CFD is spelled out somewhere the reader can see it",
   add("...and once the second file is in, the page goes to the conclusion table",
       after.table!=null&&after.table>=-4&&after.table<=4,{before,after});
   add("...which is a move, not the page already happening to be there",
-      before.table!=null&&after.table!=null&&after.table-before.table>40,{before,after});
+      before.table!=null&&after.table!=null
+      &&Math.abs(after.table-before.table)>40,{before,after});
 }
 /* Gating the table took the export buttons with it on the first attempt:
    xlRow() IS the two [data-xl] controls, and it sat inside the gated branch,

@@ -565,13 +565,23 @@ export async function revLookup(){
       const waiting=`<div class="note" style="margin-top:14px">${fr
         ? "<b>Le tableau et la conclusion s\u2019afficheront d\u00e8s qu\u2019un fichier sera charg\u00e9.</b> Ce site n\u2019a regard\u00e9 que le locus de ce g\u00e8ne. Un verdict rendu avant la recherche g\u00e9nome entier porterait sur la moiti\u00e9 des donn\u00e9es\u00a0: le g\u00e8ne, pas le g\u00e9nome."
         : "<b>The table and the conclusion appear as soon as a file is loaded.</b> This page has looked only at this gene\u2019s locus. A verdict given before the genome-wide search would rest on half the data: the gene, not the genome."}</div>`;
+      /* RESULTS BELOW THE STEP THAT PRODUCES THEM.
+         The table, the verdict and the forecast used to render ABOVE the
+         CRISPOR block, which is where the two drop zones live. So dropping a
+         file grew the page above the thing the reader was looking at: the
+         zones slid down the screen and the view jumped upwards to follow the
+         new table. Reported as "the window moves up to display the results".
+         Reading order and growth order now agree - step 2 stays where it is,
+         and its answer appears underneath it. The scroll to the table when
+         both files are in (see take(), above) therefore moves DOWN now, which
+         is the direction a reader is already going. */
       $("revOut").innerHTML = !loaded ? `${crisporBlock}${waiting}${xlRow("guide",fr)}` : `
+        ${crisporBlock}
         <div class="well" id="revTable" style="margin-top:14px"><table><tbody>
           ${rows.map(([k,v,tip])=>`<tr><td style="color:var(--fg-dim);width:34%"><span data-tipkey="${tip}" tabindex="0">${k}</span></td><td style="white-space:normal">${v}</td></tr>`).join("")}
         </tbody></table></div>
         ${verdict}
         ${forecastBlock}
-        ${crisporBlock}
         ${xlRow("guide",fr)}`;
   
       // Rebuilt on every render, so bound here rather than once at startup.

@@ -55,7 +55,10 @@ th[data-sort]:hover{color:var(--fg)}
 th[aria-sort="ascending"],th[aria-sort="descending"]{color:var(--accent)}
 .arrow{font-size:9px;margin-left:3px;vertical-align:1px}
 .sorthint{font-size:11.5px;color:var(--fg-faint);margin-top:7px}
-.drop{display:flex;flex-direction:column;gap:3px;align-items:center;text-align:center;padding:18px 16px;border:1.5px dashed var(--line-strong);border-radius:var(--radius);cursor:pointer;background:var(--bg);margin-top:14px}
+/* Compact on purpose: two of these sit side by side in the guide-check
+   step, and at 18px of padding they dominated a panel whose subject is the
+   verdict underneath them. The remove control inside keeps its own size. */
+.drop{display:flex;flex-direction:column;gap:2px;align-items:center;text-align:center;padding:9px 14px;border:1.5px dashed var(--line-strong);border-radius:var(--radius);cursor:pointer;background:var(--bg);margin-top:11px}
 .drop:hover,.drop.over{border-color:var(--accent);background:var(--accent-soft)}
 .drop b{font-size:13.5px}
 .drop span{font-size:12px;color:var(--fg-faint)}
