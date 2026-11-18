@@ -124,30 +124,47 @@ export function annotate(g,ctx,nucKey){
        is asserted on both strands rather than reasoned about once.
        Only clean single-base substitutions are judged. An indel or anything
        of another length is left as unknown: it may well destroy the PAM, and
-       guessing either way would be the same mistake in the other direction. */
+       guessing either way would be the same mistake in the other direction.
+       Found by an outside review: the unjudged alleles used to be DROPPED
+       rather than remembered. A site reading alts "C,CTT" kept the C, found
+       it harmless, and landed in pamSafe - whose chip states that the
+       nuclease cuts both alleles. The insertion, which may well remove the
+       PAM, had vanished. "Unsure" only fired when EVERY allele was dropped,
+       so the one shape where a site is part-judged produced a positive claim
+       from a partial reading. Each allele is now either judged or recorded as
+       skipped, and one skipped allele is enough to refuse the verdict: a site
+       whose other alleles are harmless says nothing about the one nobody
+       looked at. */
     /* The motif travels with the guide: chips() renders from g alone and has
        no nuclease key to look it up with. */
     g.pamMotif=z.pam;
     const rx=pamRegex(z.pam);
     for(const v of inPam){
       const alts=String(v.alts||"").split(",").map(x=>x.trim()).filter(Boolean);
-      const sub=alts.length&&String(v.ref||"").length===1&&v.e-v.s===1
-        ? alts.filter(a=>a.length===1).map(a=>{
-            const off = g.strand==="-" ? (pam1-1-v.s) : (v.s-pam0);
-            const b = g.strand==="-" ? RC(a) : a;
-            if(off<0||off>=g.pam.length) return null;
-            return g.pam.slice(0,off)+b+g.pam.slice(off+1);
-          })
-        : [];
-      v.pamAlts = sub.filter(Boolean);
-      v.pamKept = v.pamAlts.length ? v.pamAlts.filter(x=>rx.test(x)) : null;
-      v.pamLost = v.pamAlts.length ? v.pamAlts.filter(x=>!rx.test(x)) : null;
+      const simple=alts.length&&String(v.ref||"").length===1&&v.e-v.s===1;
+      const judged=[], skipped=[];
+      for(const a of alts){
+        if(!simple||a.length!==1){ skipped.push(a); continue; }
+        const off = g.strand==="-" ? (pam1-1-v.s) : (v.s-pam0);
+        const b = g.strand==="-" ? RC(a) : a;
+        /* Off the motif after the reflection: not a judgement either. */
+        if(off<0||off>=g.pam.length){ skipped.push(a); continue; }
+        judged.push(g.pam.slice(0,off)+b+g.pam.slice(off+1));
+      }
+      v.pamAlts = judged;
+      v.pamSkipped = skipped;
+      v.pamKept = judged.length ? judged.filter(x=>rx.test(x)) : null;
+      v.pamLost = judged.length ? judged.filter(x=>!rx.test(x)) : null;
     }
-    /* Three outcomes, kept apart: at least one allele really removes the PAM,
-       every allele leaves a working one, or it cannot be judged. */
+    /* Three outcomes, kept apart and ordered worst-first: at least one allele
+       really removes the PAM, every allele was judged and leaves a working
+       one, or something was not judged. The middle one is the only positive
+       claim this module makes, so it is the one that has to be earned. */
+    const unjudged=v=>!v.pamAlts||!v.pamAlts.length||(v.pamSkipped&&v.pamSkipped.length);
     g.pamBreaks=inPam.filter(v=>v.pamLost&&v.pamLost.length);
-    g.pamSafe  =inPam.filter(v=>v.pamKept&&v.pamKept.length&&v.pamLost&&!v.pamLost.length);
-    g.pamUnsure=inPam.filter(v=>!v.pamAlts||!v.pamAlts.length);
+    g.pamSafe  =inPam.filter(v=>v.pamKept&&v.pamKept.length&&v.pamLost&&!v.pamLost.length
+                               &&!unjudged(v));
+    g.pamUnsure=inPam.filter(v=>!(v.pamLost&&v.pamLost.length)&&unjudged(v));
     g.snpPam=inPam;
     g.snpSpacer=inSpacer;
     g.snpSeed=inSpacer.some(v=>v.seed);
@@ -204,8 +221,8 @@ export function chips(g,fr){
   const unsure=known?(g.pamUnsure||[]):(g.snpPam||[]);
   if(brk.length||unsure.length)
     out.push(`<span class="chip c-fail" data-tip="${
-      fr?`Un variant commun tombe dans le PAM (${brk.concat(unsure).map(v=>v.id).join(", ")}).${brk.length?` L'allèle alternatif détruit le motif ${g.pamMotif} : chez un donneur qui le porte, le PAM n'existe pas et la nucléase ne coupe pas du tout cet allèle. C'est le pire cas, le guide marche chez les uns et pas chez les autres, sans rien qui le signale dans les scores.`:``}${unsure.length?` L'effet sur le motif n'a pas pu être évalué pour ${unsure.map(v=>v.id).join(", ")} — insertion, délétion ou allèle de longueur inattendue. Vérifiez l'allèle à la main avant de commander.`:``}`
-         :`A common variant falls inside the PAM (${brk.concat(unsure).map(v=>v.id).join(", ")}).${brk.length?` The alternative allele destroys the ${g.pamMotif} motif: in a donor carrying it the PAM does not exist and the nuclease does not cut that allele at all. That is the worst case - the guide works in some donors and not others, with nothing in the scores to say so.`:``}${unsure.length?` The effect on the motif could not be judged for ${unsure.map(v=>v.id).join(", ")} - an insertion, a deletion or an allele of unexpected length. Check the allele by hand before ordering.`:``}`
+      fr?`Un variant commun tombe dans le PAM (${brk.concat(unsure).map(v=>v.id).join(", ")}).${brk.length?` L'allèle alternatif détruit le motif ${g.pamMotif} : chez un donneur qui le porte, le PAM n'existe pas et la nucléase ne coupe pas du tout cet allèle. C'est le pire cas, le guide marche chez les uns et pas chez les autres, sans rien qui le signale dans les scores.`:``}${unsure.length?` L'effet sur le motif n'a pas pu être évalué pour ${unsure.map(v=>v.id).join(", ")} — insertion, délétion ou allèle de longueur inattendue. Lorsqu'un site porte plusieurs allèles, un seul allèle non évalué suffit : que les autres soient inoffensifs ne dit rien de celui-là. Vérifiez l'allèle à la main avant de commander.`:``}`
+         :`A common variant falls inside the PAM (${brk.concat(unsure).map(v=>v.id).join(", ")}).${brk.length?` The alternative allele destroys the ${g.pamMotif} motif: in a donor carrying it the PAM does not exist and the nuclease does not cut that allele at all. That is the worst case - the guide works in some donors and not others, with nothing in the scores to say so.`:``}${unsure.length?` The effect on the motif could not be judged for ${unsure.map(v=>v.id).join(", ")} - an insertion, a deletion or an allele of unexpected length. Where a site carries several alleles, one unjudged allele is enough: the others being harmless says nothing about it. Check the allele by hand before ordering.`:``}`
     }" tabindex="0">${fr?"SNP PAM":"PAM SNP"}</span>`);
   if(safe.length&&!brk.length&&!unsure.length)
     out.push(`<span class="chip c-mut" data-tip="${

@@ -7651,6 +7651,55 @@ G("a variant in the PAM is judged on the motif, not on the overlap");
   ok("an indel is left unjudged, not guessed",
      run("+","AGG",{id:"rsDel",s:121,e:123,ref:"GG",alts:"-"}).pamUnsure.length===1,
      run("+","AGG",{id:"rsDel",s:121,e:123,ref:"GG",alts:"-"}));
+  /* Found by a second outside review. The unjudged alleles were DROPPED, not
+     remembered: alts "C,CTT" at the degenerate N kept the C, found it
+     harmless, and the site landed in pamSafe - whose chip states that the
+     nuclease cuts both alleles. The insertion had vanished from the record.
+     "Unsure" fired only when EVERY allele was dropped, so the one shape where
+     a site is part-judged was the one that produced a positive claim from a
+     partial reading. The rule, not the instance: a verdict may only be given
+     when every allele was read. */
+  {
+    const mixed=pos=>({id:"rsMix",s:pos,e:pos+1,ref:"A",alts:"C,CTT"});
+    const r=run("+","AGG",mixed(120));           // 120 = the N: C is harmless
+    ok("a site with one judged and one unjudged allele is not called safe",
+       r.pamSafe.length===0,r.pamSafe);
+    ok("...it is called unsure, which is what sends the reader to the allele",
+       r.pamUnsure.length===1,r.pamUnsure);
+    ok("...and the allele nobody could read is kept, not dropped",
+       r.snpPam[0].pamSkipped.join(",")==="CTT",r.snpPam[0].pamSkipped);
+    ok("...while the one that could be read is still judged",
+       (r.snpPam[0].pamKept||[]).length===1&&(r.snpPam[0].pamLost||[]).length===0,
+       {kept:r.snpPam[0].pamKept,lost:r.snpPam[0].pamLost});
+    /* The chip is the thing the user actually sees, and the claim it must not
+       make is the reassuring one. Both languages, because a mutation that
+       removes only the French clause would otherwise pass. */
+    const cell=fr=>chips(Object.assign({},r,{snpSpacer:[],rep:null}),fr);
+    ok("...so the cell does not say the nuclease cuts both alleles",
+       !/tolerated/.test(cell(false))&&!/toléré/.test(cell(true)),
+       [cell(false),cell(true)].join(" | "));
+    ok("...and it raises the warning instead, in both languages",
+       /PAM SNP/.test(cell(false))&&/SNP PAM/.test(cell(true)));
+    ok("...and says that one unread allele is enough, in both languages",
+       /one unjudged allele is enough/.test(cell(false))
+       &&/un seul allèle non évalué suffit/.test(cell(true)),
+       [cell(false),cell(true)].join(" | "));
+    /* And the other half of the rule: a site whose alleles were ALL read
+       still gets its verdict, or the fix would have bought honesty by
+       refusing to answer anything. */
+    ok("a site whose every allele was read still gets a verdict",
+       run("+","AGG",snp(120,"A","C,T,G")).pamSafe.length===1
+       &&run("+","AGG",snp(121,"G","A,T")).pamBreaks.length===1,"");
+    /* A breaking allele outranks an unread one: the reader is already being
+       told to drop the guide, and listing it twice says less, not more. */
+    const both=run("+","AGG",{id:"rsBoth",s:121,e:122,ref:"G",alts:"A,ATT"});
+    ok("a site that breaks on one allele is reported as broken, not as unsure",
+       both.pamBreaks.length===1&&both.pamUnsure.length===0,
+       {breaks:both.pamBreaks.length,unsure:both.pamUnsure.length});
+    ok("...and the three outcomes stay mutually exclusive",
+       [r,both,run("+","AGG",snp(120,"A","C"))].every(g=>
+         g.pamBreaks.length+g.pamSafe.length+g.pamUnsure.length===g.snpPam.length),"");
+  }
   /* The minus strand is the half that was wrong in the cut, five times over.
      It is asserted, not reasoned about: the PAM is written 5'->3' on the
      guide strand, so the genomic offset mirrors AND the base complements. */
