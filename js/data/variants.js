@@ -1,6 +1,15 @@
 import {NUC, pamRegex} from "../bio/nucleases.js";
 import {RC} from "../bio/seq.js";
 import {jget, NO_SUCH_TRACK} from "./ucsc.js";
+/* Every tooltip body goes through esc(). A straight double quote in an
+   English sentence - "clean", "not looked at", and UCSC's own wording -
+   closes the data-tip attribute, and the rest of the sentence is parsed as
+   fifty junk attributes on the span. Measured in Chrome on SMN1 exon 7: the
+   refusal chip rendered with data-tip="UCSC: " and nothing else, so the one
+   sentence the reader needed was the part that got eaten. The helper was
+   already here and already used by js/ui/render.js and js/tabs/guide.js;
+   this file was the one that had never called it. */
+import {esc} from "../core/dom.js";
 import {CRISPR_TRACK, TRACK_BUILT, matchRow, readScore, rowSpan, trackCovers} from "./crispr-track.js";
 
 /* Common variants and repeats under the protospacer.
@@ -251,20 +260,20 @@ export function chips(g,fr){
         :g.snpFailed?"des variants":"des répétés")
       : (g.snpFailed&&g.repFailed?"variants and repeats"
         :g.snpFailed?"variants":"repeats");
-    out.push(`<span class="chip c-warn" data-tip="${
+    out.push(`<span class="chip c-warn" data-tip="${esc(
       fr?`La requête UCSC ${which} a échoué pour cette fenêtre. Rien n'a été regardé, et une case vide ne veut donc pas dire « propre » : il faut relancer l'analyse avant de commander. Les autres colonnes sont intactes, cette vérification-là ne dépend d'aucune autre.`
          :`The UCSC query for ${which} failed for this window. Nothing was looked at, so an empty cell here does not mean "clean": re-run the analysis before ordering. The other columns are unaffected - this check depends on none of them.`
-    }" tabindex="0">${fr?"UCSC indisponible":"UCSC unavailable"}</span>`);
+    )}" tabindex="0">${fr?"UCSC indisponible":"UCSC unavailable"}</span>`);
   }
   /* The species badge and the failure chip are independent: a mouse run whose
      rmsk request failed has BOTH to say - no variant track for this species,
      and no repeat answer either. Pushed rather than returned for that reason;
      the early return it replaced hid the second one. */
   if(g.snpPam===undefined&&g.snpSpacer===undefined&&!g.snpFailed)
-    out.push(`<span class="chip c-mut" data-tip="${
+    out.push(`<span class="chip c-mut" data-tip="${esc(
       fr?`Variants non vérifiés pour cette espèce. Seul hg38 dispose d'une piste filtrée sur la fréquence (dbSnp155Common, MAF >= 1 %). Souris et rat n'ont qu'evaSnp, sans filtre de fréquence : environ 476 variants par 10 kb en mm39, soit un tous les 21 pb, ce qui signalerait presque tous les guides sans rien dire d'utile. Une case vide ici ne veut donc pas dire « propre », elle veut dire « pas regardé ». Sur une lignée consanguine la question est de toute façon différente : c'est l'écart entre VOTRE souche et la référence qui compte, et aucune piste publique ne le donne.`
          :`Variants not checked for this species. Only hg38 has a frequency-filtered track (dbSnp155Common, MAF >= 1 %). Mouse and rat have only evaSnp, unfiltered: about 476 variants per 10 kb in mm39, one every 21 bp, which would flag almost every guide while saying nothing useful. An empty cell here does not mean "clean", it means "not looked at". On an inbred line the question is different anyway: what matters is how YOUR strain differs from the reference, and no public track answers that.`
-    }" tabindex="0">${fr?"non vérifié":"not checked"}</span>`);
+    )}" tabindex="0">${fr?"non vérifié":"not checked"}</span>`);
   /* UCSC's precomputed -NGG pre-check. Only the states that change what the
      reader should DO are drawn; a guide UCSC scored gets no chip, because the
      panel above already says in so many words that off-target specificity has
@@ -275,25 +284,25 @@ export function chips(g,fr){
      answer different questions, and a single "something went wrong somewhere"
      is the shape that was set for a year and read by nobody. */
   if(g.trkFailed)
-    out.push(`<span class="chip c-warn" data-tip="${
+    out.push(`<span class="chip c-warn" data-tip="${esc(
       fr?`La requête UCSC du pré-contrôle CRISPR a échoué pour cette fenêtre. Ce guide n'a donc pas été comparé au catalogue des cibles -NGG : une case vide ne veut pas dire « unique ». Les autres colonnes sont intactes.`
          :`The UCSC CRISPR pre-check query failed for this window, so this guide was not compared against the catalogue of -NGG targets: an empty cell here does not mean "unique". The other columns are unaffected.`
-    }" tabindex="0">${fr?"pré-contrôle indisponible":"pre-check unavailable"}</span>`);
+    )}" tabindex="0">${fr?"pré-contrôle indisponible":"pre-check unavailable"}</span>`);
   if(g.trkScored===false)
-    out.push(`<span class="chip c-fail" data-tip="${
+    out.push(`<span class="chip c-fail" data-tip="${esc(
       fr?`UCSC : « ${g.trkWhy||""} » Autrement dit, ce protospacer de 20 nt existe ailleurs dans le génome à l'identique, et la nucléase coupera donc aussi ces autres copies — un guide à écarter plutôt qu'à faire évaluer. C'est un pré-contrôle figé au ${TRACK_BUILT}, sur les nucléases NGG seulement ; l'évaluation de spécificité reste celle de l'étape 4.`
          :`UCSC: "${g.trkWhy||""}" That is, this 20 nt protospacer exists identically elsewhere in the genome, so the nuclease will cut those copies too — a guide to drop rather than to send for assessment. This is a pre-check frozen at ${TRACK_BUILT}, for NGG nucleases only; the specificity assessment is still step 4's.`
-    }" tabindex="0">${fr?"séquence non unique":"sequence not unique"}</span>`);
+    )}" tabindex="0">${fr?"séquence non unique":"sequence not unique"}</span>`);
   if(g.trkOk&&!g.trkFailed&&g.trkFound===false)
-    out.push(`<span class="chip c-mut" data-tip="${
+    out.push(`<span class="chip c-mut" data-tip="${esc(
       fr?`Ce guide n'a pas de ligne dans le catalogue UCSC des cibles -NGG (version du ${TRACK_BUILT}). Rien n'en est donc su, ni dans un sens ni dans l'autre : ce n'est pas « unique », c'est « pas trouvé ». Un assemblage mis à jour depuis cette date suffit à l'expliquer.`
          :`This guide has no row in UCSC's catalogue of -NGG targets (built ${TRACK_BUILT}). Nothing is known about it either way: this is "not found", not "unique". An assembly updated since that date is enough to explain it.`
-    }" tabindex="0">${fr?"absent du pré-contrôle":"not in the pre-check"}</span>`);
+    )}" tabindex="0">${fr?"absent du pré-contrôle":"not in the pre-check"}</span>`);
   if(g.trkDisagrees)
-    out.push(`<span class="chip c-warn" data-tip="${
+    out.push(`<span class="chip c-warn" data-tip="${esc(
       fr?`La ligne UCSC trouvée à cette coordonnée ne décrit pas ce guide : la séquence ou la géométrie ne concordent pas. Rien n'en est rapporté — lire le score d'un guide voisin serait indiscernable d'une vraie réponse.`
          :`The UCSC row found at this coordinate does not describe this guide: the sequence or the layout disagree. Nothing is reported from it — reading a neighbour's row would be indistinguishable from a real answer.`
-    }" tabindex="0">${fr?"pré-contrôle ignoré":"pre-check skipped"}</span>`);
+    )}" tabindex="0">${fr?"pré-contrôle ignoré":"pre-check skipped"}</span>`);
   /* Landing on the PAM is not the same as destroying it. The three cases are
      said apart, because they ask the donor different questions. */
   /* The classification is the annotator's; this function must still speak if
@@ -306,27 +315,27 @@ export function chips(g,fr){
   const safe=known?(g.pamSafe||[]):[];
   const unsure=known?(g.pamUnsure||[]):(g.snpPam||[]);
   if(brk.length||unsure.length)
-    out.push(`<span class="chip c-fail" data-tip="${
+    out.push(`<span class="chip c-fail" data-tip="${esc(
       fr?`Un variant commun tombe dans le PAM (${brk.concat(unsure).map(v=>v.id).join(", ")}).${brk.length?` L'allèle alternatif détruit le motif ${g.pamMotif} : chez un donneur qui le porte, le PAM n'existe pas et la nucléase ne coupe pas du tout cet allèle. C'est le pire cas, le guide marche chez les uns et pas chez les autres, sans rien qui le signale dans les scores.`:``}${unsure.length?` L'effet sur le motif n'a pas pu être évalué pour ${unsure.map(v=>v.id).join(", ")} — insertion, délétion ou allèle de longueur inattendue. Lorsqu'un site porte plusieurs allèles, un seul allèle non évalué suffit : que les autres soient inoffensifs ne dit rien de celui-là. Vérifiez l'allèle à la main avant de commander.`:``}`
          :`A common variant falls inside the PAM (${brk.concat(unsure).map(v=>v.id).join(", ")}).${brk.length?` The alternative allele destroys the ${g.pamMotif} motif: in a donor carrying it the PAM does not exist and the nuclease does not cut that allele at all. That is the worst case - the guide works in some donors and not others, with nothing in the scores to say so.`:``}${unsure.length?` The effect on the motif could not be judged for ${unsure.map(v=>v.id).join(", ")} - an insertion, a deletion or an allele of unexpected length. Where a site carries several alleles, one unjudged allele is enough: the others being harmless says nothing about it. Check the allele by hand before ordering.`:``}`
-    }" tabindex="0">${fr?"SNP PAM":"PAM SNP"}</span>`);
+    )}" tabindex="0">${fr?"SNP PAM":"PAM SNP"}</span>`);
   if(safe.length&&!brk.length&&!unsure.length)
-    out.push(`<span class="chip c-mut" data-tip="${
+    out.push(`<span class="chip c-mut" data-tip="${esc(
       fr?`Un variant commun tombe dans le PAM (${safe.map(v=>v.id).join(", ")}), mais à une position dégénérée : l'allèle alternatif donne ${safe.map(v=>(v.pamKept||[]).join("/")).join(", ")}, qui satisfait encore le motif ${g.pamMotif}. La nucléase coupe les deux allèles. Rien à faire, et c'est dit plutôt que tu, parce qu'un variant dans le PAM est exactement ce qu'on vérifie ici.`
          :`A common variant falls inside the PAM (${safe.map(v=>v.id).join(", ")}), but at a degenerate position: the alternative allele gives ${safe.map(v=>(v.pamKept||[]).join("/")).join(", ")}, which still satisfies the ${g.pamMotif} motif. The nuclease cuts both alleles. Nothing to do - said rather than left out, because a variant in the PAM is exactly what this check is for.`
-    }" tabindex="0">${fr?"SNP PAM toléré":"PAM SNP tolerated"}</span>`);
+    )}" tabindex="0">${fr?"SNP PAM toléré":"PAM SNP tolerated"}</span>`);
   if(g.snpSpacer&&g.snpSpacer.length){
     const seed=g.snpSpacer.filter(v=>v.seed);
     const cls=seed.length?"c-warn":"c-mut";
-    out.push(`<span class="chip ${cls}" data-tip="${
+    out.push(`<span class="chip ${cls}" data-tip="${esc(
       fr?`${g.snpSpacer.length} variant${g.snpSpacer.length>1?"s":""} commun${g.snpSpacer.length>1?"s":""} sous le spacer (${g.snpSpacer.map(v=>`${v.id} à ${v.off+1} nt du PAM`).join(", ")}).${seed.length?` Au moins un est dans la graine, les ${SEED_NT} nt côté PAM, où un mésappariement fait chuter l'activité : attendez-vous à une efficacité très inégale entre donneurs.` : " Tous sont du côté opposé au PAM, où un mésappariement est mieux toléré — l'effet devrait rester limité."} Sans objet sur une lignée isogénique.`
          :`${g.snpSpacer.length} common variant${g.snpSpacer.length>1?"s":""} under the spacer (${g.snpSpacer.map(v=>`${v.id} at ${v.off+1} nt from the PAM`).join(", ")}).${seed.length?` At least one sits in the seed, the ${SEED_NT} nt next to the PAM, where a mismatch collapses activity: expect efficiency to vary sharply between donors.` : " All are on the PAM-distal side, where a mismatch is better tolerated — the effect should stay limited."} Irrelevant on an isogenic line.`
-    }" tabindex="0">${g.snpSpacer.length} SNP</span>`);
+    )}" tabindex="0">${g.snpSpacer.length} SNP</span>`);
   }
   if(g.rep)
-    out.push(`<span class="chip ${g.repDispersed?"c-warn":"c-mut"}" data-tip="${
+    out.push(`<span class="chip ${g.repDispersed?"c-warn":"c-mut"}" data-tip="${esc(
       fr?`Le protospacer chevauche un élément répété : ${g.rep.name} (${g.rep.cls}).${g.repDispersed?" C'est un répété dispersé, présent en de nombreuses copies ailleurs dans le génome : ce guide a des off-targets par construction, et CRISPOR en trouvera beaucoup." : " C'est une région de faible complexité : la spécificité est moins en cause que la synthèse de l'oligo et la PCR de validation, souvent difficiles ici."}`
          :`The protospacer overlaps a repeat: ${g.rep.name} (${g.rep.cls}).${g.repDispersed?" It is an interspersed repeat with many copies elsewhere in the genome: this guide has off-targets by construction, and CRISPOR will find plenty." : " It is a low-complexity region: specificity is less the issue than oligo synthesis and the validation PCR, both often awkward here."}`
-    }" tabindex="0">${g.rep.cls==="Low_complexity"||g.rep.cls==="Simple_repeat"?(fr?"faible compl.":"low compl."):g.rep.cls}</span>`);
+    )}" tabindex="0">${g.rep.cls==="Low_complexity"||g.rep.cls==="Simple_repeat"?(fr?"faible compl.":"low compl."):g.rep.cls}</span>`);
   return out.join(" ");
 }

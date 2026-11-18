@@ -10216,6 +10216,75 @@ G("a file read that has been superseded does not get to land");
      /ioInvalidate\(kind==="guides"\?"guides":"offt"\)/.test(render),"");
 }
 
+G("every chip is a well-formed span, whatever sentence it carries");
+/* Found in Chrome, on SMN1 exon 7, by looking at the one chip this whole
+ * feature exists to draw. It rendered as data-tip="UCSC: " and nothing more,
+ * because the English sentence quotes UCSC with straight double quotes - and
+ * a double quote inside data-tip="..." CLOSES the attribute. The remainder of
+ * the sentence was then parsed as fifty junk attributes on the span
+ * (this="" guide="" sequence="" ...), and the text the reader needed was the
+ * part that got eaten.
+ * js/core/dom.js has had esc() all along, and js/ui/render.js and
+ * js/tabs/guide.js already used it; js/data/variants.js never did. So this is
+ * not only the new chip: the English variant tooltips say "clean" and "not
+ * looked at" in straight quotes too, and were breaking the same way.
+ * The assertion is the shape, not the sentence: whatever a chip says, the tag
+ * that carries it has exactly three attributes. A test that looked for a
+ * phrase would have passed on the broken markup, because the phrase was still
+ * in the file - it just never reached the DOM. */
+{
+  const {chips}=await import("../js/data/variants.js");
+  const rep={name:"AluSx1",cls:"SINE"};
+  const states=[
+    {snpFailed:true,repFailed:true},
+    {},
+    {snpPam:[{id:"rs1"}],snpSpacer:[],rep:null},
+    {snpPam:[],snpSpacer:[{id:"rs2",off:3,seed:true}],rep:null},
+    {snpPam:[],snpSpacer:[],rep,repDispersed:true},
+    {snpPam:[],snpSpacer:[],rep:{name:"(CA)n",cls:"Simple_repeat"}},
+    {snpPam:[],snpSpacer:[],rep:null,trkOk:true,trkFailed:true},
+    {snpPam:[],snpSpacer:[],rep:null,trkOk:true,trkFound:false},
+    {snpPam:[],snpSpacer:[],rep:null,trkOk:true,trkFound:true,trkDisagrees:true},
+    {snpPam:[],snpSpacer:[],rep:null,trkOk:true,trkFound:true,trkScored:false,
+     trkWhy:'This guide sequence is not unique in the genome. The specificity scores were not determined.'}
+  ];
+  const tags=[], bad=[];
+  for(const st of states) for(const fr of [true,false]){
+    const html=chips(st,fr);
+    for(const tag of html.match(/<span[^>]*>/g)||[]){
+      tags.push(tag);
+      if(!/^<span class="chip [a-z0-9 -]+" data-tip="[^"]*" tabindex="0">$/.test(tag)) bad.push(tag);
+    }
+  }
+  ok("the sweep drew chips from every state, in both languages",tags.length>=20,tags.length);
+  ok("...and each one is a span with exactly class, data-tip and tabindex",
+     bad.length===0,bad.slice(0,2));
+  /* The other half: escaping must not eat the sentence. A quote survives as
+     an entity, and the words around it survive with it. */
+  {
+    const why='This guide sequence is not unique in the genome. The specificity scores were not determined.';
+    const en=chips({snpPam:[],snpSpacer:[],rep:null,trkOk:true,trkFound:true,
+                    trkScored:false,trkWhy:why},false);
+    const tip=(en.match(/data-tip="([^"]*)"/)||[])[1]||"";
+    ok("the English refusal still carries UCSC's whole sentence",
+       tip.includes(why)&&/step 4/.test(tip),tip.slice(0,80));
+    ok("...with its quotation marks escaped rather than dropped",
+       /&quot;/.test(tip),tip.slice(0,60));
+    const fr=chips({snpPam:[],snpSpacer:[],rep:null,trkOk:true,trkFound:true,
+                    trkScored:false,trkWhy:why},true);
+    ok("...and the French one too",
+       ((fr.match(/data-tip="([^"]*)"/)||[])[1]||"").includes(why),"");
+  }
+  /* And the rule that stops it coming back anywhere in this file: every
+     data-tip in it is built through esc(). */
+  {
+    const src=readFileSync("js/data/variants.js","utf8");
+    const raw=(src.match(/data-tip="\$\{(?!esc\()/g)||[]).length;
+    ok("every tooltip in variants.js is escaped at the point it is built",
+       raw===0&&/import \{esc\} from "\.\.\/core\/dom\.js"/.test(src),raw);
+  }
+}
+
 G("UCSC's CRISPR track: its geometry is checked against ours, not assumed");
 /* Triage before CRISPOR, not instead of it. UCSC scanned every -NGG site in
  * hg38 once, in 2019, and stored an MIT specificity score for each. The rows
