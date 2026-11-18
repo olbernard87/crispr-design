@@ -58,6 +58,7 @@ npm run check:log      # everything, e2e on chromium, smoke on all three
 npm run e2e:firefox    # every harness on firefox
 npm run e2e:webkit     # ...and on webkit
 npm run serve          # the preview server, port 5500 (Windows PowerShell)
+#                        npm run serve -- -Port 5501   if 5500 is taken
 ```
 
 `serve` is an npm script rather than a sentence telling someone to run

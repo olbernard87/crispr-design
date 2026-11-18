@@ -1,5 +1,5 @@
 @echo off
-REM Starts the local preview server on port 5500.
+REM Starts the local preview server, on port 5500 unless -Port says otherwise.
 REM
 REM Why this file exists: the line it wraps is not memorable, and was looked up
 REM every single time -
@@ -7,6 +7,7 @@ REM     powershell -ExecutionPolicy Bypass -File .\serve.ps1
 REM so a browser check against a server nobody started was the commonest
 REM reason one silently did not happen. Three ways in now:
 REM     .\serve.cmd        in PowerShell, from this folder
+REM     .\serve.cmd -Port 5501   when something else already holds 5500
 REM     double-click it    in File Explorer
 REM     npm run serve      from the NPM SCRIPTS panel in VS Code
 REM
@@ -15,7 +16,9 @@ REM whatever the current directory is - including a double-click from
 REM Explorer, which starts in C:\Windows\System32.
 REM -NoProfile skips the user's PowerShell profile: faster, and a broken
 REM profile cannot stop the server from starting.
-title CRISPR Design - preview server (port 5500)
+REM No port in the title: it is a parameter now, and a title naming 5500
+REM while the server listens on 5501 is worse than no number at all.
+title CRISPR Design - preview server
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0serve.ps1" %*
 REM serve.ps1 exits 1 when the port is already taken, which is the failure
 REM worth reading: another server - a stale one from an earlier session, or

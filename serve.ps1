@@ -7,10 +7,21 @@
 #
 # Run it from this folder:
 #     powershell -ExecutionPolicy Bypass -File .\serve.ps1
+#     .\serve.cmd                      (the same thing, shorter)
+#     .\serve.cmd -Port 5501           (when something else holds 5500)
+#     npm run serve -- -Port 5501       (the same, from the NPM SCRIPTS panel)
 #
-# Then open http://localhost:5500/ in Chrome. Close the window to stop it.
+# Then open the address the script prints. Close the window to stop it.
+#
+# The port is a PARAMETER rather than a line to edit. It was a constant, and
+# the error below told the reader to go and change the source - which is a
+# poor answer for a runtime choice, leaves the repository dirty, and differs
+# per machine: one of the two machines this is developed on already runs
+# another site on 5500. serve.cmd has forwarded %* to here since it was
+# written, so it was always meant to take arguments.
+param([int]$Port = 5500)
 
-$port = 5500
+$port = $Port
 $root = [System.IO.Path]::GetFullPath($PSScriptRoot)
 
 $listener = New-Object System.Net.HttpListener
@@ -23,9 +34,12 @@ try {
     Write-Host "Could not open port $port." -ForegroundColor Red
     Write-Host $_.Exception.Message
     Write-Host ""
-    Write-Host "Most likely another server is already using it. Close the other"
-    Write-Host "terminal, or change the number on the 'port' line at the top of"
-    Write-Host "this file and open the matching address instead."
+    Write-Host "Most likely another server is already using it. Either close the"
+    Write-Host "other terminal, or run this on a different port:"
+    Write-Host ""
+    Write-Host "    .\serve.cmd -Port $($port + 1)"
+    Write-Host ""
+    Write-Host "and open the address it prints."
     exit 1
 }
 

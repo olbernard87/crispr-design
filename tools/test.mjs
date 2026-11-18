@@ -8865,6 +8865,49 @@ G("the full reference has an action of its own");
      !/citation/i.test(DICT.en["f-cite-copy"]),DICT.en["f-cite-copy"]);
 }
 
+G("the preview server takes its port as an argument, not as an edit");
+/* The port was a constant, and the failure message told the reader to go and
+ * change the line. That is a poor answer for a runtime choice: it leaves the
+ * repository dirty, and the right number differs per machine - one of the two
+ * this is developed on already runs another site on 5500, so every preview
+ * there began by editing a tracked file and remembering to put it back.
+ * serve.cmd has forwarded %* since it was written, so an argument was always
+ * the intended route; only the script never accepted one. */
+{
+  const ps=readFileSync("serve.ps1","utf8");
+  const cmd=readFileSync("serve.cmd","utf8");
+
+  ok("serve.ps1 declares the port as a parameter, with the old default",
+     /param\(\[int\]\$Port\s*=\s*5500\)/.test(ps),
+     (ps.match(/param\([^)]*\)/)||["(none)"])[0]);
+  /* PowerShell requires param() before any other statement; comments may
+     precede it. Asserted, because a line added above it in good faith is a
+     syntax error at the moment someone needs the server. */
+  const firstStatement=ps.split("\n")
+    .map(l=>l.trim())
+    .filter(l=>l.length&&!l.startsWith("#"))[0];
+  ok("...as the first statement, which is where PowerShell requires it",
+     /^param\(/.test(firstStatement||""),firstStatement);
+  ok("...and uses it rather than a second hard-coded number",
+     /\$port\s*=\s*\$Port/.test(ps)&&!/\$port\s*=\s*\d/.test(ps),
+     (ps.match(/\$port\s*=\s*[^\n]*/g)||[]).join(" | "));
+
+  ok("the failure no longer asks the reader to edit the source",
+     !/change the number/i.test(ps)&&!/'port' line/i.test(ps),
+     (ps.match(/[^\n]*change the number[^\n]*/g)||[]).join(" | "));
+  ok("...and names the argument that actually fixes it",
+     /-Port \$\(\$port \+ 1\)/.test(ps),
+     (ps.match(/[^\n]*-Port[^\n]*/g)||[]).slice(0,3).join(" | "));
+
+  /* The wrapper is how the argument reaches the script. */
+  ok("serve.cmd still forwards its arguments",/%~dp0serve\.ps1" %\*/.test(cmd));
+  /* A window titled "port 5500" above a server listening on 5501 is worse
+     than no number at all. */
+  ok("...and its title does not name a port it may not be using",
+     /^title CRISPR Design - preview server\s*$/m.test(cmd),
+     (cmd.match(/^title[^\n]*/m)||["(none)"])[0]);
+}
+
 G("the screen and the workbook agree about which strand a guide is on");
 /* UCSC stores a strand as the ASCII "-". The guide tab's "Gene and strand"
  * row compared it against the typographic minus U+2212 that it also uses to
