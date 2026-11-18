@@ -30,6 +30,18 @@ These dependencies are redistributed with this site and keep their own terms:
     styling added on write)
     Bundled unmodified at vendor/xlsx.bundle.js, exactly as published on npm.
     Its licence text is at vendor/LICENSE-xlsx-js-style.txt.
+    It WRITES the four exported workbooks and reads nothing: its 0.18.5 base
+    carries CVE-2023-30533 and CVE-2024-22363, the first of which SheetJS
+    states is reached by reading a crafted file and does not affect exporting.
+
+  SheetJS Community Edition 0.20.3 - Apache License, Version 2.0
+    Bundled at vendor/xlsx-read.js, the published xlsx.full.min.js with a
+    wrapper added around it so that it returns the library instead of taking
+    a global name the fork above already holds; the library's own bytes are
+    unchanged, and the published file's sha256 is recorded in that wrapper.
+    It READS the one file this site does not make - a CRISPOR workbook
+    somebody drops on it - and is fetched only when a dropped file really is
+    one. Its licence text is at vendor/LICENSE-sheetjs.txt.
 
   IBM Plex Sans and IBM Plex Mono - SIL Open Font License 1.1
     Bundled at vendor/fonts/ with vendor/fonts.css, taken from the @fontsource

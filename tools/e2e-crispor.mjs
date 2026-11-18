@@ -214,6 +214,59 @@ add("a loaded Guides file reaches the paste box and is named",
 add("...and a redraw of the panel keeps BOTH, not the name alone",
     redrawn.box===redrawn.before.box&&redrawn.same&&redrawn.shown,redrawn);
 
+/* A REAL WORKBOOK, read by the patched copy and not by the one with the CVEs.
+ *
+ * vendor/xlsx.bundle.js is SheetJS 0.18.5, whose CVE-2023-30533 is reached by
+ * reading a crafted file. The exports keep it - its cell styling is the only
+ * reason it is here, and SheetJS says exporting is unaffected - and
+ * vendor/xlsx-read.js, SheetJS CE 0.20.3, does the one read. Driven rather
+ * than asserted on the source because the split only works if a workbook
+ * still comes out as a table: the reader is fetched on demand, wrapped so it
+ * does not take the global the fork holds, and has to survive both. The
+ * workbook is built in the page by the WRITING copy, which is the only way to
+ * get real xlsx bytes here without carrying a binary fixture. */
+{
+  const wbRead=await pg.evaluate(async t=>{
+    const rows=t.split("\n").map(l=>l.split("\t"));
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),"guides");
+    const buf=XLSX.write(wb,{type:"array",bookType:"xlsx"});
+    /* The box carries whatever the previous check left in it, so it is
+       emptied first - otherwise the wait below returns at once and the
+       assertion reads the last test's table as this one's. */
+    document.getElementById("crisporIn").value="";
+    const before={styled:XLSX.version, loaded:!!window.__xlsxReadLib,
+                  scripts:[...document.querySelectorAll("script[src]")]
+                            .map(x=>x.getAttribute("src"))};
+    const f=new File([buf],"CRISPOR_guides.xlsx",
+                     {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+    const dt=new DataTransfer(); dt.items.add(f);
+    const inp=document.getElementById("crisporFile"); inp.files=dt.files;
+    inp.dispatchEvent(new Event("change",{bubbles:true}));
+    for(let i=0;i<300&&!document.getElementById("crisporIn").value;i++)
+      await new Promise(r=>setTimeout(r,20));
+    return {before, box:document.getElementById("crisporIn").value,
+            st4:(document.getElementById("st4")||{}).textContent||"",
+            readerVersion:(window.__xlsxReadLib||{}).version||null,
+            styledAfter:XLSX.version,
+            styledStillWrites:typeof XLSX.writeFile==="function",
+            scripts:[...document.querySelectorAll("script[src]")].map(x=>x.getAttribute("src"))};
+  },REAL);
+  add("the reader is not on the page until a workbook asks for it",
+      wbRead.before.loaded===false
+      &&!wbRead.before.scripts.some(x=>/xlsx-read\.js$/.test(x)),wbRead.before);
+  add("a real .xlsx dropped in the Guides slot is read into the box",
+      /chr1:2300/.test(wbRead.box)&&/targetSeq/.test(wbRead.box),
+      {box:wbRead.box.slice(0,100),st4:wbRead.st4.slice(0,160)});
+  add("...by SheetJS 0.20.3, which is past both CVEs",
+      wbRead.readerVersion==="0.20.3",wbRead.readerVersion);
+  add("...fetched on demand, so the 954 kB is not on every visit",
+      wbRead.scripts.some(x=>/xlsx-read\.js$/.test(x)),wbRead.scripts);
+  add("...and the styled copy still holds the global it writes with",
+      wbRead.styledAfter==="0.18.5"&&wbRead.styledStillWrites,
+      {after:wbRead.styledAfter,writes:wbRead.styledStillWrites});
+}
+
 /* A read that has been superseded must not land.
  *
  * Found by an outside review: loadCrisporFile awaited the file and then wrote

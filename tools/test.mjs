@@ -10031,6 +10031,71 @@ G("the copy button comes back in the language it is wearing now");
      btn.textContent==="Copy table",btn.textContent);
 }
 
+G("the library that reads a stranger's file is not the one with the CVEs");
+/* Raised by an outside review. vendor/xlsx.bundle.js is xlsx-js-style 1.2.0,
+ * which is SheetJS 0.18.5, and 0.18.5 carries CVE-2023-30533 - prototype
+ * pollution that SheetJS's own advisory says is reached by "reading specially
+ * crafted files", and that it says exporting is unaffected by - and
+ * CVE-2024-22363, a ReDoS. The site writes four workbooks out of its own
+ * numbers and reads exactly one file that somebody else made. Those are
+ * different jobs and now use different copies: the fork writes, because its
+ * cell styling is the only reason it is here, and SheetJS CE 0.20.3 reads,
+ * because it is past both fixes. The rule, not the file list: no untrusted
+ * input is parsed by the old copy. */
+{
+  const vendorRead=readFileSync("vendor/xlsx-read.js","utf8").slice(0,4000);
+  const bundle=readFileSync("vendor/xlsx.bundle.js","utf8").slice(0,300);
+  ok("the writing copy is still the styled fork, which is why it is here",
+     /xlsx-js-style/.test(bundle)&&/a\.version="0\.18\.5"/.test(bundle),bundle.slice(0,80));
+  ok("...and the reading copy is past both fixes",
+     /xlsx-0\.20\.3/.test(vendorRead),vendorRead.slice(0,200));
+  /* 0.19.3 and 0.20.2 are the fixed versions; the reader has to be at least
+     the later of the two, and that is computed rather than eyeballed. */
+  {
+    const v=(vendorRead.match(/xlsx-(\d+)\.(\d+)\.(\d+)/)||[]).slice(1).map(Number);
+    const atLeast=(a,b)=>a[0]!==b[0]?a[0]>b[0]:a[1]!==b[1]?a[1]>b[1]:a[2]>=b[2];
+    ok("...which is to say at or past 0.19.3 and 0.20.2",
+       v.length===3&&atLeast(v,[0,19,3])&&atLeast(v,[0,20,2]),v.join("."));
+  }
+  ok("...and says which published file it is, by hash",
+     /sha256 [0-9a-f]{64}/.test(vendorRead),"");
+  /* The one place a file nobody here made is parsed. If a second one appears,
+     this fails until it is routed through the reader too. */
+  const walkJs=d=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
+    e.isDirectory()?walkJs(d+"/"+e.name):(/\.js$/.test(e.name)?[d+"/"+e.name]:[]));
+  const jsFiles=walkJs("js");
+  const readers=jsFiles.filter(f=>/\bXLSX\.read\b/.test(readFileSync(f,"utf8")));
+  ok("nothing in the site calls the styled fork's reader any more",
+     readers.length===0,readers.join(", "));
+  const io=readFileSync("js/io/crispor.js","utf8");
+  ok("...and the one place that parses a dropped workbook uses the patched copy",
+     /const X=await xlsxReader\(\);/.test(io)&&/X\.read\(buf/.test(io)
+     &&/X\.utils\.sheet_to_csv/.test(io),"");
+  ok("...which is fetched only when the bytes say it really is a workbook",
+     io.indexOf("const isZip")<io.indexOf("const X=await xlsxReader()")
+     &&/if\(isZip\|\|isOle\)\{\s*\n\s*const X=await xlsxReader\(\);/.test(io),"");
+  {
+    const writes=jsFiles.flatMap(f=>
+      (readFileSync(f,"utf8").match(/XLSX\.writeFile\(/g)||[]).map(()=>f));
+    ok("...and the writers still use the styled global, or the colours go",
+       writes.length===4,writes.join(", "));
+  }
+  /* 954 kB is not something to load on every visit for a path most readers
+     never take, so it is not a script tag in the markup. */
+  const html=readFileSync("index.html","utf8");
+  ok("the reader is not loaded by the page itself",
+     !/src="vendor\/xlsx-read\.js"/.test(html),"");
+  ok("...and the deploy ships it anyway, since the page fetches it by name",
+     shippedFiles().includes("vendor/xlsx-read.js"),"");
+  ok("...and the build id covers it, like every other file that can change a"
+     +" result",sourceFiles().includes("vendor/xlsx-read.js"),"");
+  /* Apache-2.0 asks for the licence to travel with the code. */
+  ok("its licence travels with it",
+     readFileSync("vendor/LICENSE-sheetjs.txt","utf8").includes("Apache License"));
+  ok("...and NOTICE says which copy does what",
+     /SheetJS Community Edition 0\.20\.3/.test(readFileSync("NOTICE","utf8")),"");
+}
+
 G("the deploy puts the gate up before it puts the site up");
 /* Raised by an outside review. tools/deploy.mjs uploaded all 78 files and
  * THEN the .htaccess that was supposed to be covering them, over a domain

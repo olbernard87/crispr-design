@@ -114,9 +114,14 @@ setTimeout(function(){
      it produced styles.xml with fills count="2" - the two mandatory defaults -
      and cellXfs count="1", so the colours asked for in the glossary legend
      never reached the file. The fork writes fills count="4" with the requested
-     ARGB present. Reading is untouched: the CRISPOR .xls/.xlsx reader in
-     js/io/crispor.js uses XLSX.read + sheet_to_csv and was checked against a
-     round-tripped workbook. -->
+     ARGB present. It does NOT do the reading any more: 0.18.5 carries
+     CVE-2023-30533, prototype pollution reached by reading a crafted file,
+     and CVE-2024-22363. SheetJS's advisory says exporting is unaffected, so
+     the fork keeps the four exports and vendor/xlsx-read.js - SheetJS CE
+     0.20.3, past both fixes - reads the one file this site did not make.
+     That copy is 954 kB and is fetched by js/io/crispor.js only when a
+     dropped file's first bytes say it really is a workbook, which is why it
+     is not a second script tag here. -->
 <!-- Self-hosted: this library is in the critical path of every export and of
      reading every CRISPOR file. A third-party CDN that is slow, blocked by a
      university proxy or gone would silently cost the site both. vendor/ holds

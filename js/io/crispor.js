@@ -12,14 +12,54 @@ import {renderFinal} from "../ui/render.js";
 import {SORT} from "../ui/sort.js";
 import {showClear} from "../ui/dropzone.js";
 
+/* THE WORKBOOK READER IS NOT THE WORKBOOK WRITER, and that is the point.
+ *
+ * vendor/xlsx.bundle.js is xlsx-js-style 1.2.0 - SheetJS 0.18.5 with cell
+ * styling added on write - and 0.18.5 carries CVE-2023-30533, prototype
+ * pollution reached by "reading specially crafted files", and CVE-2024-22363,
+ * a ReDoS. SheetJS's own advisory for the first says exporting is unaffected.
+ * Raised by an outside review.
+ * This site writes four workbooks out of data it computed itself and reads
+ * exactly one file that somebody else made - this one. So the fork keeps the
+ * writing, where its styling is the reason it is here and the known flaws are
+ * not, and vendor/xlsx-read.js - SheetJS CE 0.20.3, past both fixes - does
+ * the reading. Nothing untrusted goes through 0.18.5 any more.
+ *
+ * Loaded on demand rather than in <head>: it is 954 kB, and the ordinary path
+ * through this function never touches it. CRISPOR's tables arrive as text and
+ * leave by the return below; only a file whose first bytes say it really is a
+ * workbook pays for the parser. The promise is kept so a second workbook does
+ * not fetch it twice, and window.XLSX is put back afterwards because the
+ * build's last line sets it when nothing else has - true in a test page, not
+ * here, and not something to depend on either way. */
+let readLib=null, readLoad=null;
+export function xlsxReader(){
+  if(readLib) return Promise.resolve(readLib);
+  if(readLoad) return readLoad;
+  readLoad=new Promise((resolve,reject)=>{
+    const prev=window.XLSX;
+    const done=()=>{ if(prev!==undefined) window.XLSX=prev; };
+    const s=document.createElement("script");
+    s.src="vendor/xlsx-read.js";
+    s.onload=()=>{ done(); readLib=window.__xlsxReadLib||null;
+      readLib?resolve(readLib)
+             :reject(new Error("vendor/xlsx-read.js exposed no library")); };
+    s.onerror=()=>{ done(); readLoad=null;
+      reject(new Error("vendor/xlsx-read.js could not be loaded")); };
+    document.head.appendChild(s);
+  });
+  return readLoad;
+}
+
 export async function fileToText(file){
   const buf=await file.arrayBuffer();
   const u=new Uint8Array(buf.slice(0,8));
   const isZip=u[0]===0x50&&u[1]===0x4B;                                // .xlsx
   const isOle=u[0]===0xD0&&u[1]===0xCF&&u[2]===0x11&&u[3]===0xE0;      // legacy .xls
   if(isZip||isOle){
-    const wb=XLSX.read(buf,{type:"array"});
-    return XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]],{FS:"\t"});
+    const X=await xlsxReader();
+    const wb=X.read(buf,{type:"array"});
+    return X.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]],{FS:"\t"});
   }
   return new TextDecoder("utf-8").decode(buf);
 }
