@@ -44,6 +44,7 @@ import {join} from "node:path";
    a second copy of it anywhere in the repository. */
 import {HOME} from "../js/core/site.js";
 import {shipped} from "./shipping.mjs";
+import {pathToFileURL} from "node:url";
 
 const HOST = "ftp.cluster129.hosting.ovh.net";
 const USER = "crisprc";
@@ -124,7 +125,31 @@ function sftp(lines, password) {
     console.log("\n  Windows: sftp will ask for the password below.\n");
   }
 
+  /* BatchMode=no, and BEFORE -b, which is not a style choice.
+     sftp -b appends -obatchmode yes to the ssh command line at the position
+     where -b appears, and BatchMode=yes is what turns OFF every password
+     prompt - the terminal one this script promises Windows users, and
+     SSH_ASKPASS with it. So this script could never have authenticated by
+     password on either platform; it was only ever going to work against a
+     host that takes a key. Raised by an outside review and then measured
+     here, because the fix depends on two behaviours that are easy to assume
+     the wrong way round:
+       sftp -S <echo> -b f -o BatchMode=no u@h  ->  -obatchmode yes -o BatchMode=no
+       sftp -S <echo> -o BatchMode=no -b f u@h  ->  -o BatchMode=no -obatchmode yes
+       ssh -G -o BatchMode=no -o BatchMode=yes  ->  batchmode no
+       ssh -G -o BatchMode=yes -o BatchMode=no  ->  batchmode yes
+     The first -o wins, so ours has to come first. OpenSSH 9.6p1.
+     Then run end to end against a real sshd with password authentication and
+     this same SSH_ASKPASS helper, which is the only way to be sure, since
+     every step above is about a prompt that never appears:
+       as written, no override   ->  Permission denied (publickey,password,
+                                     keyboard-interactive), exit 255
+       -o BatchMode=no before -b ->  file transferred, exit 0
+       -o BatchMode=no after -b  ->  Permission denied, exit 255
+     -b is kept: it is what makes sftp stop at the first failed command
+     instead of carrying on through the rest of the upload. */
   const r = spawnSync("sftp", [
+    "-o", "BatchMode=no",
     "-o", "StrictHostKeyChecking=accept-new",
     "-b", batch, `${USER}@${HOST}`
   ], {stdio: "inherit", env});
@@ -134,7 +159,53 @@ function sftp(lines, password) {
   if (r.status !== 0) die(`sftp exited ${r.status}. Nothing further was done.`);
 }
 
-/* ---------- main ---------- */
+/* THE ORDER OF THE BATCH, which is the only thing standing between an
+ * unpublished site and the open internet, and which was wrong.
+ *
+ * The files went up first and the gate last. The docblock at the top of this
+ * file says it plainly - "the first file written into www/ is live to the
+ * whole internet" - and then the code wrote all 78 of them before the
+ * .htaccess that was supposed to be covering them. On a first deploy that is
+ * the entire upload, over a domain that already resolves. Raised by an
+ * outside review.
+ *
+ * Gating:  .htpasswd, then .htaccess, then the files. The password file goes
+ *          first so there is no moment where .htaccess names an AuthUserFile
+ *          that does not exist yet, which is a 500 rather than a hole, but a
+ *          needless one.
+ * Going public: the files, then .htpasswd, then .htaccess. Removing the
+ *          password file while the gate still stands means requests get a
+ *          500 for an instant; removing the gate first would leave .htpasswd
+ *          readable at a known path for that same instant, on a server whose
+ *          handling of dot-ht files this script does not control. A moment of
+ *          500 is recoverable, a leaked hash is not.
+ * Pure, and exported, so tools/test.mjs can assert the order rather than
+ * trust this comment. */
+export function plan({files, dirs, go, lock, htaccess, htpasswd: htpw}) {
+  const L = [];
+  const upload = () => {
+    if (lock) return;
+    for (const d of dirs) L.push(`-mkdir ${ROOT}/${d}`);
+    for (const f of files) L.push(`put ${f} ${ROOT}/${f}`);
+  };
+  if (go) {
+    upload();
+    /* The leading - lets it pass when they are already gone. */
+    L.push(`-rm ${ROOT}/.htpasswd`, `-rm ${ROOT}/.htaccess`);
+  } else {
+    L.push(`put ${htpw} ${ROOT}/.htpasswd`, `put ${htaccess} ${ROOT}/.htaccess`);
+    upload();
+  }
+  return L;
+}
+
+/* ---------- main ----------
+ *
+ * Behind a run-directly guard, so that importing this file - which
+ * tools/test.mjs does, to assert the order plan() produces - cannot deploy
+ * anything. Same spelling as tools/stamp.mjs, and for the same reason:
+ * `file://` + process.argv[1] is wrong on Windows. */
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
 
 const files = shipped(die);
 const dirs  = [...new Set(files.filter(f => f.includes("/"))
@@ -148,25 +219,14 @@ if (DRY) {
 }
 
 const s = secrets();
-const lines = [];
-
-if (!LOCK) {
-  for (const d of dirs) lines.push(`-mkdir ${ROOT}/${d}`);
-  for (const f of files) lines.push(`put ${f} ${ROOT}/${f}`);
-}
-
 const tmp = mkdtempSync(join(tmpdir(), "gate-"));
-if (GO) {
-  /* Deleting both is what publishes the site. Done last, after the files are
-     in place, so there is never a moment where an open door shows a half
-     deploy. The leading - lets it pass when they are already gone. */
-  lines.push(`-rm ${ROOT}/.htaccess`, `-rm ${ROOT}/.htpasswd`);
-} else {
+if (!GO) {
   writeFileSync(join(tmp, "htaccess"), HTACCESS(s.GATE_USER));
   writeFileSync(join(tmp, "htpasswd"), htpasswd(s.GATE_USER, s.GATE_PASSWORD));
-  lines.push(`put ${join(tmp, "htaccess")} ${ROOT}/.htaccess`,
-             `put ${join(tmp, "htpasswd")} ${ROOT}/.htpasswd`);
 }
+const lines = plan({files, dirs, go: GO, lock: LOCK,
+                    htaccess: join(tmp, "htaccess"),
+                    htpasswd: join(tmp, "htpasswd")});
 
 console.log(`\n  ${LOCK ? "gate only" : files.length + " files"} -> ${USER}@${HOST}:${ROOT}`);
 sftp(lines, s.SFTP_PASSWORD);
@@ -176,3 +236,5 @@ console.log(GO
   ? `\n  Done. The gate is gone: ${HOME} is PUBLIC.\n`
   : `\n  Done. ${HOME} asks for a password (user ${s.GATE_USER}).\n` +
     "  `node tools/deploy.mjs --go` is what makes it public.\n");
+
+}

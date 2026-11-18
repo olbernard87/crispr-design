@@ -10031,6 +10031,68 @@ G("the copy button comes back in the language it is wearing now");
      btn.textContent==="Copy table",btn.textContent);
 }
 
+G("the deploy puts the gate up before it puts the site up");
+/* Raised by an outside review. tools/deploy.mjs uploaded all 78 files and
+ * THEN the .htaccess that was supposed to be covering them, over a domain
+ * that already resolves - so on a first deploy the whole site was public for
+ * the length of the upload. The file's own docblock says "the first file
+ * written into www/ is live to the whole internet" and the code did it
+ * anyway, which is why the order is asserted here rather than described
+ * there. plan() is pure and exported for exactly this. */
+{
+  const {plan}=await import("./deploy.mjs");
+  const files=["index.html","js/app.js","data/forecast-theta.json"];
+  const dirs=["data","js"];
+  const g={htaccess:"/tmp/g/htaccess",htpasswd:"/tmp/g/htpasswd"};
+  const first=L=>L.findIndex(l=>/\.htaccess$/.test(l));
+  const firstPut=L=>L.findIndex(l=>/^put /.test(l)&&!/\.ht(access|passwd)$/.test(l));
+  {
+    const L=plan({files,dirs,go:false,lock:false,...g});
+    ok("gating: nothing of the site is written before the gate is",
+       first(L)<firstPut(L)&&first(L)>=0&&firstPut(L)>=0,L.slice(0,4));
+    ok("...and the password file lands before the .htaccess that names it",
+       L.findIndex(l=>/\.htpasswd$/.test(l))<first(L),L.slice(0,3));
+    ok("...and every shipped file is still in the batch",
+       files.every(f=>L.includes(`put ${f} /home/crisprc/www/${f}`)),L.length);
+    ok("...with its directory made first",
+       L.indexOf("-mkdir /home/crisprc/www/js")<L.indexOf("put js/app.js /home/crisprc/www/js/app.js"));
+  }
+  {
+    const L=plan({files,dirs,go:true,lock:false,...g});
+    ok("going public: the files are all in place before the gate comes down",
+       L.filter(l=>/^put /.test(l)).length===files.length
+       &&L.findIndex(l=>/^-rm /.test(l))>L.map(l=>/^put /.test(l)).lastIndexOf(true),L.slice(-3));
+    ok("...and the password file is removed before the gate, not after it",
+       L.indexOf("-rm /home/crisprc/www/.htpasswd")
+         <L.indexOf("-rm /home/crisprc/www/.htaccess"),L.slice(-2));
+    ok("...and no gate file is uploaded on the run that removes it",
+       !L.some(l=>/^put .*\.ht(access|passwd)$/.test(l)),L.filter(l=>/\.ht/.test(l)));
+  }
+  {
+    const L=plan({files,dirs,go:false,lock:true,...g});
+    ok("--lock writes the gate and nothing else",
+       L.length===2&&L.every(l=>/\.ht(access|passwd)$/.test(l)),L);
+  }
+  /* And the authentication, which could never have worked. sftp -b appends
+     -obatchmode yes at the position -b sits in, BatchMode=yes turns off every
+     password prompt including SSH_ASKPASS, and the FIRST -o wins. Measured on
+     OpenSSH 9.6p1 with a stub ssh:
+       sftp -S <echo> -b f -o BatchMode=no u@h -> -obatchmode yes -o BatchMode=no
+       sftp -S <echo> -o BatchMode=no -b f u@h -> -o BatchMode=no -obatchmode yes
+     So the override has to be argued BEFORE -b, and the assertion is about
+     that order rather than about the flag being present somewhere. */
+  const dep=readFileSync("tools/deploy.mjs","utf8");
+  const argv=(dep.match(/spawnSync\("sftp",\s*\[([\s\S]*?)\]/)||["",""])[1];
+  ok("the sftp call argues BatchMode=no",/"BatchMode=no"/.test(argv),argv);
+  ok("...before -b, because the first -o is the one that wins",
+     argv.indexOf('"BatchMode=no"')<argv.indexOf('"-b"'),argv);
+  ok("...and keeps -b, which is what stops the upload at the first failure",
+     /"-b"/.test(argv),argv);
+  /* Importing the deploy must not deploy. */
+  ok("the deploy only runs when it is run",
+     /import\.meta\.url === pathToFileURL\(process\.argv\[1\]\)\.href/.test(dep),"");
+}
+
 G("a file read that has been superseded does not get to land");
 /* Found by an outside review. loadCrisporFile awaited the file and then wrote
  * what it read into S, with nothing between the two moments to say the slot
