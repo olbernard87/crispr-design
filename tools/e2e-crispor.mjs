@@ -214,6 +214,66 @@ add("a loaded Guides file reaches the paste box and is named",
 add("...and a redraw of the panel keeps BOTH, not the name alone",
     redrawn.box===redrawn.before.box&&redrawn.same&&redrawn.shown,redrawn);
 
+/* A read that has been superseded must not land.
+ *
+ * Found by an outside review: loadCrisporFile awaited the file and then wrote
+ * what it read into S, with nothing in between to say the slot had moved on.
+ * Dropping a large file and then a small one committed the LARGE one, because
+ * its read finished last - the reader watched the page replace their
+ * correction with the thing they had just corrected. Pressing the remove
+ * control during a read undid the removal the same way.
+ *
+ * Driven here rather than asserted on the source because the defect is an
+ * ORDER OF COMPLETIONS, which only a real event loop has. The delay is put on
+ * File.arrayBuffer so the race is decided rather than hoped for: the first
+ * file resolves 300 ms late, the second at once. Both halves are checked -
+ * that the second file wins, and that the first file's text never reaches the
+ * box - because a name without its table is the stale-name bug over again. */
+{
+  const SLOW=REAL, FAST=REAL.replace("chr1:2300","chr1:9999");
+  const race=await pg.evaluate(async ({slow,fast})=>{
+    const $=id=>document.getElementById(id);
+    const orig=File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer=function(){
+      const self=this;
+      return new Promise(r=>setTimeout(()=>r(orig.call(self)),
+                                       /SLOW/.test(self.name)?300:0));
+    };
+    const drop=(text,name)=>{
+      const dt=new DataTransfer(); dt.items.add(new File([text],name,{type:"text/plain"}));
+      const inp=$("crisporFile"); inp.files=dt.files;
+      inp.dispatchEvent(new Event("change",{bubbles:true}));
+    };
+    drop(slow,"SLOW_guides.tsv");
+    drop(fast,"FAST_guides.tsv");
+    await new Promise(r=>setTimeout(r,900));
+    const out={name:($("guidesFileName").textContent||"").trim(),
+               box:$("crisporIn").value,
+               raw:(window.__crisprDesign.S.guidesRaw||"")};
+    /* And the remove control, pressed while a read is in flight. */
+    drop(slow,"SLOW_guides.tsv");
+    await new Promise(r=>setTimeout(r,30));
+    $("clrGuides").click();
+    await new Promise(r=>setTimeout(r,900));
+    out.afterRemove={name:($("guidesFileName").textContent||"").trim(),
+                     shown:!$("guidesFileName").hidden,
+                     box:$("crisporIn").value.length,
+                     raw:(window.__crisprDesign.S.guidesRaw||"").length};
+    File.prototype.arrayBuffer=orig;
+    return out;
+  },{slow:SLOW,fast:FAST});
+  add("the second file dropped is the one that is named, not the slower first",
+      /FAST_guides\.tsv/.test(race.name)&&!/SLOW/.test(race.name),race.name);
+  add("...and the table shown is that file's, not the one it replaced",
+      /chr1:9999/.test(race.box)&&!/chr1:2300\t/.test(race.box),race.box.slice(0,120));
+  add("...in the state the ranking reads, not only in the box",
+      /chr1:9999/.test(race.raw)&&!/chr1:2300\t/.test(race.raw),race.raw.slice(0,120));
+  add("removing a file during its read is not undone when the read finishes",
+      race.afterRemove.name===""&&!race.afterRemove.shown,race.afterRemove);
+  add("...and the table goes with the name, both in the box and in the state",
+      race.afterRemove.box===0&&race.afterRemove.raw===0,race.afterRemove);
+}
+
 /* The positive control: the fix must not have made step 4 harder to satisfy. */
 const good=await rank(REAL);
 add("a genuine CRISPOR table still ranks",good.ranked>0,good);

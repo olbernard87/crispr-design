@@ -4,7 +4,7 @@ import {SITE} from "../core/site.js";
 export const ownExport=t=>ownExportRaw(t,SITE);
 import {$, say, setStep} from "../core/dom.js";
 import {F, coord} from "../core/i18n.js";
-import {S} from "../core/state.js";
+import {S, ioEpoch, ioInvalidate} from "../core/state.js";
 import {NUC} from "../bio/nucleases.js";
 import {syncHandoffFields} from "../ui/handoff.js";
 import {CFD_MIN, TIER_NOISE, scoreSet, setAside} from "../bio/score.js";
@@ -32,9 +32,16 @@ export async function fileToText(file){
    Now both files are loaded, their names are shown, and the user presses the
    button when the inputs are the ones they meant. */
 export async function loadCrisporFile(file){
+  /* Taken BEFORE the read and checked after it: see ioEpoch in
+     js/core/state.js for the three ways the slot can have moved on while the
+     file was being read. Invalidating first is what makes a second drop
+     supersede the first rather than race it. */
+  ioInvalidate("guides");
+  const epoch=ioEpoch("guides");
   try{
     say("st4",(fr)=>F().reading(file.name));
     const txt=await fileToText(file);
+    if(epoch!==ioEpoch("guides")) return;
     /* Rejected before it reaches the textarea: dropping it there would leave
        the wrong table sitting in the box, ready to be parsed by hand. */
     if(ownExport(txt)){ say("st4",(fr)=>F().ownExport(file.name),true); return; }
@@ -97,9 +104,12 @@ function metaProblem(meta){
 }
 
 export async function loadOfftargetFile(file){
+  ioInvalidate("offt");
+  const epoch=ioEpoch("offt");
   try{
     say("st4",(fr)=>F().reading(file.name));
     const txt=await fileToText(file);
+    if(epoch!==ioEpoch("offt")) return;
     const lines=txt.split(/\r?\n/);
     const bad=metaProblem(readMeta(lines));
     if(bad){ say("st4",(fr)=>bad,true); return; }

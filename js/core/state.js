@@ -4,7 +4,28 @@
    exonMin: the CFD floor the reader chose for exonic off-targets, or null for
    "the default". Null rather than the number, so the default has exactly one
    home - EXON_CFD_MIN in js/bio/crispor-rows.js - and cannot drift from it. */
-export const S={lang:"fr",cfg:null,busy:false,tx:[],src:null,srcAsked:null,ref:null,exons:[],exon:null,seq:null,seqStart:0,guides:[],final:[],exonMin:null,primerNM:null,fetched:null};
+export const S={lang:"fr",cfg:null,busy:false,tx:[],src:null,srcAsked:null,ref:null,exons:[],exon:null,seq:null,seqStart:0,guides:[],final:[],exonMin:null,primerNM:null,fetched:null,ioEpoch:{guides:0,offt:0}};
+
+/* WHICH READ a loaded-file slot may still be written by.
+ *
+ * js/io/crispor.js awaits the file, then writes what it read into S. Between
+ * those two moments the reader can drop a second file, press the slot's
+ * remove control, or change gene or exon - and the write still lands, because
+ * nothing had told it the question had moved on. Three real outcomes, all of
+ * them silent: two drops in a row commit whichever read finished LAST, which
+ * on a large file followed by a small one is the file the reader replaced; a
+ * remove is undone a moment after it is pressed; and a file read against one
+ * exon is committed against another. Found by an outside review.
+ *
+ * Per slot rather than one counter for the page: dropping the Guides file and
+ * then the Off-targets file is the normal way to use the step, and must not
+ * cancel the first read. Passing no slot invalidates both, which is what a
+ * change of gene or exon means. */
+export const ioEpoch=slot=>S.ioEpoch[slot];
+export const ioInvalidate=slot=>{
+  if(slot) S.ioEpoch[slot]++;
+  else for(const k of Object.keys(S.ioEpoch)) S.ioEpoch[k]++;
+};
 
 /* Has the off-target assessment HAPPENED, as opposed to having produced
    nothing?

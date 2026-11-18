@@ -5,7 +5,7 @@ import {NUCLEASES, dedupeSites, gates, scanPAM} from "./bio/nucleases.js";
 import {baeOOF} from "./bio/seq.js";
 import {$, needGene, say, setStep, today} from "./core/dom.js";
 import {F} from "./core/i18n.js";
-import {S} from "./core/state.js";
+import {S, ioInvalidate} from "./core/state.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "./data/ucsc.js";
 import {applyDomains, fetchDomains} from "./data/uniprot.js";
 import {annotate, fetchContext} from "./data/variants.js";
@@ -56,6 +56,8 @@ function clearGeneModel(){
      renderCrispor's guard fires first, which puts it one successful render
      away from printing "Chargé : guides_<other gene>.xls". */
   S.guidesRaw=null; S.offt=null; S.fileGuides=null; S.fileOfft=null; S.ctx=null;
+  /* And a read still in flight must not land in the slot it just emptied. */
+  ioInvalidate();
   /* The guide chosen for the order belongs to the gene it was chosen in. */
   S.pick=null;
   SORT.guide=null; SORT.final=null;
@@ -218,6 +220,7 @@ export async function chooseExon(n){
      the claim that it is loaded. */
   S.guides=[];S.final=[];S.seq=null;S.seqStart=0;S.ctx=null;S.nucScan=null;
   S.offt=null;S.guidesRaw=null;S.fileGuides=null;S.fileOfft=null;
+  ioInvalidate();
     S.pick=null;
   SORT.guide=null;SORT.final=null;
   /* Five panels, five owners - the same rule clearGeneModel follows, and for

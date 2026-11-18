@@ -10031,5 +10031,63 @@ G("the copy button comes back in the language it is wearing now");
      btn.textContent==="Copy table",btn.textContent);
 }
 
+G("a file read that has been superseded does not get to land");
+/* Found by an outside review. loadCrisporFile awaited the file and then wrote
+ * what it read into S, with nothing between the two moments to say the slot
+ * had moved on. Three outcomes, all silent: two drops in a row commit
+ * whichever read finished last - a large file followed by a small one commits
+ * the one the reader replaced; pressing the slot's remove control is undone a
+ * moment later; and a file read against one exon lands against another.
+ * The mechanism is asserted here; tools/e2e-crispor.mjs drives the race in a
+ * real browser, which is the only place the ordering is real. */
+{
+  const {S,ioEpoch,ioInvalidate}=await import("../js/core/state.js");
+  const before={guides:ioEpoch("guides"),offt:ioEpoch("offt")};
+  ioInvalidate("guides");
+  ok("invalidating one slot moves that slot",ioEpoch("guides")===before.guides+1);
+  ok("...and leaves the other alone, because loading both is the normal path",
+     ioEpoch("offt")===before.offt,{offt:ioEpoch("offt"),was:before.offt});
+  const mid={guides:ioEpoch("guides"),offt:ioEpoch("offt")};
+  ioInvalidate();
+  ok("...while invalidating nothing in particular moves both, which is what a"
+     +" change of gene or exon means",
+     ioEpoch("guides")===mid.guides+1&&ioEpoch("offt")===mid.offt+1,
+     {guides:ioEpoch("guides"),offt:ioEpoch("offt")});
+  ok("the counters live in S, so the reset paths can reach them",
+     !!S.ioEpoch&&typeof S.ioEpoch.guides==="number"&&typeof S.ioEpoch.offt==="number",
+     S.ioEpoch);
+  /* The shape, stated rather than the instance: a loader that awaits a file
+     must take its epoch before the await and refuse to write if it moved.
+     Checked on the source because the defect is an ORDER of statements. */
+  const io=readFileSync("js/io/crispor.js","utf8");
+  for(const [fn,slot] of [["loadCrisporFile","guides"],["loadOfftargetFile","offt"]]){
+    const body=(io.split("export async function "+fn)[1]||"").split("\nexport ")[0];
+    ok(`${fn} takes its epoch before it awaits the file`,
+       body.indexOf(`const epoch=ioEpoch("${slot}")`)>=0
+       &&body.indexOf(`const epoch=ioEpoch("${slot}")`)<body.indexOf("await fileToText"),"");
+    ok(`...and refuses to write when it moved`,
+       body.indexOf(`if(epoch!==ioEpoch("${slot}"))`)>body.indexOf("await fileToText"),"");
+    /* Every write into S has to be on the far side of that check, or the
+       guard is decoration. */
+    const guard=body.indexOf(`if(epoch!==ioEpoch("${slot}"))`);
+    const writes=[...body.matchAll(/\bS\.(fileGuides|guidesRaw|fileOfft|offt)\s*=/g)]
+      .map(m=>m.index).filter(i=>i<guard);
+    ok(`...before any state the read would overwrite`,writes.length===0,writes);
+    /* And the invalidate that makes a second drop supersede the first rather
+       than race it. */
+    ok(`...and a new read supersedes the one before it`,
+       body.indexOf(`ioInvalidate("${slot}")`)>=0
+       &&body.indexOf(`ioInvalidate("${slot}")`)<body.indexOf(`const epoch=ioEpoch("${slot}")`),"");
+  }
+  /* The three callers that empty a slot must say so, or a read in flight
+     refills what they just cleared. */
+  const flow=readFileSync("js/flow.js","utf8"), render=readFileSync("js/ui/render.js","utf8");
+  ok("both reset paths in flow.js invalidate the slots they empty",
+     (flow.match(/ioInvalidate\(\)/g)||[]).length===2,
+     (flow.match(/ioInvalidate\(\)/g)||[]).length);
+  ok("...and the remove control invalidates the one slot it empties",
+     /ioInvalidate\(kind==="guides"\?"guides":"offt"\)/.test(render),"");
+}
+
 console.log(`\n${p}/${n} passed`);
 process.exit(p===n?0:1);

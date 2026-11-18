@@ -15,7 +15,7 @@ import {GC_COMFORT, GC_SEVERE, NUC, T_RUN_FAIL, T_RUN_WARN, crisporUrl} from "..
 import {appliesTo, forecastScanned} from "../bio/forecast.js";
 import {$, copy, esc, say} from "../core/dom.js";
 import {F, L, coord, exonWords, sE, sF} from "../core/i18n.js";
-import {S} from "../core/state.js";
+import {S, ioInvalidate} from "../core/state.js";
 import {SEED_NT, chips as ctxChips} from "../data/variants.js";
 import {renderMap} from "./map.js";
 import {SORT, sortHint, sortRows, th} from "./sort.js";
@@ -461,6 +461,9 @@ export function renderCrispor(){
      leaving it on screen would be the same lie as the stale name this change
      also fixes: the page showing a result whose input is gone. */
   const forget=(kind)=>{
+    /* A read in flight for this slot must not undo the removal a moment
+       after it is pressed. */
+    ioInvalidate(kind==="guides"?"guides":"offt");
     if(kind==="guides"){ S.fileGuides=null; S.guidesRaw=null; if($("crisporIn")) $("crisporIn").value=""; }
     else { S.fileOfft=null; S.offt=null; }
     S.final=[]; SORT.final=null;
