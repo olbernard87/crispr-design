@@ -10295,14 +10295,67 @@ G("the deploy puts the gate up before it puts the site up");
   }
   {
     const L=plan({files,dirs,go:true,lock:false,...g});
+    const site=l=>/^put /.test(l)&&!/\.ht(access|passwd)$/.test(l);
     ok("going public: the files are all in place before the gate comes down",
-       L.filter(l=>/^put /.test(l)).length===files.length
-       &&L.findIndex(l=>/^-rm /.test(l))>L.map(l=>/^put /.test(l)).lastIndexOf(true),L.slice(-3));
-    ok("...and the password file is removed before the gate, not after it",
+       L.filter(site).length===files.length
+       &&L.findIndex(l=>/^-rm /.test(l))>L.map(site).lastIndexOf(true),L.slice(-3));
+    /* The gate is now REPLACED rather than deleted, because the same file
+       carries the cache rules and a public site without an .htaccess gets no
+       Cache-Control at all. The ordering rule is untouched: the password file
+       goes first, so the instant between the two is a 500 and not a readable
+       hash at a known path. */
+    ok("...and the password file goes before the gate comes down, not after",
        L.indexOf("-rm /home/crisprc/www/.htpasswd")
-         <L.indexOf("-rm /home/crisprc/www/.htaccess"),L.slice(-2));
-    ok("...and no gate file is uploaded on the run that removes it",
-       !L.some(l=>/^put .*\.ht(access|passwd)$/.test(l)),L.filter(l=>/\.ht/.test(l)));
+         <L.findIndex(l=>/^put .*\.htaccess$/.test(l)),L.slice(-2));
+    ok("...and the site is never left with no .htaccess at all",
+       !L.includes("-rm /home/crisprc/www/.htaccess")
+       &&L.some(l=>/^put .*\.htaccess$/.test(l)),L.filter(l=>/\.ht/.test(l)));
+    ok("...and no password file is uploaded on the run that takes the gate down",
+       !L.some(l=>/^put .*\.htpasswd$/.test(l)),L.filter(l=>/\.ht/.test(l)));
+  }
+  /* WHAT the two bodies carry. The gate was the only thing this file ever
+     wrote, so a public deploy sent no Cache-Control at all and left browsers
+     to heuristic caching - the mixed-build case: 48 ES modules, each cached
+     under its own URL, one revalidated and another served stale, and the
+     build stamp on the page then describes only part of the code that
+     produced a result. */
+  {
+    const {htaccessBody}=await import("./deploy.mjs");
+    const {HASHED}=await import("./shipping.mjs");
+    const pub=htaccessBody(null), gate=htaccessBody("someone");
+    const auth=/AuthType Basic|Require valid-user/;
+    ok("the public .htaccess asks for no password",!auth.test(pub),pub.slice(0,60));
+    ok("...and the gated one does",auth.test(gate));
+    for(const [who,body] of [["public",pub],["gated",gate]])
+      ok(`the ${who} .htaccess makes the browser revalidate`,
+         /Cache-Control "no-cache, must-revalidate"/.test(body),body.slice(0,160));
+    /* The set that must revalidate is not a list typed here: it is the set
+       the build stamp covers, read from tools/shipping.mjs. If a new kind of
+       file starts changing results, it enters the stamp and this rule at the
+       same moment, instead of being remembered in one place and forgotten in
+       the other. */
+    /* Read by walking back from the directive to the pattern above it,
+       rather than with one regex over escaped Apache syntax: the escaping is
+       where the first attempt at this assertion went wrong, and an assertion
+       that fails for its own reasons teaches nothing. */
+    const extsOf=(body,directive)=>{
+      const rows=body.split("\n");
+      const i=rows.findIndex(l=>l.includes(directive));
+      if(i<1) return [];
+      const fm=rows.slice(0,i).reverse().find(l=>/<FilesMatch/.test(l))||"";
+      return ((fm.match(/\(([^)]+)\)/)||[,""])[1]).split("|").filter(Boolean).sort();
+    };
+    const exts=extsOf(pub,"no-cache, must-revalidate");
+    ok("...and what it revalidates is exactly what the build stamp covers",
+       exts.length>0&&exts.join(",")===[...HASHED].sort().join(","),
+       [exts,[...HASHED].sort()]);
+    /* A year of immutable caching is right for a file whose content cannot
+       change without its name changing, and wrong for everything else. */
+    const imm=extsOf(pub,"max-age=31536000, immutable");
+    ok("...and the only thing cached for a year is the fonts",
+       imm.join(",")==="woff2",imm);
+    ok("...with the preview held to the same cache rules as the public site",
+       gate.includes(pub.split("# If mod_headers")[0].trim()),gate.slice(0,120));
   }
   {
     const L=plan({files,dirs,go:false,lock:true,...g});

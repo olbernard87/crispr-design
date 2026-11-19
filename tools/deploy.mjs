@@ -66,16 +66,53 @@ const die = m => { console.error("\n  " + m + "\n"); process.exit(1); };
 
 /* ---------- the preview gate ---------- */
 
-const HTACCESS = user => [
-  "# Written by tools/deploy.mjs. The site is not public yet: this asks for a",
-  "# password over the whole tree. `node tools/deploy.mjs --go` deletes it.",
-  "AuthType Basic",
-  `AuthName "crispr-design - preview"`,
-  `AuthUserFile ${ROOT}/.htpasswd`,
-  "Require valid-user",
-  "",
-  `# user: ${user}`,
-  ""].join("\n");
+/* The cache rules, which belong to the PUBLIC site as much as to the gated
+   one - so they live in both bodies, and --go replaces .htaccess instead of
+   deleting it.
+   Why they matter here: the site is a graph of ES modules, and a browser
+   caches each module under its own URL. Revalidate one and serve another from
+   cache and the page runs a MIXED build - the stamp it prints then describes
+   only part of the code that produced a result, which is the single thing
+   that stamp exists to rule out. Without this file Apache sends no
+   Cache-Control at all and browsers fall back to heuristic caching, which is
+   how a reader ends up on last week's code with nothing to tell them.
+   no-cache is not "do not store": it is "ask before reusing", and the answer
+   is a 304 of a few hundred bytes. */
+const CACHE = [
+  "# Written by tools/deploy.mjs.",
+  "<IfModule mod_headers.c>",
+  "  # Everything whose content can change a result: revalidated every load.",
+  "  <FilesMatch \"\\.(html|js|css|json)$\">",
+  "    Header set Cache-Control \"no-cache, must-revalidate\"",
+  "  </FilesMatch>",
+  "  # Fonts carry their content in their name and never change silently.",
+  "  <FilesMatch \"\\.(woff2)$\">",
+  "    Header set Cache-Control \"public, max-age=31536000, immutable\"",
+  "  </FilesMatch>",
+  "</IfModule>",
+  "# If mod_headers is missing, the block above is skipped in silence and the",
+  "# server goes back to heuristic caching. That case is not left unanswered:",
+  "# js/app.js re-reads js/version.js on load and whenever the tab returns to",
+  "# the foreground, and tells the reader on screen when the build running is",
+  "# no longer the one being served. It does not depend on this file.",
+  ""];
+
+/* user set -> the preview gate on top of the cache rules; user null -> the
+   public body, which is the cache rules alone. Exported so tools/test.mjs can
+   assert what each one contains rather than trust this comment. */
+export const htaccessBody = user => (user
+  ? CACHE.concat([
+      "# The site is not public yet: this asks for a password over the whole",
+      "# tree. `node tools/deploy.mjs --go` replaces this file with the same",
+      "# cache rules and no password.",
+      "AuthType Basic",
+      `AuthName "crispr-design - preview"`,
+      `AuthUserFile ${ROOT}/.htpasswd`,
+      "Require valid-user",
+      "",
+      `# user: ${user}`,
+      ""])
+  : CACHE).join("\n");
 
 /* {SHA} is htpasswd's -s format: Apache has read it for twenty years and it
    needs no apr1 implementation here. It is a gate on an unpublished site, not
@@ -179,6 +216,11 @@ function sftp(lines, password) {
  *          readable at a known path for that same instant, on a server whose
  *          handling of dot-ht files this script does not control. A moment of
  *          500 is recoverable, a leaked hash is not.
+ *          The gate is now REPLACED rather than deleted: the same file also
+ *          carries the cache rules, and a public site with no .htaccess gets
+ *          no Cache-Control at all - which is the mixed-build case. So the
+ *          last line of a --go run writes the public body over the gated one,
+ *          after the password file is gone.
  * Pure, and exported, so tools/test.mjs can assert the order rather than
  * trust this comment. */
 export function plan({files, dirs, go, lock, htaccess, htpasswd: htpw}) {
@@ -190,8 +232,8 @@ export function plan({files, dirs, go, lock, htaccess, htpasswd: htpw}) {
   };
   if (go) {
     upload();
-    /* The leading - lets it pass when they are already gone. */
-    L.push(`-rm ${ROOT}/.htpasswd`, `-rm ${ROOT}/.htaccess`);
+    /* The leading - lets it pass when it is already gone. */
+    L.push(`-rm ${ROOT}/.htpasswd`, `put ${htaccess} ${ROOT}/.htaccess`);
   } else {
     L.push(`put ${htpw} ${ROOT}/.htpasswd`, `put ${htaccess} ${ROOT}/.htaccess`);
     upload();
@@ -220,10 +262,10 @@ if (DRY) {
 
 const s = secrets();
 const tmp = mkdtempSync(join(tmpdir(), "gate-"));
-if (!GO) {
-  writeFileSync(join(tmp, "htaccess"), HTACCESS(s.GATE_USER));
-  writeFileSync(join(tmp, "htpasswd"), htpasswd(s.GATE_USER, s.GATE_PASSWORD));
-}
+/* Written on every run, gated or public: --go uploads the public body rather
+   than deleting the file. */
+writeFileSync(join(tmp, "htaccess"), htaccessBody(GO ? null : s.GATE_USER));
+if (!GO) writeFileSync(join(tmp, "htpasswd"), htpasswd(s.GATE_USER, s.GATE_PASSWORD));
 const lines = plan({files, dirs, go: GO, lock: LOCK,
                     htaccess: join(tmp, "htaccess"),
                     htpasswd: join(tmp, "htpasswd")});
