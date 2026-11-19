@@ -111,7 +111,11 @@ add("every gene field starts empty",s.empty===true,s.empty);
        Imported outside read(), which is not async. */
     let verLabel="";
     try{ verLabel=(await import("/js/io/export.js")).versionLabel(); }catch(e){}
-    const fr=Object.assign(read(),{verLabel});
+    /* What version.js itself holds, read in the same page, so the footer can
+       be checked against the values rather than against their shape. */
+    let V={};
+    try{ V=(await import("/js/version.js")).VERSION; }catch(e){}
+    const fr=Object.assign(read(),{verLabel,V});
     document.querySelector('[data-lang="en"]').click();
     await new Promise(r=>setTimeout(r,60));
     const en=read();
@@ -133,6 +137,19 @@ add("every gene field starts empty",s.empty===true,s.empty);
       /crispr-design/.test(cite.fr.ver)
         &&(/v\d+\.\d+\.\d+/.test(cite.fr.ver)||/build [0-9a-f]{10}/.test(cite.fr.ver)),
       cite.fr.ver);
+  /* ...and the three parts are the values version.js holds, not a shape that
+     resembles them. A regex like /v\d+\.\d+\.\d+/ passes on any footer,
+     including one left behind by a render that ran before the code changed,
+     which is the failure this stamp exists to make visible: on 2026-11-19 a
+     corrected sentence was read back off a tab loaded before the correction,
+     and nothing on the screen could tell the two apart. The screen is the only
+     place a reader can see which code they are looking at, so what is pinned
+     is the identity, not the format. */
+  add("...with the version, the date and the build that version.js holds",
+      !!cite.fr.V.version&&cite.fr.ver.includes(cite.fr.V.version)
+      &&!!cite.fr.V.date&&cite.fr.ver.includes(cite.fr.V.date)
+      &&!!cite.fr.V.build&&cite.fr.ver.includes(cite.fr.V.build),
+      [cite.fr.ver,cite.fr.V]);
   /* And the hash is not simply gone: a result sent to a colleague must still
      be traceable to the code that produced it. */
   add("...while the build hash stays where a result can be traced by it",

@@ -498,13 +498,24 @@ wireGeneMemory();
   const rel=VERSION.version!=="0.0.0";
   /* The citation line asks for the version to quote in a paper, and a build
      hash is not something a reader can cite - it is an internal fingerprint of
-     an unreleased working tree. A user asked for the version alone.
-     The hash is NOT lost: every exported workbook still carries
-     "v1.0.0 build xxxxxxxxxx (date)" through versionLabel(), which is where it
-     earns its keep - a sheet of results is traceable to the exact code that
-     produced it, even between releases. Before a release is tagged, the
-     footer falls back to the build, since there is no version to cite yet. */
-  const label=`crispr-design ${rel?"v"+VERSION.version:`build ${VERSION.build} · ${VERSION.date}`}`;
+     a working tree. A user asked for the version alone, and the version is
+     still what js/ui/cite.js hands over to be quoted.
+     But the version alone left a reader unable to tell a page loaded five
+     minutes ago from one loaded this morning, and on 2026-11-19 that cost a
+     real confusion: a sentence corrected and shipped was read back off a tab
+     loaded before the change, and the screen offered nothing to tell the two
+     apart. The server already sends no-store and reads from disk per request,
+     so nothing was stale but the open tab - which is exactly the case a
+     fingerprint on screen settles in one glance, and which will only get
+     commoner once a CDN sits in front of the site.
+     So the footer now carries all three: the version to cite, the date a
+     reader understands, and the hash that names the bytes. The same stamp is
+     in every exported workbook through versionLabel(), which is where it
+     earns its keep - a sheet of results traceable to the code that produced
+     it. Before a release is tagged there is no version to cite, and the date
+     and build stand alone. */
+  const stamp=`${VERSION.date} · build ${VERSION.build}`;
+  const label=`crispr-design ${rel?`v${VERSION.version} · ${stamp}`:stamp}`;
   /* One element, printed once: it is both the build stamp and the version the
      citation line asks the reader to quote. Filled here rather than written
      into the dictionary because applyLang overwrites the text of every element
