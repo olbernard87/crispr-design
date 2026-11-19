@@ -719,6 +719,17 @@ setTimeout(function(){
 </footer>
 </main>
 
+<!-- Shown only when the copy of js/version.js the server holds no longer
+     matches the one this document loaded: the tab is running code that has
+     since been replaced. Hidden by default, and left hidden whenever the
+     check cannot run, so a network outage is never dressed up as a stale
+     page. Both ids are dictionary keys, so applyLang translates the bar on a
+     language switch like everything else. -->
+<div id="stale-bar" class="stale" hidden role="status" aria-live="polite">
+  <span id="stale-msg">Une nouvelle version de l'outil est en ligne. Cette page utilise encore l'ancienne.</span>
+  <button id="stale-go" class="btn" type="button">Recharger</button>
+</div>
+
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

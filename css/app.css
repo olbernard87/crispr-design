@@ -218,6 +218,23 @@ details.more>summary:focus-visible{outline:2px solid var(--accent);outline-offse
 details.more>p{margin:9px 0 0}
 details.more>p:first-of-type{margin-top:11px}
 
+/* The staleness bar. Fixed, because what it is talking about is the whole
+   document and the reader may be scrolled anywhere in it; quiet, because this
+   is not an error - the site works, it is simply not the newest copy of it.
+   display:flex would beat the browser's own rule for the hidden attribute,
+   which is the classic way a "hidden" element ends up on screen in every
+   engine at once - but this file already answered that at the top, with the
+   global [hidden]{display:none!important} on line 8. Restating it here was
+   redundant, and the comment that justified it was wrong: removing the local
+   rule changes nothing, as a mutation showed. tools/e2e-stale.mjs asserts the
+   computed display, so the protection is pinned wherever it lives. */
+.stale{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:50;
+  display:flex;align-items:center;gap:12px;
+  max-width:min(640px,calc(100vw - 32px));
+  padding:10px 14px;border:1px solid var(--line-strong);
+  border-radius:var(--radius);background:var(--surface);color:var(--fg);
+  box-shadow:0 6px 24px rgba(2,6,24,.18);font-size:.92rem}
+
 .note{border-left:3px solid var(--accent);background:var(--accent-soft);padding:11px 14px;border-radius:0 calc(var(--radius) - 3px) calc(var(--radius) - 3px) 0;font-size:13px;margin-top:14px}
 .note.warn{border-color:var(--warn);background:var(--warn-soft)}
 .note.pass{border-color:var(--pass);background:var(--pass-soft)}

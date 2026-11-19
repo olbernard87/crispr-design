@@ -524,6 +524,60 @@ wireGeneMemory();
   const e=$("f-build");
   if(e) e.textContent=label;
 }
+
+/* Is this document still the code the server holds?
+   The stamp in the footer says WHICH build is running; this says whether that
+   build is still the current one. They answer different questions, and only
+   the second one reaches a tab that has been open since this morning - a tab
+   re-fetches nothing on its own, whatever Cache-Control the server sent, so
+   no header can reach it. That is the case that cost a real confusion on
+   2026-11-19: a corrected sentence read back off a page loaded before the
+   correction.
+   js/version.js is re-fetched with cache:"no-store" and a unique query, and
+   its build is compared with the one compiled into this graph. The file is
+   one line, so the check costs a request and nothing else.
+   What it deliberately does NOT do: claim anything when it cannot tell. A
+   failed fetch, a non-200, a body it cannot parse - all leave the bar hidden.
+   An institutional network that blocks the site, or a connection that drops,
+   must not be rendered to the reader as "your page is out of date", which
+   would be the same class of lie as an empty warning column reading as
+   "checked, clean".
+   What it CANNOT see: a mixed graph, where this file is current and another
+   module was served stale from cache. Nothing in the page can see that - the
+   build hash covers the whole tree but only one file is re-read. That case is
+   for the cache headers at deploy, not for here. */
+/* minMs is a field rather than a constant so a harness can ask the second
+   question - does a tab coming back to the foreground re-check? - without
+   waiting five minutes for it. The alternative is behaviour no test can
+   reach, which this codebase has been bitten by before. */
+const FRESH={minMs:5*60*1000, at:0};
+async function freshness(){
+  const now=Date.now();
+  /* Set before the await, not after: the load check and a tab coming back to
+     the foreground can land in the same tick, and two in flight would ask the
+     same question twice. */
+  if(now-FRESH.at<FRESH.minMs) return;
+  FRESH.at=now;
+  let txt="";
+  try{
+    const r=await fetch(`js/version.js?fresh=${now}`,{cache:"no-store"});
+    if(!r.ok) return;
+    txt=await r.text();
+  }catch(_){ return; }
+  const m=txt.match(/build:"([0-9a-f]+)"/);
+  if(!m||m[1]===VERSION.build) return;
+  const bar=$("stale-bar");
+  if(bar) bar.hidden=false;
+}
+{
+  const go=$("stale-go");
+  if(go) go.onclick=()=>location.reload();
+  freshness();
+  /* The moment that matters: a tab the reader comes back to. */
+  document.addEventListener("visibilitychange",()=>{
+    if(document.visibilityState==="visible") freshness();
+  });
+}
 /* METHOD_IDS is exposed so the browser harness can assert that every Method
    paragraph actually changes language, which the unit suite cannot see. */
 /* tableRows is here for the same reason S is: it is what the Export button
@@ -537,7 +591,7 @@ wireGeneMemory();
    thing being tested. */
 window.__crisprDesign = { S, chooseExon, runGene, designPrime, designPrimers, designQpcr,
                           designBase, designExcision, revLookup, tableRows, METHOD_IDS,
-                          renderCrispor };
+                          renderCrispor, FRESH, freshness };
 
 /* ---------- boot ---------- */
 /* This runs at line ~440 of this file, which is to say LAST - after every
