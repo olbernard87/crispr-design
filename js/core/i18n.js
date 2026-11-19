@@ -23,7 +23,7 @@ export const T={
   goRev:"Étape 2",
   t2h:"Choix de l'exon cible",t2p:"L'exon est choisi sur sa biologie, pas sur sa position. Cliquez une ligne pour forcer un autre exon que celui recommandé.",
   t3h:"Guides candidats",t3p:"Tous les PAM NGG des deux brins, filtrés par les critères éliminatoires calculables sans génome. La spécificité off-target n'est pas encore évaluée : c'est l'étape 4 qui s'en charge. Un pré-contrôle UCSC signale seulement, ici, les guides dont le protospacer n'est pas unique dans le génome ; il ne couvre que les nucléases NGG.",
-  t4h:"Off-targets — passage par CRISPOR",t4p:"Aucun navigateur ne peut chercher les off-targets sur un génome entier. Collez la séquence dans CRISPOR, puis ramenez son tableau ici.",
+  t4h:"Off-targets — passage par CRISPOR",t4p:"Chercher les off-targets demande un alignement sur le génome entier, ce qu'aucun navigateur ne peut faire. Cette étape passe donc par CRISPOR et revient avec son tableau.",
   t5h:"Classement final",t5p:"Les critères éliminatoires écartent, le score classe ce qui reste.",
   dlXlsx:"Télécharger le fichier Excel",cpTsv:"Copier le tableau",
   f:{searching:"Recherche du gène…",tracks:"Lecture des transcrits…",seq:"Récupération de la séquence…",scan:"Scan des PAM…",
@@ -78,7 +78,7 @@ export const T={
 
   t2h:"Target exon",t2p:"The exon is chosen on its biology, not its position. Click a row to override the recommendation.",
   t3h:"Candidate guides",t3p:"Every NGG PAM on both strands, filtered by the gates computable without a genome. Off-target specificity is not yet assessed — step 4 does that. A UCSC pre-check flags only, here, the guides whose protospacer is not unique in the genome; it covers NGG nucleases only.",
-  t4h:"Off-targets — via CRISPOR",t4p:"No browser can search off-targets across a whole genome. Paste the sequence into CRISPOR, then bring its table back here.",
+  t4h:"Off-targets — via CRISPOR",t4p:"Searching off-targets needs an alignment against the whole genome, which no browser can do. This step therefore goes through CRISPOR and comes back with its table.",
   t5h:"Final ranking",t5p:"Gates eliminate; the score ranks what survives.",
   dlXlsx:"Download Excel file",cpTsv:"Copy table",
   f:{searching:"Looking up gene…",tracks:"Reading transcripts…",seq:"Fetching sequence…",scan:"Scanning PAMs…",

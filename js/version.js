@@ -4,4 +4,4 @@
    a result - html, css, js and json - so it identifies the exact code a
    result came from even between releases. The test suite re-computes both,
    which is what stops a change shipping unstamped. */
-export const VERSION={version:"1.0.0",build:"11ab1cacae",date:"2026-11-19"};
+export const VERSION={version:"1.0.0",build:"2e50b3a71a",date:"2026-11-19"};

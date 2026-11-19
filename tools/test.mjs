@@ -3740,6 +3740,29 @@ G("The licence is one answer, given the same way everywhere");
      /Apache License, Version 2\.0/.test(readFileSync("README.md","utf8")));
 }
 
+G("step 4's description says why it exists, not what to do");
+/* The instructions for this step are BUILT, in js/ui/render.js, and they
+ * differ: with a usable deep link the first one reads "nothing to copy or
+ * choose", and without one it is three steps beginning "copy the sequence".
+ * The panel's description is static, and it still said "paste the sequence
+ * into CRISPOR" long after the deep link landed - so the site told the reader
+ * to paste a sequence directly above a line telling them there was nothing to
+ * copy. A description that repeats an instruction is a second copy of it, and
+ * the two drift the day the instruction becomes conditional.
+ * The rule: the description carries the reason, and gives no copy-or-paste
+ * instruction in either language. */
+{
+  const {T:T4}=await import("../js/core/i18n.js");
+  for(const lang of ["fr","en"]){
+    const t=T4[lang].t4p;
+    ok(`the step 4 description gives no paste instruction (${lang})`,
+       !/\bCollez\b|\bPaste\b|\bcoller\b/i.test(t),t);
+    ok(`...and still says why the step leaves the browser (${lang})`,
+       /(g\u00e9nome entier|whole genome)/.test(t)&&/(navigateur|browser)/.test(t),t);
+    ok(`...and names where it goes (${lang})`,/CRISPOR/.test(t),t);
+  }
+}
+
 G("The CRISPOR step waits to be told, and says what it was given");
 /* Three things that used to be implicit. The candidate table printed every
    guide, pushing the CRISPOR step off a long exon's screen. Dropping a file
