@@ -5267,6 +5267,27 @@ G("Build stamp: a result can be attributed to the code that produced it");
   ok("...and a released version shows as v1.0.0, not as a bare build",
      /^v1\.0\.0 build [0-9a-f]{10} \(\d{4}-\d{2}-\d{2}\)$/.test(versionLabel()),versionLabel());
   ok("the footer has somewhere to show it",/id="f-build"/.test(readFileSync("index.html","utf8")));
+  /* ...and the two documents that DESCRIBE the footer have to move with it.
+     Both said "the footer shows only the version" for as long as that was
+     true, and stayed behind the moment the build was put back on screen -
+     the same defect class tools/prose.mjs exists for, in the one place it
+     cannot see, because it scans JS and these are Markdown and YAML.
+     The assertion is two-way: it compares what the code does with what the
+     documents claim, so dropping the build from the footer without rewriting
+     them fails exactly as loudly as adding it did. */
+  {
+    const src=readFileSync("js/app.js","utf8");
+    const blk=src.slice(src.indexOf("const rel=VERSION.version"),
+                        src.indexOf("if(e) e.textContent=label;"));
+    const onScreen=/VERSION\.build/.test(blk)&&/rel\?/.test(blk)&&/\$\{stamp\}/.test(blk);
+    const claims=f=>{
+      const t=readFileSync(f,"utf8").replace(/\s+/g," ");
+      return /footer[^.]{0,200}build/i.test(t)&&!/footer[^.]{0,60}only the version/i.test(t);
+    };
+    ok("the footer shows the build, and both documents that describe it say so",
+       onScreen===(claims("README.md")&&claims("CITATION.cff")),
+       {onScreen,readme:claims("README.md"),cff:claims("CITATION.cff")});
+  }
   ok("...and app.js fills it in",/VERSION\.build/.test(readFileSync("js/app.js","utf8")));
   /* WHAT the hash covers, which is the part that was wrong. stamp.mjs walked
      js/, css/ and index.html; tools/deploy.mjs uploaded those AND data/ and

@@ -3,9 +3,9 @@ title: "crispr-design: guide RNA design in the browser"
 message: >-
   If you use this tool in published work, please cite it. State the version
   AND the build: the version is what this reference names, the build pins the
-  exact code a result came from. The footer shows the version; the build is in
-  the citation line its "Copy the citation" button hands over, and in every
-  exported workbook.
+  exact code a result came from. The footer shows the version, the date and
+  the build; the citation line its "Copy the citation" button hands over and
+  every exported workbook carry the same.
 type: software
 authors:
   - family-names: Bernard

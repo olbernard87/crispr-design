@@ -120,9 +120,11 @@ citation** hands over the same line with the running build in it:
 
 State both numbers. The **version** is what the reference names; the **build**
 is a hash of every source file, so it pins the exact code a result came from
-even between releases. The footer itself shows only the version — a hash is
-not something a reader cites — so the build comes from that button, or from
-any exported workbook, which carries both.
+even between releases. The footer carries all three — the version, the
+date and the build — because a reader who cannot see which build is on
+screen cannot tell a page loaded minutes ago from one left open since
+yesterday. Cite the version; quote the build when a result has to be traced.
+That button and every exported workbook carry both as well.
 
 **There is no DOI yet, and no placeholder pretending otherwise.** Archiving a
 release on Zenodo (which hooks onto GitHub releases) mints one, and makes the
