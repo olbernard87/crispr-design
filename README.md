@@ -69,14 +69,21 @@ Anything other than `failed: 0` is a regression.
 
 ### Across three browser engines
 
-Run on Windows, 2026-10-23, with `npx playwright install chromium firefox
-webkit`:
+Re-measured 2026-11-19, in a Linux container, over all 21 harnesses. The
+figures below are counts of assertions, not of harnesses, and they move with
+the suite - the previous table said 14 harnesses and 601 assertions and had
+been true in October:
 
-| | smoke (73 cases) | the 14 e2e harnesses |
+| | smoke | the 21 e2e harnesses |
 |---|---|---|
-| Chromium | pass | 601 / 601 |
-| Firefox  | pass | pass |
-| WebKit   | pass | 601 / 601 |
+| Chromium | 70 / 70 | 982 / 982 |
+| Firefox  | 70 / 70 | 968 / 968 |
+| WebKit   | 70 / 70 | 982 / 982 |
+
+The October run was on **Windows**, with `npx playwright install chromium
+firefox webkit`; these are Linux. Playwright's WebKit is not Safari on iOS on
+either platform, which the paragraph below is about, so the Windows run is
+worth repeating on the machine that has it.
 
 ```
 npm run smoke:all                       # the boot suite, every installed engine
