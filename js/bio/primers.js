@@ -274,13 +274,29 @@ export function dimerRisk(a,b,nM){
  * check and is not one, which is the exact failure this file's history is
  * made of.
  * A correct one needs the unimolecular form - no concentration term, so
- * Tm = dH/dS - plus hairpin-loop penalties, which are a second published
- * table this file does not carry. Until it does, the honest thing is to say
- * so where a reader can see it rather than to let an empty warning column
- * read as "checked, clean". hairpinUnchecked is what the tabs print. */
+ * Tm = dH/dS - plus hairpin-loop penalties, and those were never published.
+ * Primer3 folds hairpins in thal.c, whose parameters came from UNAFold and
+ * before that from mfold. Zuker 2003 (Nucleic Acids Res 31:3406) records
+ * where each set came from: the DNA stacking, single-mismatch and
+ * dangling-end values were measured in the SantaLucia lab, but "the
+ * remaining terminal stacking and loop parameters were estimated by
+ * SantaLucia", entered mfold by personal communication, and remain
+ * unpublished. The table cannot be transcribed out of the literature
+ * because it is not in the literature. SantaLucia & Hicks 2004 does publish
+ * a DNA hairpin set, but nothing says it is the set inside thal.c, so an
+ * implementation built on it and benchmarked against primer3 would measure
+ * the distance between two parameter sets and report it as implementation
+ * error - the same false precision the perfect-stem scan above was rejected
+ * for. That is the stronger reason, and it is the one the sentence states.
+ * Checked against the sources on 2026-11-19: the NN table at the top of this
+ * file is Table 2 of SantaLucia 1998 (PNAS 95:1460), all twelve values, and
+ * that paper carries no loop parameters at all - it is duplex-only.
+ * So the honest thing is to say so where a reader can see it rather than to
+ * let an empty warning column read as "checked, clean". hairpinUnchecked is
+ * what the tabs print. */
 export const hairpinUnchecked=fr=>fr
-  ? "Les structures secondaires internes \u00e0 une amorce (\u00e9pingles \u00e0 cheveux) ne sont pas \u00e9valu\u00e9es ici : ce module calcule un duplex bimol\u00e9culaire, et une \u00e9pingle est unimol\u00e9culaire \u2014 il lui faudrait une seconde table publi\u00e9e, celle des p\u00e9nalit\u00e9s de boucle, que le fichier ne porte pas. Mesur\u00e9 sur 6 000 amorces al\u00e9atoires de 18 \u00e0 26 nt, 18,5 % d\u00e9passent d\u00e9j\u00e0 le seuil de 47 \u00b0C de Primer3, donc une case vide ici ne veut pas dire \u00ab propre \u00bb. Avant de commander, passez les amorces dans Primer3 ou IDT OligoAnalyzer."
-  : "Secondary structure inside a single primer - hairpins - is not assessed here: this module computes a bimolecular duplex, and a hairpin is unimolecular, which needs a second published table, the loop penalties, that this file does not carry. Measured on 6,000 random 18-26 nt primers, 18.5 % already exceed Primer3's 47 C threshold, so an empty cell here does not mean \"clean\". Run the primers through Primer3 or IDT OligoAnalyzer before ordering.";
+  ? "Les structures secondaires internes \u00e0 une amorce (\u00e9pingles \u00e0 cheveux) ne sont pas \u00e9valu\u00e9es ici : ce module calcule un duplex bimol\u00e9culaire, et une \u00e9pingle est unimol\u00e9culaire \u2014 il lui faudrait les p\u00e9nalit\u00e9s de boucle, et celles que Primer3 utilise n'ont jamais \u00e9t\u00e9 publi\u00e9es (Zuker 2003, Nucleic Acids Res 31:3406). Mesur\u00e9 sur 6 000 amorces al\u00e9atoires de 18 \u00e0 26 nt, 18,5 % d\u00e9passent d\u00e9j\u00e0 le seuil de 47 \u00b0C de Primer3, donc une case vide ici ne veut pas dire \u00ab propre \u00bb. Avant de commander, passez les amorces dans Primer3 ou IDT OligoAnalyzer."
+  : "Secondary structure inside a single primer - hairpins - is not assessed here: this module computes a bimolecular duplex, and a hairpin is unimolecular, which needs the loop penalties, and the ones Primer3 uses have never been published (Zuker 2003, Nucleic Acids Res 31:3406). Measured on 6,000 random 18-26 nt primers, 18.5 % already exceed Primer3's 47 C threshold, so an empty cell here does not mean \"clean\". Run the primers through Primer3 or IDT OligoAnalyzer before ordering.";
 
 /* Preferred window: 57-66 C, which is the convenience range standard thermal
    cycling protocols are written around and close to Primer3's 57-63 default.

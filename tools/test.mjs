@@ -8344,6 +8344,41 @@ G("what this file does not screen is said, not left blank");
      list is the tabs, not a count, so a new one is not quietly exempt. */
   for(const f of ["js/tabs/primers.js","js/tabs/qpcr.js","js/tabs/excision.js"])
     ok(`${f} prints it`,/hairpinUnchecked\(fr\)/.test(readFileSync(f,"utf8")),f);
+  /* WHY it is absent, stated at the right strength. The sentence used to say
+     the check "needs a second published table this file does not carry",
+     which describes a gap someone could close in an afternoon by fetching a
+     paper - and that reading is wrong. There is no paper to fetch: Zuker 2003
+     (Nucleic Acids Res 31:3406) records that the loop parameters in mfold,
+     and so in UNAFold, and so in primer3's thal.c, were estimated by
+     SantaLucia, entered the package by personal communication, and remain
+     unpublished. SantaLucia 1998 (PNAS 95:1460), which IS the source of the
+     NN table this file computes Tm with, is duplex-only and carries none.
+     A sentence that says "not carried here" invites the next person to go and
+     port a table that does not exist; one that says "never published" tells
+     them the truth. Pinned in both languages, and pinned negatively too, so
+     a well-meaning rewrite cannot quietly restore the weaker claim. */
+  for(const fr of [true,false]){
+    const t=hairpinUnchecked(fr);
+    ok(`...and the reason given is "never published", not "absent here" (${fr?"fr":"en"})`,
+       /jamais .{0,14}publi|never been published/i.test(t)
+       &&!/seconde table publi|second published table|ne porte pas|does not carry/i.test(t),
+       t.slice(0,240));
+    ok(`...with the source for that claim (${fr?"fr":"en"})`,
+       /Zuker 2003/.test(t)&&/31:3406/.test(t),t.slice(-150));
+  }
+  /* ...and the engineering reason behind the sentence has to live in the
+     source too, with the same citation. This file's history is the argument:
+     the NN table sat under a Breslauer attribution while holding SantaLucia
+     numbers, because the comment and the thing it described were free to
+     drift. A reason that exists in only one of the two places is a reason
+     that can be edited away without anyone noticing. */
+  {
+    const src=readFileSync("js/bio/primers.js","utf8");
+    const head=src.slice(0,src.indexOf("export const hairpinUnchecked"));
+    ok("the comment behind the sentence names the unpublished parameters, thal.c and the source",
+       /unpublished/.test(head)&&/Zuker 2003/.test(head)&&/thal\.c/.test(head),
+       head.slice(-240));
+  }
 }
 
 G("a CRISPOR file is read for the PAM it was searched under");
