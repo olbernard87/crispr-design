@@ -5288,6 +5288,52 @@ G("Build stamp: a result can be attributed to the code that produced it");
        onScreen===(claims("README.md")&&claims("CITATION.cff")),
        {onScreen,readme:claims("README.md"),cff:claims("CITATION.cff")});
   }
+
+G("what a contributor is told, and where");
+/* A rule about money is only worth writing down before there is anyone to
+ * argue with about it. The site takes donations and the repository takes
+ * contributions, and the two meet the first time someone who has written part
+ * of the tool looks at the Dons tab. Saying it in the repository alone is not
+ * enough: a contributor reads the site long before they read CONTRIBUTING.md.
+ * So it is said in both places, in both languages, and the assertion is that
+ * the two places agree - drop it from either and this fails. */
+{
+  const contrib=readFileSync("CONTRIBUTING.md","utf8");
+  const sharedEN=/not shared between contributors/i.test(contrib);
+  const sharedFR=/ne sont pas partagés entre les contributeurs/i.test(contrib);
+  ok("CONTRIBUTING.md says where donations go, in both languages",
+     sharedEN&&sharedFR,{sharedEN,sharedFR});
+  const site=[T.fr["d-p3"]||"",T.en["d-p3"]||""];
+  ok("...and the Dons tab says the same, in both languages",
+     /ne sont pas partagés entre les contributeurs/i.test(site[0])
+     &&/not shared between contributors/i.test(site[1]),site);
+  ok("...and the French the page paints matches the dictionary",
+     readFileSync("index.html","utf8").includes(T.fr["d-p3"]),
+     (T.fr["d-p3"]||"").slice(0,60));
+  /* And the licence a contributor is asked to agree to has to BE the project's
+     licence. tools/test.mjs:3706 and :3719 already pin LICENSE and
+     package.json to Apache-2.0, and :3429 pins CITATION.cff, so nothing here
+     repeats that - an assertion that cannot fail on its own is noise. What
+     nothing covered is CONTRIBUTING.md, which is the one of the four a
+     contributor actually reads before agreeing to anything, and which would
+     have gone on naming Apache-2.0 for as long as nobody noticed.
+     The table is the forcing function: an SPDX id it does not know fails on
+     purpose, so changing the licence means saying here what the new one is
+     called in prose, rather than discovering later that the contribution
+     terms still name the old one. */
+  const SPDX={
+    "Apache-2.0":       /Apache License 2\.0/g,
+    "GPL-3.0-only":     /GNU General Public License v3/g,
+    "GPL-3.0-or-later": /GNU General Public License v3/g,
+    "MIT":              /MIT License/g};
+  const pkg=JSON.parse(readFileSync("package.json","utf8")).license;
+  ok("the licence CONTRIBUTING.md asks for is one this check can verify",
+     !!SPDX[pkg],pkg+" - add its prose spelling to the SPDX table in this block");
+  if(SPDX[pkg])
+    ok("...and it is named in both language sections of CONTRIBUTING.md",
+       (contrib.match(SPDX[pkg])||[]).length>=2,
+       {licence:pkg,times:(contrib.match(SPDX[pkg])||[]).length});
+}
   ok("...and app.js fills it in",/VERSION\.build/.test(readFileSync("js/app.js","utf8")));
   /* WHAT the hash covers, which is the part that was wrong. stamp.mjs walked
      js/, css/ and index.html; tools/deploy.mjs uploaded those AND data/ and
