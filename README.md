@@ -142,6 +142,16 @@ decorative in a field where methods are patented, and rather than the GPL so
 that the permissively licensed tools this one is built on can borrow from it
 in turn — `js/bio/` is the part worth reusing.
 
+Reviewed again on 2026-11-19 and kept. One thing that review settled: if the
+project ever does move to copyleft, the licence is **GPL-3.0, not GPL-2.0**.
+`vendor/` redistributes two Apache-2.0 bundles — xlsx-js-style and SheetJS CE
+— and the FSF has never considered Apache-2.0 compatible with GPLv2, citing
+its patent termination and indemnification provisions. Apache-2.0 code goes
+into GPLv3 works; into GPLv2 it does not. `CONTRIBUTING.md` asks contributors
+to allow a future relicence under another OSI-approved licence, which is what
+keeps that door open once contributions start arriving — without it the move
+would need every contributor's agreement.
+
 `js/bio/forecast-gen.js`, `js/bio/forecast-score.js` and
 `data/forecast-theta.json` are ports of FORECasT and stay under their own MIT
 licence (`LICENSE-FORECasT.txt`). `NOTICE` lists every third-party component,

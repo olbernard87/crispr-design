@@ -5321,18 +5321,37 @@ G("what a contributor is told, and where");
      purpose, so changing the licence means saying here what the new one is
      called in prose, rather than discovering later that the contribution
      terms still name the old one. */
+  /* Patterns are SOURCE STRINGS, not literals, and a fresh RegExp is built
+     for each use. The first cut of this block kept /g literals and called
+     .test() on one after .match() had already walked it: with /g, test()
+     resumes from lastIndex, so the same pattern that had just matched
+     returned false. It failed on its first run, which is the only reason it
+     was not shipped as a check that silently passes.
+     The spelling is loose on purpose. README says "Apache License, Version
+     2.0" and CONTRIBUTING.md says "Apache License 2.0" - both name the
+     licence, and a rule that insists on one house spelling is a rule about
+     punctuation, not about the licence. */
   const SPDX={
-    "Apache-2.0":       /Apache License 2\.0/g,
-    "GPL-3.0-only":     /GNU General Public License v3/g,
-    "GPL-3.0-or-later": /GNU General Public License v3/g,
-    "MIT":              /MIT License/g};
+    "Apache-2.0":       "Apache License,? (?:Version )?2\\.0",
+    "GPL-3.0-only":     "GNU General Public License,? (?:Version )?v?3",
+    "GPL-3.0-or-later": "GNU General Public License,? (?:Version )?v?3",
+    "MIT":              "MIT License"};
   const pkg=JSON.parse(readFileSync("package.json","utf8")).license;
-  ok("the licence CONTRIBUTING.md asks for is one this check can verify",
+  const named=(text)=>(text.match(new RegExp(SPDX[pkg],"g"))||[]).length;
+  ok("the licence the project declares is one this check can verify",
      !!SPDX[pkg],pkg+" - add its prose spelling to the SPDX table in this block");
-  if(SPDX[pkg])
+  if(SPDX[pkg]){
     ok("...and it is named in both language sections of CONTRIBUTING.md",
-       (contrib.match(SPDX[pkg])||[]).length>=2,
-       {licence:pkg,times:(contrib.match(SPDX[pkg])||[]).length});
+       named(contrib)>=2,{licence:pkg,times:named(contrib)});
+    /* The README's Licence section is the place a reader reaches first, and
+       it ARGUES for the choice - so on the day the choice changes it is the
+       paragraph most likely to be left arguing for the old one. */
+    const readme=readFileSync("README.md","utf8");
+    const sec=readme.slice(readme.indexOf("## Licence"),readme.indexOf("## Status"));
+    ok("...and in the README's Licence section",
+       sec.length>0&&named(sec)>=1,
+       {licence:pkg,times:named(sec),section:sec.slice(0,70).replace(/\n/g," ")});
+  }
 }
   ok("...and app.js fills it in",/VERSION\.build/.test(readFileSync("js/app.js","utf8")));
   /* WHAT the hash covers, which is the part that was wrong. stamp.mjs walked
