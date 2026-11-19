@@ -346,7 +346,7 @@ setTimeout(function(){
 <section id="viewPrimers" hidden>
   <div class="panel" data-run="goPrimers">
     <h2 id="tph">Primers PCR pour séquençage Sanger</h2>
-    <p id="tpp">Après édition, pour mesurer le pourcentage d'indels par ICE ou TIDE. L'amplicon encadre le site de coupure de façon asymétrique : la lecture Sanger atteint la coupure tôt et garde une longue trace propre ensuite.</p>
+    <p id="tpp">Après édition, pour mesurer le pourcentage d'indels par ICE ou TIDE. L'amplicon encadre le site de coupure de façon asymétrique : la lecture Sanger atteint la coupure tôt et garde une longue trace propre ensuite. Aucune nucléase n'est demandée ici : elle est déduite de la longueur du spacer collé et du PAM qui le borde dans le locus. Si rien ne la désigne, le calcul s'arrête plutôt que de supposer SpCas9.</p>
     <div class="grid">
       <label class="f embed-hide"><span id="l-pgene" data-tipkey="c.gene" tabindex="0">Gène</span>
         <input id="pGene" placeholder="HPRT1" autocomplete="off" spellcheck="false"></label>
@@ -427,7 +427,8 @@ setTimeout(function(){
 <section id="viewBase" hidden>
   <div class="panel" data-run="goBase">
     <h2 id="tbh">Édition de base — knock-out sans cassure double brin</h2>
-    <p id="tbp">Un éditeur de base convertit une seule paire sans couper l'ADN. Deux façons d'éteindre un gène : installer un codon stop prématuré (iSTOP, par CBE), ou détruire un site d'épissage. Pas d'indels, pas de translocations, résultat déterministe.</p>
+    <p id="tbp">Un éditeur de base convertit une seule paire de bases sans programmer de cassure double brin : une nickase guidée ouvre l'ADN et une désaminase fusionnée modifie une base du brin déplacé. Deux façons d'éteindre un gène ici — installer un codon stop prématuré (iSTOP, par CBE) ou détruire un site d'épissage. Pour écrire une mutation qu'un éditeur de base ne sait pas faire, passez à l'onglet Édition prime.</p>
+    <div id="tb-more"><details class="more"><summary>Comment ça marche, et ce qu'un éditeur de base ne peut pas écrire</summary><p>L'ARN guide s'apparie au brin cible ; l'autre brin est déplacé en simple brin, et c'est celui-là que la désaminase modifie — seulement sur la portion qu'elle atteint, une fenêtre étroite du protospacer, du côté opposé au PAM. La nickase entaille le brin <i>opposé</i> à l'édition, pour que la réparation recopie le brin édité.</p><p>CBE : C·G devient T·A. ABE : A·T devient G·C. Ce sont les transitions ; les transversions sont hors de portée, comme toute insertion ou délétion voulue — c'est le domaine de l'édition prime.</p><p>Trois contraintes pratiques. La désaminase ne lit pas les codons : tout autre C (ou A) tombant dans la fenêtre est édité aussi. La base visée doit tomber dans cette fenêtre, ce qui impose où le PAM doit se trouver. Et l'édition n'est jamais complète : la lecture est une fréquence d'allèles sur une population, pas un génotype.</p><p>Un éditeur de base employé à côté d'une nucléase Cas9 n'est pas non plus exempt de réarrangements : Glaser et al. 2023 (Genome Biol 24:89) relèvent encore des translocations dans 1,4 % des lymphocytes CAR T édités, et les indels aux sites d'édition de base y viennent d'un échange d'ARN guides entre les deux enzymes Cas9 — les deux disparaissent quand l'étape nucléase passe à Cas12a. Séquencez l'amplicon : une trace Sanger ne suffit pas pour une édition de base.</p></details></div>
     <div class="grid">
       <label class="f"><span id="l-bgene" data-tipkey="c.gene" tabindex="0">Gène</span>
         <input id="bGene" placeholder="HPRT1" autocomplete="off" spellcheck="false"></label>
@@ -469,7 +470,8 @@ setTimeout(function(){
 <section id="viewPrime" hidden>
   <div class="panel" data-run="goPrime">
     <h2 id="tph2">Édition prime — écrire une mutation précise</h2>
-    <p id="tpp2">Une Cas9 nickase fusionnée à une transcriptase inverse recopie dans le génome la séquence portée par le pegRNA. Contrairement à l'éditeur de base, l'édition est <b>écrite</b> : les douze substitutions sont possibles, ainsi que de petites insertions et délétions.</p>
+    <p id="tpp2">Une Cas9 nickase fusionnée à une transcriptase inverse recopie dans le génome la séquence portée par le pegRNA. Contrairement à l'éditeur de base, l'édition est <b>écrite</b> depuis une matrice : les douze substitutions sont possibles, ainsi que de petites insertions et délétions. Si le changement voulu est une transition et qu'aucune base voisine ne gêne, l'onglet Édition de base y arrive en général plus simplement.</p>
+    <div id="tx-more"><details class="more"><summary>Comment ça marche, et quand le préférer à l'édition de base</summary><p>Le pegRNA porte, après son spacer, un site d'appariement (PBS) et une matrice. La nickase est ici H840A : elle entaille le brin <i>portant</i> le protospacer, l'inverse de l'éditeur de base. L'extrémité libérée s'apparie au PBS, la transcriptase inverse recopie la matrice, le volet d'origine est excisé et le nouveau brin est ligaturé.</p><p>L'édition est donc écrite depuis une matrice plutôt qu'obtenue par modification chimique : pas de fenêtre, aucune base voisine éditée par accident, et le choix n'est pas limité aux transitions.</p><p>Le prix est une efficacité en général plus basse et davantage de paramètres à régler — longueur du PBS, longueur du RTT, nick secondaire. Le site les calcule et les classe ; ces choix se vérifient ensuite au banc.</p><p>Règle courte : transition sans voisin gênant, l'édition de base ; transversion, insertion, délétion, ou transition avec un second C dans la fenêtre, l'édition prime.</p></details></div>
     <div class="grid">
       <label class="f"><span id="l-xgene" data-tipkey="c.gene" tabindex="0">Gène</span>
         <input id="xGene" placeholder="HPRT1" autocomplete="off" spellcheck="false"></label>
@@ -503,7 +505,7 @@ setTimeout(function(){
 <section id="viewQpcr" hidden>
   <div class="panel" data-run="goQpcr">
     <h2 id="tqh">Amorces RT-qPCR pour valider l'extinction</h2>
-    <p id="tqp">Conçues sur l'ARNm épissé, en aval du codon stop prématuré créé par le sgRNA, et à cheval sur une jonction exon-exon, puis le site mesure ce qu'un reliquat d'ADN génomique ferait de chaque paire.</p>
+    <p id="tqp">Conçues sur l'ARNm épissé, en aval du codon stop prématuré créé par le sgRNA, et à cheval sur une jonction exon-exon, puis le site mesure ce qu’un reliquat d’ADN génomique ferait de chaque paire. Aucune nucléase n'est demandée ici : elle est déduite de la longueur du spacer collé et du PAM qui le borde dans le locus. Si rien ne la désigne, le calcul s'arrête plutôt que de supposer SpCas9.</p>
     <div class="grid">
       <label class="f embed-hide"><span id="l-qgene" data-tipkey="c.gene" tabindex="0">Gène</span>
         <input id="qGene" placeholder="HPRT1" autocomplete="off" spellcheck="false"></label>

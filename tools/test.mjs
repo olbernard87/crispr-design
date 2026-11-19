@@ -9938,7 +9938,11 @@ G("base editing is not promised to be clean, because it is not");
   const {S:ST}=await import("../js/core/state.js");
   const keep=ST.lang;
   for(const lang of ["fr","en"]){
-    ST.lang=lang; const t=TT[lang].tbp;
+    /* What the READER sees, not one dictionary key. The intro was split into
+       a short paragraph and a collapsible block beneath it, and assertions
+       pinned to tbp alone went green while the sentence they guard moved out
+       from under them. The panel is the unit a claim is made in. */
+    ST.lang=lang; const t=TT[lang].tbp+" "+TT[lang]["tb-more"];
     ok(`the base-editing intro no longer promises no indels (${lang})`,
        !/Pas d'indels|No indels/.test(t),t.slice(0,120));
     ok(`...nor no translocations (${lang})`,
@@ -9950,6 +9954,15 @@ G("base editing is not promised to be clean, because it is not");
        would leave the reader with no reason to sequence. */
     ok(`...and names the published counterexample instead (${lang})`,
        /Glaser/.test(t)&&/1[.,]4 ?%/.test(t),t.slice(-200));
+    /* AND the condition it was measured under. Glaser combined a Cas9
+       nuclease knock-in with a Cas9 base editor, and reports 1.4 % as what
+       that approach REDUCED translocations to. Quoted without the nuclease,
+       the number charges base editing for the nuclease's double-strand
+       breaks - the opposite of what the paper found. The figure is only
+       honest with its condition attached. */
+    ok(`...with the nuclease that was in the reaction (${lang})`,
+       /(nucl\u00e9ase Cas9|Cas9 nuclease)/.test(t),t.slice(-260));
+    ok(`...and the fix the paper reports (${lang})`,/Cas12a/.test(t),t.slice(-200));
     ok(`...and tells the reader to sequence the amplicon (${lang})`,
        /S[ée]quencez l'amplicon|Sequence the amplicon/.test(t),t.slice(-120));
   }
@@ -9958,6 +9971,48 @@ G("base editing is not promised to be clean, because it is not");
      know that on purpose rather than by accident. */
   ok("the quoted figure is allowed by name in the prose guard, with its reason",
      /Glaser 2023's measured translocation frequency/.test(readFileSync("tools/prose.mjs","utf8")));
+  /* Each tab says when the OTHER one is the right tool. A reader who needs a
+     transversion should not have to find prime editing by accident. */
+  for(const lang of ["fr","en"]){
+    ST.lang=lang;
+    ok(`base editing points at prime editing (${lang})`,
+       /(\u00c9dition prime|Prime editing)/.test(TT[lang].tbp),TT[lang].tbp.slice(-90));
+    ok(`...and prime editing points back (${lang})`,
+       /(\u00c9dition de base|Base editing)/.test(TT[lang].tpp2),TT[lang].tpp2.slice(-90));
+  }
+  ST.lang=keep;
+}
+
+G("the first paint says what the dictionary says");
+/* index.html carries the French statically so the page reads correctly before
+ * any module runs, and applyLang() then rewrites those same elements from
+ * js/core/i18n.js. Two copies of every sentence, and nothing compared them.
+ * They drifted: three paragraphs disagreed, and the worst was #tbp, whose
+ * static copy still ended "Pas d'indels, pas de translocations, resultat
+ * deterministe" - the exact promise the block above exists to forbid. The
+ * block above read the dictionary, so it passed while every page load showed
+ * the withdrawn claim for as long as the modules took to boot, and for ever
+ * if they failed to.
+ * The rule covers every keyed element rather than those three: a key named
+ * after an element is a sentence that exists twice, and the two copies have
+ * to be the same sentence. */
+{
+  const {T:TD}=await import("../js/core/i18n.js");
+  const html=readFileSync("index.html","utf8");
+  const norm=x=>x.replace(/\s+/g," ").trim();
+  let compared=0; const drift=[];
+  for(const [k,v] of Object.entries(TD.fr)){
+    if(typeof v!=="string") continue;
+    const re=new RegExp("<(h\\d|p|span|button|label|div)[^>]*\\bid=\""
+      +k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\"[^>]*>([\\s\\S]*?)</\\1>");
+    const m=html.match(re);
+    if(!m) continue;
+    compared++;
+    if(norm(m[2])!==norm(v)) drift.push(k);
+  }
+  ok("the sweep found the keyed elements in index.html",compared>80,compared);
+  ok("...and every one carries the dictionary's French",
+     drift.length===0,drift.join(", ")+" differ between index.html and i18n.js");
 }
 
 G("a verdict that has no model score does not quote one");

@@ -208,6 +208,16 @@ td.num-c,th.num-c{text-align:center;font-variant-numeric:tabular-nums;font-famil
 .c-fail{background:var(--fail-soft);color:var(--fail)}
 .c-mut{background:var(--surface-2);color:var(--fg-dim)}
 
+/* The orientation block under a tab's opening paragraph. Collapsed by
+   default: the tabs are instruments, and someone who already knows what a
+   base editor is should still find the gene field where it was. */
+details.more{margin:0 0 15px;font-size:13px;color:var(--fg-dim)}
+details.more>summary{cursor:pointer;color:var(--accent);font-size:13px;
+  list-style-position:outside;width:fit-content}
+details.more>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+details.more>p{margin:9px 0 0}
+details.more>p:first-of-type{margin-top:11px}
+
 .note{border-left:3px solid var(--accent);background:var(--accent-soft);padding:11px 14px;border-radius:0 calc(var(--radius) - 3px) calc(var(--radius) - 3px) 0;font-size:13px;margin-top:14px}
 .note.warn{border-color:var(--warn);background:var(--warn-soft)}
 .note.pass{border-color:var(--pass);background:var(--pass-soft)}
