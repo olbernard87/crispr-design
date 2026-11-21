@@ -230,8 +230,15 @@ directories stops the deploy rather than riding along.
 into `www/` is live to the internet, and `robots.txt` says `Allow: /`. Until
 the site is meant to be public, every deploy therefore also writes an
 `.htaccess` that asks for a password over the whole tree. Publishing is then
-one deliberate act - `--go`, which deletes the gate - rather than a side
-effect of uploading.
+one deliberate act - `--go` - rather than a side effect of uploading.
+
+`--go` does not delete that file: it overwrites it with the same cache rules
+and no password. Those rules belong to the public site as much as to the
+gated one, and a public site with no `.htaccess` gets no `Cache-Control` at
+all - which is how a browser ends up running half of one build and half of
+another across 48 independently cached ES modules. The password file goes
+first and the gate second, so the instant between them is a 500 rather than a
+readable hash at a known path.
 
 Credentials live in `deploy.secrets` at the repository root, copied from
 `deploy.secrets.example` and git-ignored. On Linux the SFTP password reaches
