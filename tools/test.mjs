@@ -3191,6 +3191,14 @@ G("The address is written once");
        URLs only: a sitemap with a relative <loc> is invalid by its schema. */
     ["robots.txt",     "a crawler file, which must name the sitemap absolutely"],
     ["sitemap.xml",    "a crawler file, whose <loc> must be absolute"],
+    /* The canonical URL and og:url, for the same reason one layer up: both
+       must be absolute, and both must be in the HTML as served. Injecting
+       them from js/core/site.js would put the one statement that tells a
+       search engine which address is the real one behind the execution of a
+       module - and a canonical a crawler has to run JavaScript to find is a
+       canonical that may never be read. The literal is pinned to the host
+       robots.txt names, below, so the two cannot drift apart. */
+    ["index.html",     "rel=canonical and og:url, which must be absolute and present without JavaScript"],
   ];
   const EXT=/\.(js|mjs|html|md|cff|txt|json|yml|xml)$/;
   const walk=d=>readdirSync(d,{withFileTypes:true}).flatMap(e=>
@@ -10389,6 +10397,68 @@ G("the library that reads a stranger's file is not the one with the CVEs");
      readFileSync("vendor/LICENSE-sheetjs.txt","utf8").includes("Apache License"));
   ok("...and NOTICE says which copy does what",
      /SheetJS Community Edition 0\.20\.3/.test(readFileSync("NOTICE","utf8")),"");
+}
+
+G("the live check exists, is reachable, and never prints the password");
+/* The one thing no pre-deploy test can answer is what the HOST does, and the
+ * cache rules are the case that matters: they sit inside <IfModule
+ * mod_headers.c> and are skipped in silence when the module is absent, so a
+ * deploy can be perfect and serve no Cache-Control at all. tools/verify-live
+ * asks the host instead of the configuration.
+ * It reads the gate password out of deploy.secrets to get past Basic auth,
+ * which makes one rule non-negotiable: that value must never reach stdout.
+ * A check that prints a password into a terminal - or into a CI log - is a
+ * worse leak than the thing it was checking for. */
+{
+  const f="tools/verify-live.mjs";
+  ok("the live check is in the repository",existsSync(f));
+  const src=readFileSync(f,"utf8");
+  /* Every line that writes to the console, against every name the secret
+     travels under. Not a grep for one spelling: the rule is the value, so
+     the assertion reads each output line and refuses any that mentions it. */
+  const out=src.split("\n").filter(l=>/console\.(log|error|warn)|process\.stdout/.test(l));
+  const leaky=out.filter(l=>/GATE_PASSWORD|\bpass\b|\.pass|SFTP_PASSWORD|Authorization/.test(l));
+  ok("...and no line it prints mentions the password or the header built from it",
+     leaky.length===0,leaky.map(l=>l.trim().slice(0,60)));
+  /* And it is findable: a verification step nobody knows about is one nobody
+     runs. Both the README's deploy section and package.json name it. */
+  ok("...and the README's deploy section names it",
+     /tools\/verify-live\.mjs/.test(readFileSync("README.md","utf8")));
+  ok("...and npm has a script for it",
+     /verify-live\.mjs/.test(readFileSync("package.json","utf8")));
+  /* The public-run flag exists, because the check that matters most - that
+     nothing private is served - is meaningless while every path answers 401. */
+  ok("...and it distinguishes the gated run from the public one",
+     /--public/.test(src)&&/401/.test(src),"");
+}
+
+G("what the README says about the deploy is what the deploy does");
+/* Two numbers in the README describe the upload, and both had gone stale
+ * without anyone editing them: the cross-engine table named 14 harnesses when
+ * there were 21, and the whitelist paragraph named 78 files when the deploy
+ * sends 81. Nothing could see it - tools/prose.mjs reads JS and this is
+ * Markdown. The file count is the one a reader checks against the dry run, so
+ * it is the one worth pinning to its source. */
+{
+  const {shipped}=await import("./shipping.mjs");
+  const n=shipped().length;
+  const readme=readFileSync("README.md","utf8");
+  const m=readme.match(/- (\d+) files\./);
+  ok("the README states the size of the upload",!!m,m&&m[1]);
+  ok("...and it is the number the deploy would actually send",
+     !!m&&+m[1]===n,{readme:m&&+m[1],shipped:n});
+  /* The canonical URL, which exists so that a search engine has one address
+     for this page rather than four - apex, www, / and /index.html. It can
+     only be wrong in one direction worth checking: naming a different host
+     from the one the sitemap and robots.txt point at. */
+  const html=readFileSync("index.html","utf8");
+  const can=(html.match(/<link rel="canonical" href="([^"]+)"/)||[])[1];
+  const og=(html.match(/<meta property="og:url" content="([^"]+)"/)||[])[1];
+  const site=(readFileSync("robots.txt","utf8").match(/Sitemap: (https:\/\/[^\/]+)\//)||[])[1];
+  ok("the page names a canonical URL, and the same one for a shared link",
+     !!can&&can===og,{can,og});
+  ok("...on the host robots.txt sends a crawler to",
+     !!site&&!!can&&can.startsWith(site),{can,site});
 }
 
 G("every species the form offers is known to every map that must know it");

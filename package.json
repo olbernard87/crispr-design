@@ -37,6 +37,7 @@
     "serve": "powershell -ExecutionPolicy Bypass -File ./serve.ps1",
     "prose": "node tools/prose.mjs",
     "validate": "node tools/validate-eff.mjs",
-    "contract": "node tools/contract-ucsc.mjs"
+    "contract": "node tools/contract-ucsc.mjs",
+    "verify:live": "node tools/verify-live.mjs"
   }
 }

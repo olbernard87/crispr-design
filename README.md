@@ -216,15 +216,27 @@ copy over SFTP into `/home/crisprc/www`. `tools/deploy.mjs` does it:
     node tools/deploy.mjs              upload, with the preview gate ON
     node tools/deploy.mjs --go         upload and REMOVE the gate: public
     node tools/deploy.mjs --lock       put the gate back, upload nothing
+    node tools/verify-live.mjs         check what the HOST does with them
+    node tools/verify-live.mjs --public   ...and again once the gate is down
 
 Two things are worth knowing before the first run.
 
 **The list is a whitelist, on purpose.** Three crawler-and-page files at the
-root, the licences, and `css/ js/ data/ vendor/` - 78 files. What is NOT in
+root, the licences, and `css/ js/ data/ vendor/` - 81 files. What is NOT in
 it is the point: `.git` holds a GitHub token on both development machines,
 and `tools/`, `logs/`, `node_modules/` and `crisporPaper/` have no business
 at a web root. A file with an unexpected extension under one of the four
 directories stops the deploy rather than riding along.
+
+**What a deploy cannot tell you, `tools/verify-live.mjs` can.** The cache
+rules sit inside `<IfModule mod_headers.c>` and are skipped in silence if OVH
+does not load that module, so a deploy can look perfect and serve no
+`Cache-Control` at all. That script reads the live host and reports what it
+actually answers: whether the gate engages, whether the build on the wire is
+the build in this tree, whether the headers arrived, whether all 81 files are
+there, and - once public - whether anything outside the published list can be
+fetched. That last check is skipped while the gate is up and says so, because
+behind Basic auth every path answers 401 and proves nothing.
 
 **The domain already resolves to this hosting**, so the first file written
 into `www/` is live to the internet, and `robots.txt` says `Allow: /`. Until
