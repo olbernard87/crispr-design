@@ -326,6 +326,44 @@ for(const k of Object.keys(NUCLEASES)){
   catch(e){ allNuc=false; det.push(k+":ERR"); }
 }
 ok("all seven nucleases scan and gate — "+det.join(" "),allNuc);
+/* ...and under the OTHER delivery, which that loop never ran. Every rule U6
+   switches ON was exercised; every rule it switches OFF was not. Both of the
+   latter are Pol-III facts with no meaning in RNP - the T-run terminator and
+   the 5'-G requirement - so a regression that applied them to an RNP design,
+   or quietly dropped them from U6, passed this file unseen. Raised by the
+   question "have you tested all the nucleases, delivery, species?", whose
+   honest answer was no: delivery had never been crossed with the nucleases. */
+{
+  let okRnp=true, det2=[], leak=[];
+  for(const k of Object.keys(NUCLEASES)){
+    let r;
+    try{
+      r=scanPAM(seq,0,0,4000,k);
+      r.forEach(g=>gates(g,{deliv:"rnp",nuc:k}));
+    }catch(e){ okRnp=false; det2.push(k+":ERR"); continue; }
+    det2.push(`${k}:${r.length}`);
+    for(const g of r){
+      if(g.fails.length) leak.push(`${k} fails ${g.fails.join("/")}`);
+      if(g.warns.some(w=>/^T\d/.test(w))) leak.push(`${k} T-run warning under RNP`);
+      if(g.needG) leak.push(`${k} asked for a 5' G under RNP`);
+    }
+  }
+  ok("all seven nucleases also scan and gate under RNP — "+det2.join(" "),okRnp);
+  /* Nothing eliminates under RNP, and neither Pol-III flag may appear. */
+  ok("...and no U6-only rule reaches an RNP design",leak.length===0,leak.slice(0,4).join(" ;; "));
+  /* The mirror, or the assertion above is satisfied by a gates() that does
+     nothing at all: U6 must still apply what U6 is for. */
+  const u=scanPAM(seq,0,0,4000,"wt"); u.forEach(g=>gates(g,{deliv:"u6",nuc:"wt"}));
+  ok("...while U6 still asks for the 5' G, of every spacer that lacks one",
+     u.some(g=>g.needG)&&u.filter(g=>g.spacer[0]!=="G").every(g=>g.needG),
+     u.filter(g=>g.spacer[0]!=="G"&&!g.needG).length);
+  /* And never of a Cas12a crRNA: its spacer is not the transcript's 5' end,
+     so the rule does not apply even under U6. That is u6G:false, and this is
+     the only place the flag is read as a rule rather than as a field. */
+  const c=scanPAM(seq,0,0,4000,"cas12a"); c.forEach(g=>gates(g,{deliv:"u6",nuc:"cas12a"}));
+  ok("...and never of a Cas12a crRNA, even under U6",
+     c.length>0&&c.every(g=>!g.needG),c.filter(g=>g.needG).length);
+}
 /* The AT-rich fixture above is drawn from an LCG whose multiply exceeds 2^53
    in double arithmetic, so it is not a true LCG and its period is 13724 - it
    does not wrap at 4000 draws, and every 20-mer in the fixture is distinct
@@ -10351,6 +10389,111 @@ G("the library that reads a stranger's file is not the one with the CVEs");
      readFileSync("vendor/LICENSE-sheetjs.txt","utf8").includes("Apache License"));
   ok("...and NOTICE says which copy does what",
      /SheetJS Community Edition 0\.20\.3/.test(readFileSync("NOTICE","utf8")),"");
+}
+
+G("every species the form offers is known to every map that must know it");
+/* The rat has been in the form and in the code all along - prior assembly,
+ * UniProt organism id, the workbook's species column, the In-Silico PCR
+ * organism - and nothing checked that the list in the form and those maps
+ * agree. A species added to the dropdown and missing from one of them fails
+ * late and quietly: the workbook's species column goes blank, or UniProt is
+ * asked for organism "undefined" and the domain weighting disappears without
+ * a word. That is the same failure as a form answer nothing reads, one layer
+ * down.
+ * The option pattern also pins the label to the value - "Rattus norvegicus —
+ * rn7" - so a row that offers one assembly and names another cannot pass. */
+{
+  const html=readFileSync("index.html","utf8");
+  /* Every ROW of every species select, not every species: the first cut of
+     this check collected the species that appear in a well-formed row, so
+     breaking ONE row out of the eight selects left the species in the list
+     through the other seven and the check passed. Proven by mutating a single
+     row's label to name rn6. Now a select is identified by carrying hg38, and
+     then every option inside it has to match. */
+  const selects=[...html.matchAll(/<select[^>]*>([\s\S]*?)<\/select>/g)]
+                  .map(m=>m[1]).filter(b=>/value="hg38"/.test(b));
+  ok("the form has the species selects this check expects",selects.length>=4,selects.length);
+  const ROW=/^<option value="([a-z]+\d+)">[A-Z][a-z]+ [a-z]+ \u2014 \1<\/option>$/;
+  const malformed=[], offeredSet=new Set();
+  for(const b of selects)
+    for(const line of b.split("\n").map(x=>x.trim()).filter(x=>x.startsWith("<option"))){
+      const m=line.match(ROW);
+      if(!m) malformed.push(line.slice(0,70)); else offeredSet.add(m[1]);
+    }
+  ok("every species row names the assembly it carries",malformed.length===0,malformed.join(" ;; "));
+  /* ...and the same species in all of them. A row missing from one select
+     only is a tab that quietly cannot do that species while the rest of the
+     site can - which reads to the user as the species being unsupported
+     there, with nothing saying why. */
+  const sets=selects.map(b=>[...b.matchAll(/value="([a-z]+[0-9]+)"/g)].map(m=>m[1]).sort().join(","));
+  /* Empty sets are a failure, not agreement. The first version of this line
+     reached the file with a doubled backslash - \\d instead of \d - so the
+     pattern matched nothing, every set was the empty string, they all agreed,
+     and the assertion passed on a form with a row deliberately deleted. A
+     character class with no backslash cannot be mangled that way, and the
+     non-empty test makes a vacuous pass impossible whatever the pattern. */
+  ok("...and every species select offers the same species",
+     sets.length>0&&sets.every(x=>x.length>0)&&new Set(sets).size===1,
+     [...new Set(sets)]);
+  const offered=[...offeredSet].sort();
+  ok("...and the form offers the species this check expects",offered.length>=3,offered);
+  const mapOf=(file,decl)=>{
+    const src=readFileSync(file,"utf8");
+    const m=src.match(new RegExp(decl+"\\s*=\\s*\\{([^}]*)\\}"));
+    return m?[...m[1].matchAll(/([a-z]+\d+)\s*:/g)].map(x=>x[1]):[];
+  };
+  const maps={
+    "the prior assembly (js/bio/model.js PRIOR_ASM)":mapOf("js/bio/model.js","PRIOR_ASM"),
+    "the UniProt organism (js/data/uniprot.js ORGID)":mapOf("js/data/uniprot.js","ORGID"),
+    "the workbook species column (js/io/export.js SPECIES)":mapOf("js/io/export.js","SPECIES"),
+    "the In-Silico PCR organism (js/tabs/qpcr.js PCR_ORG)":mapOf("js/tabs/qpcr.js","PCR_ORG")};
+  const missing=[];
+  for(const [what,keys] of Object.entries(maps)){
+    if(!keys.length) missing.push("could not read "+what);
+    for(const sp of offered) if(keys.length&&!keys.includes(sp))
+      missing.push(sp+" is missing from "+what);
+  }
+  ok("...and every species offered is in every map a design needs",
+     missing.length===0,missing.join(" ;; "));
+  /* The one map that is deliberately human-only, asserted as deliberate: a
+     frequency-filtered dbSNP track exists for hg38 and not for the others,
+     and the page says so instead of reporting a check it never ran. */
+  const v=readFileSync("js/data/variants.js","utf8");
+  ok("...while the variant track is human-only on purpose, and says so",
+     /SNP_TRACK=\{hg38:/.test(v)&&/not checked for this species/i.test(v));
+}
+
+G("no question is asked whose answer nothing reads");
+/* "Système cellulaire" was a select on step 1 - primary cells or an
+ * established line - written into S.cfg by js/flow.js and read by NOTHING.
+ * Not a gate, not the score, not the workbook, which records the delivery and
+ * the nuclease and not this. It was not untested through oversight: there was
+ * nothing to test. Worse, the paragraph above that form says these answers
+ * change the rules applied and not only the display, which for that field was
+ * false. Asking a question and discarding the answer is worse than not asking
+ * it, because it tells the reader a rule exists.
+ * Found by an outside question - "have you tested all the nucleases, delivery,
+ * species?" - which is the kind of coverage question no assertion was posed to
+ * answer. The rule now is: every key the form writes into S.cfg is read
+ * somewhere else in js/. */
+{
+  const flow=readFileSync("js/flow.js","utf8");
+  const m=flow.match(/S\.cfg=\{([^}]*)\}/);
+  ok("S.cfg is assembled in one place this check can find",!!m);
+  const keys=(m?m[1]:"").split(",").map(x=>x.split(":")[0].trim()).filter(Boolean);
+  ok("...carrying what the form collects",keys.length>=5,keys);
+  const files=[];
+  for(const d of ["js","js/bio","js/core","js/data","js/io","js/tabs","js/ui"])
+    for(const f of readdirSync(d)) if(f.endsWith(".js")) files.push(d+"/"+f);
+  /* flow.js counts, minus the assignment itself - writing a key is not
+     reading it, and that is the whole point of this check. */
+  const body=files.filter(f=>f!=="js/flow.js")
+                  .map(f=>readFileSync(f,"utf8")).join("\n")
+             +flow.replace(m?m[0]:"","");
+  const unread=keys.filter(k=>!new RegExp("cfg\\."+k+"\\b").test(body));
+  ok("every answer the form collects is read by something",
+     unread.length===0,
+     unread.length?unread.join(", ")+" - written into S.cfg and read nowhere":keys.join(", "));
 }
 
 G("the deploy puts the gate up before it puts the site up");

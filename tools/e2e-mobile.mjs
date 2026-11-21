@@ -127,7 +127,7 @@ for(const [w,h,label] of (TOUCH_OK?[[390,844,"iPhone-sized"],[360,740,"Android-s
 }
 
 /* The other half of the contract. */
-/* The seven controls of step 1, on one row when the screen is wide enough.
+/* The controls of step 1, on one row when the screen is wide enough.
    The content column was capped at 1180 px, so they wrapped onto two rows on
    every monitor ever made, however large. Two viewports, because only the
    pair says anything: at 1600 they must share one row, and at 1200 they must
@@ -147,8 +147,14 @@ for(const [w,h,label] of (TOUCH_OK?[[390,844,"iPhone-sized"],[360,740,"Android-s
     await ctx.close(); return r;
   };
   const wide=await rowsAt(1600);
-  add("1600 px: the seven controls of step 1 share one row",
-      wide.rows===1&&wide.fields===7,wide);
+  /* The count is reported, not asserted. It was pinned at seven and the day
+     a dead field was removed from the form - "Systeme cellulaire", whose
+     answer nothing read - this failed for a reason that has nothing to do
+     with layout, which is what this harness is for. The rule is that they
+     share a row, whatever there are of them; a floor of five keeps an empty
+     grid from passing as one tidy row. */
+  add(`1600 px: all ${wide.fields} controls of step 1 share one row`,
+      wide.rows===1&&wide.fields>=5,wide);
   add("...without pushing the page sideways",!wide.overflowX,wide);
   const narrow=await rowsAt(1200);
   add("1200 px: they are still free to wrap, rather than being squeezed",

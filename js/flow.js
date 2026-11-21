@@ -102,7 +102,7 @@ export async function runGene(){
   // Returning silently left the button looking broken once the field stopped
   // shipping a default value. Every other tab says this; so does this one now.
   if(!gene){ needGene("st1"); return; }
-  S.cfg={gene,species:$("species").value,deliv:$("deliv").value,nuc:$("nuc").value,cells:$("cells").value,annot:$("annot").value,n:+$("nGuides").value};
+  S.cfg={gene,species:$("species").value,deliv:$("deliv").value,nuc:$("nuc").value,annot:$("annot").value,n:+$("nGuides").value};
   clearGeneModel();
   dropForeignDesigns(gene);
   syncHandoffFields();
