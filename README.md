@@ -210,7 +210,12 @@ guessed.
 ## Deploying
 
 The host is OVH shared hosting; the site is static, so a deploy is a file
-copy over SFTP into `/home/crisprc/www`. `tools/deploy.mjs` does it:
+copy over SFTP into the `www` folder of the hosting account's home directory.
+That home is **not** `/home/<user>`: the console reports it under FTP-SSH as
+`Chemin du repertoire home`, and for this account it is `/homez.1019/crisprc`.
+`tools/deploy.mjs` carried the guessed `/home/crisprc` until it was read off
+the console on 2026-11-22; every upload would have failed on the first file.
+`tools/deploy.mjs` does it:
 
     node tools/deploy.mjs --dry-run    list what would go, touch nothing
     node tools/deploy.mjs              upload, with the preview gate ON

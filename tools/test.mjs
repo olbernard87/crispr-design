@@ -10575,7 +10575,7 @@ G("the deploy puts the gate up before it puts the site up");
  * anyway, which is why the order is asserted here rather than described
  * there. plan() is pure and exported for exactly this. */
 {
-  const {plan}=await import("./deploy.mjs");
+  const {plan,ROOT}=await import("./deploy.mjs");
   const files=["index.html","js/app.js","data/forecast-theta.json"];
   const dirs=["data","js"];
   const g={htaccess:"/tmp/g/htaccess",htpasswd:"/tmp/g/htpasswd"};
@@ -10588,9 +10588,9 @@ G("the deploy puts the gate up before it puts the site up");
     ok("...and the password file lands before the .htaccess that names it",
        L.findIndex(l=>/\.htpasswd$/.test(l))<first(L),L.slice(0,3));
     ok("...and every shipped file is still in the batch",
-       files.every(f=>L.includes(`put ${f} /home/crisprc/www/${f}`)),L.length);
+       files.every(f=>L.includes(`put ${f} ${ROOT}/${f}`)),L.length);
     ok("...with its directory made first",
-       L.indexOf("-mkdir /home/crisprc/www/js")<L.indexOf("put js/app.js /home/crisprc/www/js/app.js"));
+       L.indexOf(`-mkdir ${ROOT}/js`)<L.indexOf(`put js/app.js ${ROOT}/js/app.js`));
   }
   {
     const L=plan({files,dirs,go:true,lock:false,...g});
@@ -10604,10 +10604,10 @@ G("the deploy puts the gate up before it puts the site up");
        goes first, so the instant between the two is a 500 and not a readable
        hash at a known path. */
     ok("...and the password file goes before the gate comes down, not after",
-       L.indexOf("-rm /home/crisprc/www/.htpasswd")
+       L.indexOf(`-rm ${ROOT}/.htpasswd`)
          <L.findIndex(l=>/^put .*\.htaccess$/.test(l)),L.slice(-2));
     ok("...and the site is never left with no .htaccess at all",
-       !L.includes("-rm /home/crisprc/www/.htaccess")
+       !L.includes(`-rm ${ROOT}/.htaccess`)
        &&L.some(l=>/^put .*\.htaccess$/.test(l)),L.filter(l=>/\.ht/.test(l)));
     ok("...and no password file is uploaded on the run that takes the gate down",
        !L.some(l=>/^put .*\.htpasswd$/.test(l)),L.filter(l=>/\.ht/.test(l)));
@@ -10619,10 +10619,31 @@ G("the deploy puts the gate up before it puts the site up");
      build stamp on the page then describes only part of the code that
      produced a result. */
   {
-    const {htaccessBody}=await import("./deploy.mjs");
+    const {htaccessBody,ROOT:ROOT_D}=await import("./deploy.mjs");
     const {HASHED}=await import("./shipping.mjs");
     const pub=htaccessBody(null), gate=htaccessBody("someone");
     const auth=/AuthType Basic|Require valid-user/;
+    /* The gate names a password FILE, and Apache resolves that against the
+       filesystem - not against the SFTP session the deploy ran in. So it has
+       to be absolute, and it has to be the real home directory on the host.
+       This script carried /home/crisprc/www from the day it was written, a
+       guess that was never run: the console reports /homez.1019/crisprc, and
+       every put would have failed with "No such file". A relative path here
+       would fail differently and worse - Apache would read AuthUserFile
+       against its own working directory, the gate would 500, and an
+       unfinished site would sit behind a broken lock rather than a locked
+       one. */
+    const aufu=(gate.match(/^AuthUserFile (.+)$/m)||[])[1]||"";
+    ok("the gate names the password file by an absolute path",
+       aufu.startsWith("/"),aufu);
+    ok("...under the deploy root itself",aufu===ROOT_D+"/.htpasswd",{aufu,root:ROOT_D});
+    /* What this cannot check, said out loud: a path that is WRONG but
+       consistent is invisible here. Every assertion in this block derives
+       from ROOT, so putting /home/crisprc back passes - proven by mutation.
+       Nothing on this machine knows the host's directory layout. Two things
+       answer it instead: an sftp `put` to a path that does not exist aborts
+       the batch rather than continuing, and tools/verify-live.mjs asks the
+       host whether the files are actually there afterwards. */
     ok("the public .htaccess asks for no password",!auth.test(pub),pub.slice(0,60));
     ok("...and the gated one does",auth.test(gate));
     for(const [who,body] of [["public",pub],["gated",gate]])

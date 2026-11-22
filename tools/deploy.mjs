@@ -48,7 +48,23 @@ import {pathToFileURL} from "node:url";
 
 const HOST = "ftp.cluster129.hosting.ovh.net";
 const USER = "crisprc";
-const ROOT = "/home/crisprc/www";
+/* The home directory is NOT /home/<user> on OVH shared hosting. This script
+   carried "/home/crisprc/www" from the day it was written - a guess, never
+   run against the host - and every put would have failed with "No such file".
+   The real path is in the console under FTP-SSH, "Chemin du repertoire home",
+   read there on 2026-11-22: /homez.1019/crisprc. It is absolute on purpose:
+   the uploads could be relative to the SFTP login directory, but the gate's
+   AuthUserFile cannot - Apache resolves that against the filesystem, not
+   against an SFTP session - and one constant that is right everywhere beats
+   two that have to agree.
+   If OVH ever migrates the account the number changes; the deploy then fails
+   on the first put rather than silently, and tools/verify-live.mjs would find
+   no files on the host. */
+const HOME_DIR = "/homez.1019/crisprc";
+/* Exported so tools/test.mjs asserts the batch against the path the script
+   actually uses, rather than against a copy of it that went stale the day
+   the real one was corrected. */
+export const ROOT = HOME_DIR + "/www";
 
 /* Everything the browser asks for, and nothing else - the list lives in
    tools/shipping.mjs because tools/stamp.mjs reads the same one. When the two
