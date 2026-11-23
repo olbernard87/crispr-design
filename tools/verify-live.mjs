@@ -119,11 +119,26 @@ if(!PUBLIC){
 /* ---- 2. it is THIS build ---- */
 const home=await head("/");
 ok("the home page is served",home.status===200,home.status);
-ok("...and it is the build in this working tree",
-   home.body.includes(VERSION.build)||await (async()=>{
-     const v=await head("/js/version.js");
-     return v.body.includes(`build:"${VERSION.build}"`);
-   })(),VERSION.build);
+const ours=home.body.includes(VERSION.build)||await (async()=>{
+  const v=await head("/js/version.js");
+  return v.body.includes(`build:"${VERSION.build}"`);
+})();
+ok("...and it is the build in this working tree",ours,VERSION.build);
+/* Everything below reads headers and files that belong to THIS site. Before
+   the first deploy the host answers with its own placeholder - OVH serves a
+   "Site en construction" page - and measuring that would report two things
+   that are not true: that the cache rules are missing (there is no .htaccess
+   up there yet, so of course they are) and that files are missing (nothing
+   was ever uploaded). The first of those is the worse lie, because it names
+   mod_headers as the suspect and would send someone hunting a host feature
+   over an empty directory. */
+if(!ours){
+  console.log("\nSKIP the cache rules, and SKIP the file count:");
+  console.log("  the host is not serving this site yet, so there is nothing of");
+  console.log("  ours to measure. Deploy first, then run this again.\n");
+  console.log(`  ${p}/${n} checked\n`);
+  process.exit(1);
+}
 
 /* ---- 3. the cache rules, which is the whole reason this file exists ---- */
 const revalidate=["/index.html","/js/app.js","/css/app.css"];
