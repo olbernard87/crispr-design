@@ -10,7 +10,7 @@ import {NUC} from "../bio/nucleases.js";
 import {$, nowStamp, say, today} from "../core/dom.js";
 import {F, L} from "../core/i18n.js";
 import {S, assessed, checkStatus} from "../core/state.js";
-import {annotLabel, fitCols, glossaryBlock, mmCell, paintSheet, sangerOps, sheetFor, versionLabel, widenedRow} from "./export.js";
+import {annotLabel, leadIdx, fitCols, glossaryBlock, mmCell, paintSheet, sangerOps, sheetFor, versionLabel, widenedRow} from "./export.js";
 import {legend as glLegend} from "../core/glossary.js";
 import {exonMinWords} from "../ui/exon-floor.js";
 import {buildCitation} from "../ui/cite.js";
@@ -315,10 +315,8 @@ function summarySequences(fr){
    Found by an outside review. */
 const leadPair=R=>{
   if(!R||!Array.isArray(R.picked)||!R.picked.length) return null;
-  const c=Array.isArray(R.chosen)?R.chosen:null;
-  if(c&&!c.length) return null;
-  const i=c&&c.length?c[0]:0;
-  return R.picked[i]||null;
+  const i=leadIdx(R);
+  return i<0?null:(R.picked[i]||null);
 };
 
 export function projectSheets(){
@@ -591,7 +589,7 @@ export function projectSheets(){
     let r=lead.length+1;
     P.picked.forEach((p,i)=>{
       const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
-      const sk=i===0?"reco":(P.independent?"fallback":"variant");
+      const sk=i===leadIdx(P)?"reco":(P.independent?"fallback":"variant");
       [["FORWARD",p.F,p.toCut,ta+" C"],["REVERSE",p.R,"",""]].forEach(([lab,pr,cut,an])=>{
         const hot=pr.run>=END_RUN_MIN;
         const rp=Math.round((pr.rep||0)*100), inRep=rp>0;
@@ -643,7 +641,7 @@ export function projectSheets(){
       .concat(tmCond(Q)), body=[], paint=[];
     let r=lead.length+1;
     Q.picked.forEach((p,i)=>{
-      const sk=i===0?"reco":(p.independent?"fallback":"variant");
+      const sk=i===leadIdx(Q)?"reco":(p.independent?"fallback":"variant");
       const jk=p.spanning?"spansPrimer":"spans";
       const dTm=+Math.abs(p.F.tm-p.R.tm).toFixed(1);
       [["FORWARD",p.F,true],["REVERSE",p.R,false]].forEach(([lab,pr,first])=>{

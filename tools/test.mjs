@@ -10642,21 +10642,28 @@ G("the second half of the 23 November review");
      reader had unticked, including one marked as giving several bands,
      still appeared under TO ORDER while the per-tab export left it out. */
   {
-    const {projectRows}=await import("../js/io/project.js").catch(()=>({}));
-    const src=readFileSync("js/io/project.js","utf8");
+    const {leadIdx}=await import("../js/io/export.js");
+    /* Behaviour, not location. The first version of this block searched
+       js/io/project.js for the helper's source, and a refactor that moved it
+       into js/io/export.js - where all three callers could share it - made a
+       correct change fail. What matters is the rule. */
+    ok("no selection recorded means the first pair",leadIdx({})===0);
+    ok("...a selection means ITS first pair",leadIdx({chosen:[2,1]})===2);
+    ok("...and an empty selection recommends nothing",leadIdx({chosen:[]})===-1);
+    /* ...and nothing names the recommendation by position any more. It was
+       i===0 in three places - the per-tab Sanger export and both project
+       tables - so an unticked pair, including one marked as giving several
+       bands, was still labelled the recommendation. */
+    for(const f of ["js/io/export.js","js/io/project.js"]){
+      const src=readFileSync(f,"utf8");
+      ok(`${f} does not call index 0 the recommendation`,
+         !/i===0\?"reco"/.test(src),
+         (src.match(/i===[^?]*\?"reco"/g)||[]));
+    }
+    const proj=readFileSync("js/io/project.js","utf8");
     ok("the ordering block no longer reaches for picked[0]",
-       !/pair\((?:SANGER|QPCR),\s*[PQ]\.picked\[0\]\)/.test(src),
-       (src.match(/pair\((?:SANGER|QPCR),[^)]*\)/g)||[]).slice(0,4));
-    ok("...and asks which pair was chosen instead",
-       /leadPair\(/.test(src)&&/Array\.isArray\(R\.chosen\)/.test(src));
-    /* The rule itself, on the helper: an empty selection is an answer. */
-    const lead=new Function("R",src.slice(src.indexOf("const leadPair=R=>{")+"const leadPair=".length,
-                                          src.indexOf("};",src.indexOf("const leadPair=R=>{"))+1)
-                            .replace(/^R=>/,"return (R=>")+")(R);");
-    const picked=[{id:0},{id:1},{id:2}];
-    ok("no selection recorded means the first pair",lead({picked}).id===0);
-    ok("...a selection means ITS first pair",lead({picked,chosen:[2,1]}).id===2);
-    ok("...and an empty selection means none at all",lead({picked,chosen:[]})===null);
+       !/pair\((?:SANGER|QPCR),\s*[PQ]\.picked\[0\]\)/.test(proj),
+       (proj.match(/pair\((?:SANGER|QPCR),[^)]*\)/g)||[]).slice(0,4));
   }
   /* THE EXONIC FLOOR. One value for the site, two controls; each redrew its
      own view only, so one tab displayed 0.023 next to a ranking computed at

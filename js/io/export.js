@@ -165,6 +165,20 @@ const POL_NAME=(p,fr)=>({q5:fr?"Q5 / haute-fidélité":"Q5 / high fidelity",
                          phusion:"Phusion",
                          taq:"Taq"})[String(p||"").toLowerCase()]||String(p||"—");
 
+/* Which pair the documents call "recommended". It was index 0 everywhere -
+   in this file and twice in js/io/project.js - so a pair the reader had
+   unticked, or had marked as giving several bands (which unticks it), was
+   still labelled the recommendation in the workbook. The per-tab export at
+   least skipped unchosen rows, and then recommended nothing at all, because
+   the row that would have carried the label was the one it skipped.
+   An explicitly empty selection recommends nothing: -1 matches no index.
+   Found by an outside review. */
+export const leadIdx=R=>{
+  const c=R&&Array.isArray(R.chosen)?R.chosen:null;
+  if(c&&!c.length) return -1;
+  return c&&c.length?c[0]:0;
+};
+
 export function sangerOps(P,fr){
   return [
     [fr?"Coupure (1-based)":"Cut (1-based)",
@@ -238,10 +252,11 @@ function sanger(fr){
   const paint=[], rows=[];
   /* The header row sits at ctx.length; the first data row one below it. */
   let r=ctx.length+1;
+  const lead0=leadIdx(P);
   P.picked.forEach((p,i)=>{
     if(chosen&&chosen.indexOf(i)<0) return;
     const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
-    const sk=i===0?"reco":(P.independent?"fallback":"variant");
+    const sk=i===lead0?"reco":(P.independent?"fallback":"variant");
     [["FORWARD",p.F,p.toCut],["REVERSE",p.R,""]].forEach(([lab,pr,cut])=>{
       const ck=pr.clamp?"clamp":"noclamp", hot=pr.run>=END_RUN_MIN;
       /* RepeatMasker's verdict, in the file as on the screen: a primer inside

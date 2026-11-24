@@ -69,16 +69,16 @@ Anything other than `failed: 0` is a regression.
 
 ### Across three browser engines
 
-Re-measured 2026-11-19, in a Linux container, over all 21 harnesses. The
+Re-measured 2026-11-24, in a Linux container, over all 22 harnesses. The
 figures below are counts of assertions, not of harnesses, and they move with
-the suite - the previous table said 14 harnesses and 601 assertions and had
-been true in October:
+the suite - this table has been behind twice already, saying 14 harnesses in
+October and 21 five days ago, both true when written:
 
-| | smoke | the 21 e2e harnesses |
+| | smoke | the 22 e2e harnesses |
 |---|---|---|
-| Chromium | 70 / 70 | 982 / 982 |
-| Firefox  | 70 / 70 | 968 / 968 |
-| WebKit   | 70 / 70 | 982 / 982 |
+| Chromium | 70 / 70 | 1019 / 1019 |
+| Firefox  | 70 / 70 | 1005 / 1005 |
+| WebKit   | 70 / 70 | 1019 / 1019 |
 
 The October run was on **Windows**, with `npx playwright install chromium
 firefox webkit`; these are Linux. Playwright's WebKit is not Safari on iOS on
