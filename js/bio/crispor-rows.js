@@ -195,6 +195,21 @@ export function metaMismatch(meta,want){
   return null;
 }
 
+/* The delimiter has to be sniffed from the HEADER, and the header is not
+   necessarily the first line: CRISPOR writes "# Genome: hg38" and its
+   companions above it. A comment line carries neither tab nor comma, so the
+   sniff fell through to its tab default, and recordsOf then took the branch
+   that splits on every newline without regard for quotes. A quoted field
+   containing a line break was cut in two and the columns after it came back
+   empty: a guide score blanked, an off-target record vanished. The same file
+   parsed correctly with the comment line removed, which is why the defect
+   survived a parser that had already been fixed for quoted newlines.
+   Plain newlines are enough to LOCATE the header, because metadata lines are
+   comments and a comment cannot be quoted: no quoted newline can precede the
+   header. Found by an outside review. */
+export const headerLine=text=>
+  String(text==null?"":text).split(/\r?\n/).find(l=>l.trim()&&!/^\s*#/.test(l))||"";
+
 /* The file picker advertises .csv and this module only ever split on tabs,
    so a comma-delimited export was accepted, announced as loaded, and then
    produced no usable rows: the headers were recognised - they are one cell
@@ -266,9 +281,9 @@ export function cellsOf(line,delim){
 /** The Guides file, as a table keyed by the 20 nt spacer. Null if no column
  *  carrying a sequence was recognised. */
 export function guideRows(raw,nucKey){
-  /* Sniffed from the FIRST line, before records are cut, because cutting
-     them needs the delimiter and sniffing it needs only one line. */
-  const d0=sniffDelim(String(raw||"").split(/\r?\n/)[0]||"");
+  /* Sniffed from the header, before records are cut, because cutting them
+     needs the delimiter and sniffing it needs only that one line. */
+  const d0=sniffDelim(headerLine(raw));
   const lines=recordsOf(raw,d0).filter(l=>l.trim());
   if(!lines.length) return null;
   let hdrIdx=lines.findIndex(l=>/targetseq|guideseq|guideid/i.test(l));
@@ -364,7 +379,7 @@ export const EXON_FLOORS=[0.023,0.1,0];
 /** The Off-targets file, aggregated per spacer. Only this file carries the
  *  per-mismatch breakdown and the exonic hits. */
 export function offtargetRows(text,nucKey){
-  const d1=sniffDelim(String(text||"").split(/\r?\n/)[0]||"");
+  const d1=sniffDelim(headerLine(text));
   const lines=recordsOf(text,d1);
   const hi=lines.findIndex(l=>/guideseq/i.test(l)&&/mismatchcount/i.test(l));
   if(hi<0) return null;

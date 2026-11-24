@@ -85,6 +85,20 @@ function flooredSpec(sp){
   return Object.assign({},sp,{ot:Object.assign({},sp.ot,exonView(sp.ot,S.exonMin))});
 }
 
+/* WHICH file established each check, so that removing one can undo it.
+   These two flags were merged into a single shared object and never reset:
+   load a Guides file carrying "# Genome: hg38", remove it, and the verdict
+   went on saying the assembly had been checked on the strength of a file
+   that was no longer there. Same shape as the PAM field one round earlier -
+   one field, two files - and the removal path is the half that fix missed.
+   Kept per slot and merged on read, so the consumer in js/core/i18n.js
+   still sees one object and nothing downstream changes. Found by an outside
+   review. */
+const mergeChecked=q=>({
+  genome:!!((q.checkedGuides&&q.checkedGuides.genome)||(q.checkedOfft&&q.checkedOfft.genome)),
+  locus :!!((q.checkedGuides&&q.checkedGuides.locus )||(q.checkedOfft&&q.checkedOfft.locus ))
+});
+
 function bindSpecFiles(target,specId){
   /* S.rev.spacer, not a slice of `target`. The caller hands spacer+pam in
      that fixed order whatever the enzyme - it is what the copy button offers
@@ -157,9 +171,11 @@ function bindSpecFiles(target,specId){
       /* WHICH check was possible, not merely that none complained:
          metaMismatch answers null both for a file that matches and for a file
          with no header to match against, and those two must not look alike. */
-      sp.checked=sp.checked||{genome:false,locus:false};
-      if(meta.genome) sp.checked.genome=true;
-      if(/^chr[\w.]+:[\d,]+[-\u2013][\d,]+/.test(meta.position||"")) sp.checked.locus=true;
+      sp[kind==="guides"?"checkedGuides":"checkedOfft"]={
+        genome:!!meta.genome,
+        locus:/^chr[\w.]+:[\d,]+[-\u2013][\d,]+/.test(meta.position||"")
+      };
+      sp.checked=mergeChecked(sp);
       /* The PAM this file was searched under, kept PER SLOT so that changing
          the nuclease later can be judged rather than assumed.
          It was one shared field, and there are two files: loading an
@@ -225,7 +241,13 @@ function bindSpecFiles(target,specId){
      they carried came from the file that is no longer there. */
   const forget=kind=>{
     const q=S.revSpec; if(!q) return;
-    if(kind==="guides"){ q.row=null; q.nameGuides=null; } else { q.ot=null; q.nameOfft=null; }
+    /* Everything that slot recorded, not merely its rows and its name. The
+       PAM and the genome/locus checks outlived the file they came from, so a
+       later nuclease change judged the REMAINING file on the departed one's
+       header and dropped it. Found by an outside review. */
+    if(kind==="guides"){ q.row=null; q.nameGuides=null; q.pamGuides=null; q.checkedGuides=null; }
+    else { q.ot=null; q.nameOfft=null; q.pamOfft=null; q.checkedOfft=null; }
+    q.checked=mergeChecked(q);
     if(!q.row&&!q.ot) S.revSpec=null;
     else q.loaded=!!(q.nameGuides||q.nameOfft);
     if(S.revDraw) S.revDraw();

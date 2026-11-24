@@ -11307,5 +11307,93 @@ G("UCSC's CRISPR track: its geometry is checked against ours, not assumed");
   }
 }
 
+G("what the fix pass of 24 November left standing");
+/* Two defects, both introduced by the fixes written the day before, both
+   found by an outside review that was asked to read only that diff. The
+   lesson is the diff, not either bug: a fix pass is new code and carries the
+   defect rate of new code. */
+{
+  /* ---- THE SNIFF -----------------------------------------------------
+     Metadata lines are not the header. The sniff took line 0, which is
+     "# Genome: hg38" whenever CRISPOR writes one: a line carrying neither
+     tab nor comma, so the sniff returned its tab default and recordsOf took
+     the branch that splits on every newline without regard for quotes. A
+     quoted field containing a line break was cut in two and the columns
+     after it came back empty. The same file parsed correctly with the
+     comment line removed, which is exactly how it survived the
+     quoted-newline fix of the day before. */
+  const {headerLine,sniffDelim,guideRows,offtargetRows}=await import("../js/bio/crispor-rows.js");
+  const HDR="guideId,annotation,targetSeq,mitSpecScore";
+  ok("a metadata line is not mistaken for the header",
+     headerLine("# Genome: hg38\n"+HDR+"\n")===HDR,headerLine("# Genome: hg38\n"+HDR+"\n"));
+  ok("...nor are several of them",
+     headerLine("# Genome: hg38\n# Position: chr1:1,001-4,400\n# PAM: NGG\n"+HDR)===HDR);
+  ok("...nor blank lines among them",headerLine("\n# Genome: hg38\n\n"+HDR)===HDR);
+  ok("...while a file that opens on its header still reads it",headerLine(HDR)===HDR);
+  ok("so the delimiter does not depend on the preamble",
+     [0,1,2,3].every(n=>sniffDelim(headerLine("# Genome: hg38\n".repeat(n)+HDR))===","),
+     [0,1,2,3].map(n=>sniffDelim(headerLine("# Genome: hg38\n".repeat(n)+HDR))));
+  ok("...and a tab file is still read as one, preamble or not",
+     [0,1,2].every(n=>sniffDelim(headerLine("# Genome: hg38\n".repeat(n)+HDR.replace(/,/g,"\t")))==="\t"));
+
+  /* The consequence, through the real parser. Stated as agreement across a
+     preamble of every length rather than as one fixture: the rule is that
+     the preamble costs nothing, and a single case cannot say that. */
+  const sp="GACCGGAACGATCTCGCGTA";
+  const gbody=HDR+"\n1,\"two\nlines\","+sp+"AGG,57\n";
+  const grows=n=>guideRows("# Genome: hg38\n".repeat(n)+gbody,"wt");
+  ok("the bare file is read, so the comparison below is not vacuous",
+     !!grows(0)&&grows(0).size===1,grows(0)&&grows(0).size);
+  ok("a metadata preamble costs no row",
+     [0,1,2,3].every(n=>{const m=grows(n);return !!m&&m.size===1;}),
+     [0,1,2,3].map(n=>{const m=grows(n);return m?m.size:null;}));
+  ok("...and no score behind a quoted newline",
+     [0,1,2,3].every(n=>{const m=grows(n),r=m&&[...m.values()][0];return !!r&&String(r.mit)==="57";}),
+     [0,1,2,3].map(n=>{const m=grows(n),r=m&&[...m.values()][0];return r?r.mit:null;}));
+
+  /* The off-targets parser sniffs the same way at its own call site. Fixing
+     only the one the review cited would have left the other standing. */
+  const OH="guideSeq,mismatchCount,locusDesc,cfdOfftargetScore";
+  /* The quoted newline sits in locusDesc, so what a mis-split destroys is
+     the CFD column BEHIND it - the record itself survives, keyed and
+     counted, carrying a null score. Counting records would have called that
+     file intact: the first version of this assertion did, and passed against
+     the unfixed parser. The score is the thing to measure. */
+  const obody=OH+"\n"+sp+"AGG,2,\"exon:ACTB\nsecond line\",0.21\n";
+  const orows=n=>offtargetRows("# Genome: hg38\n".repeat(n)+obody,"wt");
+  const ocfd=n=>{const a=orows(n),e=a&&a[sp]&&a[sp].exonAll&&a[sp].exonAll[0];return e?e.cfd:null;};
+  ok("the bare off-targets file keeps the score of its exonic hit",ocfd(0)===0.21,ocfd(0));
+  ok("...and a preamble costs neither the record nor the score behind it",
+     [0,1,2,3].every(n=>ocfd(n)===0.21),[0,1,2,3].map(ocfd));
+
+  /* ---- THE REMOVAL ---------------------------------------------------
+     Removing a file takes what it said with it. The handler cleared the rows
+     and the name and left the other two per-slot families standing - the PAM
+     and the genome/locus checks - so a later nuclease change judged the
+     REMAINING file on the departed one's header and discarded it. Same shape
+     as the shared-PAM bug of the day before: that fix made the field
+     per-slot and never taught removal about it. */
+  const gsrc=readFileSync("js/tabs/guide.js","utf8");
+  const cut=gsrc.indexOf("const forget=kind=>{");
+  const forgetSrc=gsrc.slice(cut,gsrc.indexOf("wireClear(\"revClrGuides\"",cut));
+  ok("the removal handler is where this expects it",
+     cut>0&&/q\.row=null/.test(forgetSrc),forgetSrc.slice(0,60));
+  /* Derived from what take() WRITES, not from a list kept here: add a fourth
+     per-slot family and this demands that removal learn about it too. */
+  const written=[...new Set([
+    ...(gsrc.match(/\bsp\.(?:name|pam|checked)(?:Guides|Offt)\b/g)||[]).map(s=>s.slice(3)),
+    ...(gsrc.match(/"(?:name|pam|checked)(?:Guides|Offt)"/g)||[]).map(s=>s.slice(1,-1))])];
+  ok("every per-slot family is written per slot",written.length===6,written);
+  ok("...and removing a file clears every field that file wrote",
+     written.every(f=>new RegExp("\\b"+f+"=null").test(forgetSrc)),
+     written.filter(f=>!new RegExp("\\b"+f+"=null").test(forgetSrc)));
+  ok("...and the merged view is recomputed from what is left standing",
+     /q\.checked=mergeChecked\(q\)/.test(forgetSrc));
+  /* The retention check must read the slots, not a shared field: that is the
+     half of the earlier fix that was correct and must stay correct. */
+  ok("retention still judges every slot rather than one shared field",
+     /\["pamGuides","pamOfft"\]/.test(gsrc));
+}
+
 console.log(`\n${p}/${n} passed`);
 process.exit(p===n?0:1);
