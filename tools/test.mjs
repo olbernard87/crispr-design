@@ -10703,6 +10703,46 @@ G("the second half of the 23 November review");
   }
 }
 
+G("a format the picker accepts is a format the page explains");
+/* The file input has advertised .csv all along. Nothing could read it, and
+   nothing told the reader it was there either: the hint under both drop
+   zones and the failure message listed four extensions and not that one. So
+   the only way to discover the format was to try it, and trying it produced
+   a file that loaded and ranked nothing.
+   Now that it parses, the opposite drift is possible - a format that works
+   and is never offered. One rule covers both directions: what ACCEPT allows
+   is what the reader is told about, in both languages. */
+{
+  const {ACCEPT}=await import("../js/ui/dropzone.js");
+  const exts=ACCEPT.split(",").map(x=>x.trim()).filter(Boolean);
+  ok("the file input accepts the formats this check expects",exts.length>=4,exts);
+  const texts=[];
+  for(const f of ["js/tabs/guide.js","js/ui/render.js"]){
+    const src=readFileSync(f,"utf8");
+    for(const m of src.matchAll(/hint:fr\?"([^"]*)":"([^"]*)"/g)) texts.push([f+" fr",m[1]],[f+" en",m[2]]);
+  }
+  texts.push(["dictionary fr",T.fr.f.fileFail],["dictionary en",T.en.f.fileFail]);
+  /* Only the places that LIST formats. The second drop zone's hint explains
+     what the off-targets file adds and names no extension at all - sweeping
+     it in made this fail for a sentence that was never making the promise. */
+  const listing=texts.filter(([,txt])=>/\.[a-z]{2,5}\b/.test(String(txt)));
+  ok("the formats are listed in more than one place",listing.length>=3,listing.map(x=>x[0]));
+  const missing=[];
+  for(const [where,txt] of listing)
+    for(const e of exts)
+      if(!String(txt).includes(e)) missing.push(`${where} omits ${e}`);
+  ok("every accepted format is named wherever the formats are listed",
+     missing.length===0,missing.slice(0,6));
+  /* ...and nothing is named that would not be accepted, which is the same
+     promise read the other way. */
+  const stray=[];
+  for(const [where,txt] of listing)
+    for(const m of String(txt).matchAll(/\.[a-z]{2,5}\b/g))
+      if(!exts.includes(m[0])&&m[0]!==".")  stray.push(`${where} names ${m[0]}`);
+  ok("...and nothing is named that the picker would refuse",
+     stray.length===0,stray.slice(0,6));
+}
+
 G("no question is asked whose answer nothing reads");
 /* "Système cellulaire" was a select on step 1 - primary cells or an
  * established line - written into S.cfg by js/flow.js and read by NOTHING.

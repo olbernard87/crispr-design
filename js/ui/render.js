@@ -408,7 +408,7 @@ export function renderCrispor(){
     <div class="row"><button class="btn ghost" id="cpFasta" type="button">${fr?"Copier la séquence":"Copy sequence"}</button></div>
     ${dropZone({id:"dropZone",inputId:"crisporFile",nameId:"guidesFileName",clearId:"clrGuides",clearLabel:fr?"\u2715 Retirer ce fichier":"\u2715 Remove this file",
       title:fr?"Déposez ici le fichier Guides de CRISPOR":"Drop the CRISPOR Guides file here",
-      hint:fr?"ou cliquez pour le choisir — .xls, .xlsx, .tsv ou .txt":"or click to choose — .xls, .xlsx, .tsv or .txt"})}
+      hint:fr?"ou cliquez pour le choisir — .xls, .xlsx, .tsv, .csv ou .txt":"or click to choose — .xls, .xlsx, .tsv, .csv or .txt"})}
     ${dropZone({id:"dropOt",inputId:"otFile",nameId:"otFileName",hintId:"otState",clearId:"clrOt",clearLabel:fr?"\u2715 Retirer ce fichier":"\u2715 Remove this file",style:"margin-top:10px",
       title:fr?"Puis le fichier Off-targets (recommandé)":"Then the Off-targets file (recommended)",
       hint:fr?"Sans lui, le critère G1 ne vérifie que le score CFD, pas le nombre de mismatches.":"Without it, gate G1 checks only the CFD score, not the mismatch counts."})}

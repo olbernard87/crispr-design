@@ -562,7 +562,7 @@ export async function revLookup(){
              a plain input does not look droppable, so nobody tries. */
           return `${dropZone({id:"revDropGuides",inputId:"revCrisporFile",nameId:"revGuidesName",clearId:"revClrGuides",clearLabel:fr?"\u2715 Retirer ce fichier":"\u2715 Remove this file",
               title:fr?"D\u00e9posez ici le fichier Guides de CRISPOR":"Drop the CRISPOR Guides file here",
-              hint:fr?"ou cliquez pour le choisir \u2014 .xls, .xlsx, .tsv ou .txt":"or click to choose \u2014 .xls, .xlsx, .tsv or .txt"})}
+              hint:fr?"ou cliquez pour le choisir \u2014 .xls, .xlsx, .tsv, .csv ou .txt":"or click to choose \u2014 .xls, .xlsx, .tsv, .csv or .txt"})}
           ${dropZone({id:"revDropOt",inputId:"revOtFile",nameId:"revOtName",clearId:"revClrOt",clearLabel:fr?"\u2715 Retirer ce fichier":"\u2715 Remove this file",style:"margin-top:10px",
               title:fr?"Puis le fichier Off-targets (recommand\u00e9)":"Then the Off-targets file (recommended)",
               hint:fr?"Sans lui, le verdict ne pourra pas compter les sites \u00e0 z\u00e9ro, un et deux m\u00e9sappariements.":"Without it, the verdict cannot count the sites at zero, one and two mismatches."})}
