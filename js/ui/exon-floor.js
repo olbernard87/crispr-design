@@ -61,11 +61,27 @@ export function exonFloorField(id,fr){
 /** Bound on every draw, because the markup is rebuilt each time and listeners
  *  go with the nodes they were attached to. `after` redraws whatever the
  *  caller owns: the ranking in the Design flow, the verdict in guide-check. */
+/* Every view that owns a result computed against this floor, so that moving
+   the control on one tab does not leave another tab's ranking standing with
+   a number it was not computed at. Registered rather than imported: this
+   module sits below the tabs and must not reach up into them. */
+const REDRAW=new Set();
+
 export function wireExonFloor(id,after){
   const sel=$(id); if(!sel) return;
+  if(after) REDRAW.add(after);
   sel.onchange=()=>{
     const v=parseFloat(sel.value);
     S.exonMin=isFinite(v)?v:null;
-    if(after) after();
+    /* The value is global - one floor for the site - but each control only
+       ever redrew its own view, so the Design select went on displaying
+       0.023 while the ranking beside it was computed at the 0.1 just set on
+       the guide-check tab. A calculation must not quietly use a different
+       number from the one shown next to the button that started it. Found by
+       an outside review. */
+    document.querySelectorAll('select[id^="exonMin"]').forEach(other=>{
+      if(other!==sel&&other.value!==sel.value) other.value=sel.value;
+    });
+    REDRAW.forEach(fn=>{ try{ fn(); }catch(e){} });
   };
 }

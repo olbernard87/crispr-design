@@ -319,11 +319,25 @@ export async function revLookup(){
     if(nz.side===5&&raw.length>=SL+PL&&pamRe.test(raw.slice(0,PL)))
       readings.push({sp:raw.slice(PL,PL+SL), pamIn:raw.slice(0,PL)});
 
-    let spacer=readings[0].sp, givenPam=readings[0].pamIn, geom=null;
+    /* "The one that matches" was not enough. For Cas12a both readings match:
+       the first 23 bases of a genuine TTTV+spacer footprint occur in the
+       genome too, being part of the same stretch - so the bare-spacer
+       reading, which is first, won every time and the real spacer was never
+       considered. The cut then came out 4 nt off and the PAM shown was
+       whatever happened to sit beside the wrong window, flagged invalid.
+       A reading whose PAM is valid is structurally the right one; locating
+       alone only says the letters are present. Found by an outside review. */
+    let spacer=readings[0].sp, givenPam=readings[0].pamIn, geom=null, fb=null;
     for(const rd of readings){
       const g=guideGeom(dna,rd.sp,nucKey);
-      if(g){ spacer=rd.sp; givenPam=rd.pamIn; geom=g; break; }
+      if(!g) continue;
+      if(!fb) fb={sp:rd.sp,pamIn:rd.pamIn,g};
+      if(g.validPam){ spacer=rd.sp; givenPam=rd.pamIn; geom=g; break; }
     }
+    /* Nothing with a valid PAM: fall back to whatever did locate, so a guide
+       pasted against the wrong nuclease still gets the page that explains
+       why its PAM is unusable rather than "not found in this gene". */
+    if(!geom&&fb){ spacer=fb.sp; givenPam=fb.pamIn; geom=fb.g; }
     if(!geom){
       say("stRev","");
       $("revOut").innerHTML=`<div class="note warn">${fr

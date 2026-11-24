@@ -581,6 +581,45 @@ add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3))
       /PAM/i.test(after.said),after.said.slice(0,200));
 }
 
+/* ---------- a full Cas12a footprint is read as a footprint ----------
+ * Found by an outside review. Two readings of a pasted sequence are tried
+ * against the genome and the first that LOCATES wins - but for Cas12a both
+ * locate: the first 23 bases of a genuine TTTV+spacer footprint are part of
+ * the same stretch of chromosome, so the bare-spacer reading, which is
+ * tried first, always won. The page then reported a spacer shifted by the
+ * four PAM bases, a PAM it marked unusable, and a cut 4 nt off.
+ * The oracle is scanPAM on the same chromosome, not the page's own answer. */
+{
+  const site=scanPAM(CHR,0,1200,3000,"cas12a")[0];
+  const foot=site.pam+site.spacer;
+  const r=await pg.evaluate(async({foot})=>{
+    document.getElementById("revNuc").value="cas12a";
+    document.getElementById("revSeq").value=foot;
+    document.getElementById("goRev").click();
+    for(let i=0;i<120&&document.getElementById("goRev").disabled;i++) await new Promise(r=>setTimeout(r,50));
+    await new Promise(r=>setTimeout(r,150));
+    const {S}=await import("/js/core/state.js");
+    return S.rev?{spacer:S.rev.spacer,pam:S.rev.pam,cut:S.rev.cut,valid:S.rev.validPam}:null;
+  },{foot});
+  add("a pasted Cas12a footprint is read PAM-first, not as a shifted spacer",
+      !!r&&r.spacer===site.spacer,{got:r&&r.spacer,want:site.spacer});
+  add("...so the PAM it reports is the real one, and usable",
+      !!r&&r.pam===site.pam&&r.valid!==false,{got:r&&r.pam,want:site.pam});
+  add("...and the cut is where scanPAM puts it",
+      !!r&&r.cut===site.cut,{got:r&&r.cut,want:site.cut});
+  /* A bare spacer still works: the footprint reading is preferred, not required. */
+  const bare=await pg.evaluate(async({sp})=>{
+    document.getElementById("revSeq").value=sp;
+    document.getElementById("goRev").click();
+    for(let i=0;i<120&&document.getElementById("goRev").disabled;i++) await new Promise(r=>setTimeout(r,50));
+    await new Promise(r=>setTimeout(r,150));
+    const {S}=await import("/js/core/state.js");
+    return S.rev?{spacer:S.rev.spacer,cut:S.rev.cut}:null;
+  },{sp:site.spacer});
+  add("...while a bare Cas12a spacer still reads as itself",
+      !!bare&&bare.spacer===site.spacer&&bare.cut===site.cut,{bare,want:site.cut});
+}
+
 await browser.close(); srv.close();
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);
 process.exit(p===n?0:1);

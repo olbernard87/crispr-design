@@ -634,6 +634,46 @@ add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3))
   add("no promise rejected unhandled, on any document this run visited",
       all.length===0,all.slice(0,3)); }
 
+/* ---------- an excluded RT-qPCR pair stays excluded ----------
+ * Found by an outside review. Every .qpick box was rendered with `checked`
+ * and the selection lived only in the DOM, so any redraw re-ticked what the
+ * reader had excluded - and a language switch redraws. The next export then
+ * carried a pair that had been deliberately left out. The Sanger tab has
+ * kept its ticks in state all along; this asserts the same of this one. */
+{
+  await boot(false);
+  const first=scanPAM(CHR,0,EX[0][0]+20,EX[0][1]-20,"wt")[0];
+  const state=await pg.evaluate(async({sp})=>{
+    document.querySelector('[data-tab="qpcr"]').click();
+    document.getElementById("qGene").value="SYNTH";
+    document.getElementById("qSeq").value=sp;
+    document.getElementById("goQpcr").click();
+    for(let i=0;i<500&&document.getElementById("goQpcr").disabled;i++)
+      await new Promise(r=>setTimeout(r,20));
+    await new Promise(r=>setTimeout(r,120));
+    const boxes=()=>[...document.querySelectorAll(".qpick")].map(c=>c.checked);
+    const before=boxes();
+    if(before.length<2) return {skip:true,before};
+    const box=document.querySelector('.qpick[data-pair="0"]');
+    box.checked=false; box.dispatchEvent(new Event("change",{bubbles:true}));
+    await new Promise(r=>setTimeout(r,80));
+    const afterClick=boxes();
+    document.querySelector('[data-lang="en"]').click();
+    await new Promise(r=>setTimeout(r,250));
+    const afterLang=boxes();
+    const {S}=await import("/js/core/state.js");
+    return {before,afterClick,afterLang,chosen:S.qpcr&&S.qpcr.chosen};
+  },{sp:first.spacer});
+  if(state.skip) add("RT-qPCR produced at least two pairs to pick between",false,state);
+  else{
+    add("unticking an RT-qPCR pair takes effect",state.afterClick[0]===false,state);
+    add("...and is recorded in the result, not only in the page",
+        Array.isArray(state.chosen)&&state.chosen.indexOf(0)<0,state.chosen);
+    add("...and survives the redraw a language switch causes",
+        state.afterLang[0]===false,state);
+  }
+}
+
 await browser.close(); srv.close();
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);
 process.exit(p===n?0:1);

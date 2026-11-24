@@ -659,7 +659,8 @@ export function renderQpcr(){
     return `<div class="panel" style="margin-top:14px;background:var(--bg)">
       <h3 style="font-size:14px;margin-bottom:9px;display:flex;align-items:center;gap:8px">
         <label style="display:inline-flex;align-items:center;gap:6px;font-weight:600;cursor:pointer">
-          <input type="checkbox" class="qpick" data-pair="${i}" checked style="width:auto;margin:0">
+          <input type="checkbox" class="qpick" data-pair="${i}"${
+            !Q.chosen||Q.chosen.indexOf(i)>=0?" checked":""} style="width:auto;margin:0">
           ${fr?`Paire n° ${i+1}`:`Pair #${i+1}`}</label>
         ${i===0?chip("reco",fr):chip(p.independent?"fallback":"variant",fr)}</h3>
       <div class="well" style="margin-top:0"><table>
@@ -726,11 +727,20 @@ export function renderQpcr(){
      file is self-contained. A sheet nobody can interpret six months later is
      worse than no sheet, hence the context block and the verdict in words
      rather than a bare size. Ticked pairs only; all of them by default. */
+  /* Read from the DOM, then STORED. Every box was rendered checked and the
+     selection lived nowhere else, so any redraw - a language switch is one -
+     silently re-ticked the pairs the reader had excluded, and the next
+     export carried them. The Sanger tab has kept its ticks in
+     S.primers.chosen all along; this is the same rule. Found by an outside
+     review. */
   const picked=()=>[...document.querySelectorAll(".qpick")].filter(c=>c.checked).map(c=>+c.dataset.pair);
   const hint=()=>{const n=picked().length,h=$("qPickHint");
     if(h) h.textContent=fr?`${n} paire${n>1?"s":""} sélectionnée${n>1?"s":""} sur ${Q.picked.length}`
                          :`${n} of ${Q.picked.length} pair${Q.picked.length>1?"s":""} selected`;};
-  document.querySelectorAll(".qpick").forEach(c=>c.onchange=hint);
+  document.querySelectorAll(".qpick").forEach(c=>c.onchange=()=>{
+    if(S.qpcr) S.qpcr.chosen=picked();
+    hint();
+  });
   hint();
   const btn=$("qXlsx");
   /* This tab writes its own workbook - only the pairs the user ticked, in a

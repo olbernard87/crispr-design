@@ -228,10 +228,11 @@ function summarySequences(fr){
   const together=pOk&&qOk&&!!P.spacer&&!!Q.spacer&&P.spacer===Q.spacer
                  &&(P.gene||"")===(Q.gene||"")&&(P.species||"")===(Q.species||"");
   const groups=[];
-  if(together) groups.push({R:P,rows:pair(SANGER,P.picked[0]).concat(pair(QPCR,Q.picked[0]))});
+  const pLead=leadPair(P), qLead=leadPair(Q);
+  if(together&&pLead&&qLead) groups.push({R:P,rows:pair(SANGER,pLead).concat(pair(QPCR,qLead))});
   else{
-    if(pOk) groups.push({R:P,rows:pair(SANGER,P.picked[0])});
-    if(qOk) groups.push({R:Q,rows:pair(QPCR,Q.picked[0])});
+    if(pOk&&pLead) groups.push({R:P,rows:pair(SANGER,pLead)});
+    if(qOk&&qLead) groups.push({R:Q,rows:pair(QPCR,qLead)});
   }
 
   /* Two reasons to split, and they are not the same claim. Two KNOWN and
@@ -303,6 +304,22 @@ function summarySequences(fr){
   }
   return out;
 }
+
+/* The pair the reader actually settled on, for the ordering block. It took
+   picked[0] regardless: tick pair 2, or mark pair 1 as giving several bands
+   - which unticks it - and the oligos printed under TO ORDER were still
+   pair 1's. The per-tab export has honoured .chosen all along, and refuses
+   outright when the selection is empty; the project summary did not, so the
+   two documents disagreed about what to buy. An explicitly empty selection
+   is an answer, not a missing one, and does not fall back to pair 1.
+   Found by an outside review. */
+const leadPair=R=>{
+  if(!R||!Array.isArray(R.picked)||!R.picked.length) return null;
+  const c=Array.isArray(R.chosen)?R.chosen:null;
+  if(c&&!c.length) return null;
+  const i=c&&c.length?c[0]:0;
+  return R.picked[i]||null;
+};
 
 export function projectSheets(){
   const fr=S.lang==="fr";

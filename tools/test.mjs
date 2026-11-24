@@ -10631,6 +10631,71 @@ G("findings from the 23 November outside review");
   }
 }
 
+G("the second half of the 23 November review");
+/* Four more, all of the same family: a result that no longer matches the
+   choice beside it. The ordering block ignored which pair was ticked, the
+   Cas12a reading ignored which of two readings had a valid PAM, the exonic
+   floor was global while each control showed its own, and the qPCR ticks
+   lived only in the DOM. */
+{
+  /* THE ORDERING BLOCK. picked[0], whatever was ticked - so a pair the
+     reader had unticked, including one marked as giving several bands,
+     still appeared under TO ORDER while the per-tab export left it out. */
+  {
+    const {projectRows}=await import("../js/io/project.js").catch(()=>({}));
+    const src=readFileSync("js/io/project.js","utf8");
+    ok("the ordering block no longer reaches for picked[0]",
+       !/pair\((?:SANGER|QPCR),\s*[PQ]\.picked\[0\]\)/.test(src),
+       (src.match(/pair\((?:SANGER|QPCR),[^)]*\)/g)||[]).slice(0,4));
+    ok("...and asks which pair was chosen instead",
+       /leadPair\(/.test(src)&&/Array\.isArray\(R\.chosen\)/.test(src));
+    /* The rule itself, on the helper: an empty selection is an answer. */
+    const lead=new Function("R",src.slice(src.indexOf("const leadPair=R=>{")+"const leadPair=".length,
+                                          src.indexOf("};",src.indexOf("const leadPair=R=>{"))+1)
+                            .replace(/^R=>/,"return (R=>")+")(R);");
+    const picked=[{id:0},{id:1},{id:2}];
+    ok("no selection recorded means the first pair",lead({picked}).id===0);
+    ok("...a selection means ITS first pair",lead({picked,chosen:[2,1]}).id===2);
+    ok("...and an empty selection means none at all",lead({picked,chosen:[]})===null);
+  }
+  /* THE EXONIC FLOOR. One value for the site, two controls; each redrew its
+     own view only, so one tab displayed 0.023 next to a ranking computed at
+     the 0.1 just chosen on the other. */
+  {
+    const src=readFileSync("js/ui/exon-floor.js","utf8");
+    ok("changing the floor syncs every control that shows it",
+       /querySelectorAll\('select\[id\^="exonMin"\]'\)/.test(src),src.slice(0,0));
+    ok("...and redraws every view that holds a result computed against it",
+       /REDRAW/.test(src)&&/REDRAW\.forEach/.test(src));
+    const ids=[...readFileSync("js/tabs/guide.js","utf8").matchAll(/exonFloorField\("(\w+)"/g)]
+      .concat([...readFileSync("js/ui/render.js","utf8").matchAll(/exonFloorField\("(\w+)"/g)])
+      .map(m=>m[1]);
+    ok("...and every control's id is one that selector reaches",
+       ids.length>=2&&ids.every(i=>i.startsWith("exonMin")),ids);
+  }
+  /* THE qPCR TICKS. Rendered always-checked and stored nowhere, so a
+     language switch re-ticked what the reader had excluded. */
+  {
+    const src=readFileSync("js/tabs/qpcr.js","utf8");
+    ok("a qPCR pair's tick is drawn from the recorded selection",
+       /class="qpick"[^>]*\$\{\s*!Q\.chosen\|\|Q\.chosen\.indexOf\(i\)>=0/.test(src.replace(/\s+/g," ").replace(/\$\{ /g,"${")),
+       (src.match(/class="qpick"[\s\S]{0,120}/)||[""])[0].slice(0,120));
+    ok("...and a change writes it back to the result state",
+       /S\.qpcr\.chosen=picked\(\)/.test(src));
+  }
+  /* THE CAS12A READING. Both readings of a full footprint locate, because
+     the bare-spacer one is a substring of the same stretch; the first was
+     taken, so the real spacer was never considered and the cut came out
+     4 nt off. */
+  {
+    const src=readFileSync("js/tabs/guide.js","utf8");
+    ok("a reading with a valid PAM wins over one that merely locates",
+       /if\(g\.validPam\)\{/.test(src)&&/if\(!fb\) fb=/.test(src));
+    ok("...and a reading that only locates is still the fallback",
+       /if\(!geom&&fb\)/.test(src));
+  }
+}
+
 G("no question is asked whose answer nothing reads");
 /* "Système cellulaire" was a select on step 1 - primary cells or an
  * established line - written into S.cfg by js/flow.js and read by NOTHING.
