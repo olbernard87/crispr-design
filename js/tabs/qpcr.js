@@ -178,7 +178,7 @@ export function verifyPair(T,F,R,dna,msk){
           arm3:G?G.arm3:null, run3:G?G.run3:null, tmRun:G?G.tmRun:null,
           gTm:G?G.gTm:false, gBlock:G?G.gBlock:false, gPartial:G?G.gPartial:false,
           gSize:G?G.gSize:amp,
-          dimer:(()=>{const d=dimerRisk(F,R);return d.hot||d.end;})()};
+          dimer:(()=>{const d=dimerRisk(F,R,primerNmNow());return d.hot||d.end;})()};
 }
 
 
@@ -483,7 +483,7 @@ export async function designQpcr(){
             if(Math.abs(F2.tm-R2.tm)>Q_DTM_MAX){ gate.dTm++; continue; }
             /* dimerRisk, not dimer3: see js/bio/primers.js - the old test
                could only see two 3' ends meeting. */
-            { const d=dimerRisk(F2.seq,R2.seq); if(d.hot||d.end){ gate.dimer++; continue; } }
+            { const d=dimerRisk(F2.seq,R2.seq,primerNmNow()); if(d.hot||d.end){ gate.dimer++; continue; } }
             /* Keep the reverse primer that MATCHES the forward one best, not
                the first length that happens to pass. The loop used to break on
                the first hit, which is always the shortest acceptable primer and
@@ -1069,13 +1069,19 @@ export async function verifyPrimers(){
   const fr=S.lang==="fr";
   let gene=$("vGene").value.trim();
   const species=$("vSpecies").value;
-  const {seq:F,bad:fBad}=cleanSeq($("vF").value);
-  const {seq:R,bad:rBad}=cleanSeq($("vR").value);
+  /* Named vF, not F. It was F, which shadows the imported translation
+     function for the whole of this function - so the two error paths below,
+     F().noCoding and F().net, called a string and threw "F is not a
+     function". An empty coding catalogue and a dropped network each left
+     "Building the mRNA..." on screen with no result and no message: the two
+     cases where the reader most needs one. Found by an outside review. */
+  const {seq:vF,bad:fBad}=cleanSeq($("vF").value);
+  const {seq:vR,bad:rBad}=cleanSeq($("vR").value);
   const vBad=[...new Set(fBad.concat(rBad))];
   $("vOut").innerHTML="";
   S.verify=null;
   if(!gene){ needGene("stV"); return; }
-  if(!F||!R){ say("stV",(fr)=>fr?"Collez les deux amorces.":"Paste both primers.",true); return; }
+  if(!vF||!vR){ say("stV",(fr)=>fr?"Collez les deux amorces.":"Paste both primers.",true); return; }
   if(vBad.length){ say("stV",(fr)=>badLetters(fr,vBad,"primer"),true); return; }
   $("goVerify").disabled=true;
   try{
@@ -1093,14 +1099,14 @@ export async function verifyPrimers(){
     const soft=String(j.dna||"");
     const dna=soft.toUpperCase();
     const T=splice(ref,dna,a);
-    const V=verifyPair(T,F,R,dna,splice(ref,soft,a,RCk).mrna);
+    const V=verifyPair(T,vF,vR,dna,splice(ref,soft,a,RCk).mrna);
     say("stV","");
     /* The outcome is STORED whether it succeeded or failed, and rendered from
        that store - the error included. Keeping only successes there left the
        previous result in S.verify, and applyLang re-renders every tab that
        holds one, so switching language after a failed check painted a stale
        success over the error message. Found by tools/e2e-verify.mjs. */
-    S.verify={gene,species,ref:ref.name,nExons:T.blocks.length,mlen:T.mrna.length,F,R,V};
+    S.verify={gene,species,ref:ref.name,nExons:T.blocks.length,mlen:T.mrna.length,F:vF,R:vR,V};
     renderVerify();
   }catch(e){ say("stV",(fr)=>F().net+" ("+e.message+")",true); }
   finally{ $("goVerify").disabled=false; }

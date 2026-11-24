@@ -1,6 +1,6 @@
 import {LOCUS_PAD, bestExon, buildExonModel} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
-import {NUC, pamRegex, tRun} from "../bio/nucleases.js";
+import {NUC, pamCovers, pamRegex, tRun} from "../bio/nucleases.js";
 import {GC, RC, baeOOF, cleanSeq} from "../bio/seq.js";
 import {appliesTo, explainIndel, forecastGuide} from "../bio/forecast.js";
 import {CFD_MIN} from "../bio/score.js";
@@ -98,8 +98,17 @@ function bindSpecFiles(target,specId){
   const nucKey=(S.rev&&S.rev.nuc)||($("revNuc")&&$("revNuc").value);
   const spacer=(S.rev&&S.rev.spacer)
             ||String(target||"").toUpperCase().replace(/[^ACGT]/g,"");
+  /* The PAM goes in, exactly as js/io/crispor.js passes it on the Design
+     side. It did not, and metaMismatch's PAM branch requires want.pam to
+     run at all - so this tab accepted a file computed under NGG as the
+     specificity of an SpG or SpRY guide, whose PAM is NGN or NRN. The
+     on-target matches either way, because an NGG site is also an NGN site,
+     so no sequence check can see it; what was never searched is most of the
+     off-target space. The Design flow refused that file and this one took
+     it. Found by an outside review. */
   const want=S.rev?{species:S.rev.species,chrom:S.rev.chrom,
-                    from:S.rev.gStart,to:S.rev.gEnd+1}:null;
+                    from:S.rev.gStart,to:S.rev.gEnd+1,
+                    pam:NUC(nucKey).pam}:null;
   const take=async (file,kind)=>{
     if(!file) return;
     const sp=S.revSpec||(S.revSpec={loaded:false,row:null,ot:null,cfdMin:CFD_MIN});
@@ -110,9 +119,15 @@ function bindSpecFiles(target,specId){
         :"That file is an export from this site, not a CRISPOR result.",true); return; }
       const meta=readMeta(txt.split(/\r?\n/));
       const bad=metaMismatch(meta,want);
+      /* Three kinds, three sentences. With only two, a PAM refusal fell into
+         the locus branch and read "describes undefined:NaN-NaN", which tells
+         the reader nothing about the one thing that was wrong. The wording
+         for it is the dictionary's, the same one the Design side prints. */
       if(bad){ say("stRev",(fr)=>bad.kind==="genome"
         ? (fr?`Ce fichier a \u00e9t\u00e9 calcul\u00e9 sur ${bad.got}, pas sur ${bad.want}.`
              :`That file was computed on ${bad.got}, not on ${bad.want}.`)
+        : bad.kind==="pam"
+        ? F().wrongPam(bad.got,bad.want,NUC(nucKey).label)
         : (fr?`Ce fichier d\u00e9crit ${bad.got.chrom}:${coord(bad.got.from)}\u2013${coord(bad.got.to)}, qui ne recouvre pas ce guide.`
              :`That file describes ${bad.got.chrom}:${coord(bad.got.from)}\u2013${coord(bad.got.to)}, which does not overlap this guide.`),true);
         return; }
@@ -145,6 +160,12 @@ function bindSpecFiles(target,specId){
       sp.checked=sp.checked||{genome:false,locus:false};
       if(meta.genome) sp.checked.genome=true;
       if(/^chr[\w.]+:[\d,]+[-\u2013][\d,]+/.test(meta.position||"")) sp.checked.locus=true;
+      /* The PAM this file was searched under, kept so that changing the nuclease
+         later can be judged rather than assumed. Without it the only options
+         are to drop every loaded file on any nuclease change, or to keep one
+         that no longer covers the search space - the second is what happened.
+         */
+      sp.pam=meta.pam||null;
       sp.loaded=true;
       sp.forGuide=specId;
       if(kind==="guides") sp.nameGuides=file.name; else sp.nameOfft=file.name;
@@ -248,6 +269,20 @@ export async function revLookup(){
      species, which is what the file is matched on: change any of them and it
      no longer describes what is on screen. */
   const specId=[gene,raw,species].join("|");
+  /* ...and the nuclease, which the identity above deliberately leaves out so
+     that the Delivrance and Nuclease selectors can be moved without
+     re-dropping both files. For the PAM that reasoning does not hold: a file
+     searched under NGG does not describe the off-target space of an NGN or
+     NRN guide, so switching to one of those has to let it go. Containment,
+     not equality - a WIDER search still covers a narrower nuclease, and
+     keeping it is correct. The reason is recorded so the empty zone can say
+     why it emptied rather than simply blanking. */
+  S.revSpecDropped=null;
+  if(S.revSpec&&S.revSpec.forGuide===specId&&S.revSpec.pam
+     &&!pamCovers(S.revSpec.pam,NUC(nucKey).pam)){
+    S.revSpecDropped={got:S.revSpec.pam,want:NUC(nucKey).pam,label:NUC(nucKey).label};
+    S.revSpec=null;
+  }
   if(!(S.revSpec&&S.revSpec.forGuide===specId)) S.revSpec=null;
   if(!gene){ needGene("stRev"); return; }
   if(rawBad.length){ say("stRev",(fr)=>badLetters(fr,rawBad,"spacer"),true); return; }
@@ -518,6 +553,9 @@ export async function revLookup(){
               title:fr?"Puis le fichier Off-targets (recommand\u00e9)":"Then the Off-targets file (recommended)",
               hint:fr?"Sans lui, le verdict ne pourra pas compter les sites \u00e0 z\u00e9ro, un et deux m\u00e9sappariements.":"Without it, the verdict cannot count the sites at zero, one and two mismatches."})}
           ${exonFloorField("exonMinRev",fr)}
+          ${S.revSpecDropped?`<div class="note warn" style="margin-top:10px">${
+              esc(F().wrongPam(S.revSpecDropped.got,S.revSpecDropped.want,S.revSpecDropped.label))
+            }</div>`:""}
           ${w?`<div class="note ${w.level}" style="margin-top:10px">${w.html}</div>`:""}`;
         })()}
         ${(()=>{

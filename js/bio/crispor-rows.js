@@ -128,7 +128,15 @@ export function guidesExport(text){
 export function readMeta(lines){
   const meta={};
   lines.forEach(l=>{
-    const m=/^#\s*(Genome|Position|Name|PAM)\b[\t ,;]+(.+)$/i.exec(l);
+    /* A colon counts as a separator. The class here was [\t ,;] only, so
+       "# Genome: hg38" parsed as nothing at all - and a header this reader
+       does not recognise is not an error anywhere downstream, it is simply
+       absent: metaMismatch returns null for a missing field, which reads as
+       "nothing to object to". Every genome, locus and PAM guard would have
+       been silently off for a file written that way. Which separator CRISPOR
+       actually emits could not be confirmed from this machine, so the reader
+       accepts both rather than betting on one. */
+    const m=/^#\s*(Genome|Position|Name|PAM)\b\s*[:\t ,;]\s*(.+)$/i.exec(l);
     if(m) meta[m[1].toLowerCase()]=m[2].trim().replace(/[\t,;].*$/,"");
   });
   return meta;
@@ -170,6 +178,41 @@ export function metaMismatch(meta,want){
   return null;
 }
 
+/* The file picker advertises .csv and this module only ever split on tabs,
+   so a comma-delimited export was accepted, announced as loaded, and then
+   produced no usable rows: the headers were recognised - they are one cell
+   each when nothing splits - and every data line came back as a single
+   field. The reader saw "loaded" and an empty ranking. Found by an outside
+   review.
+   The delimiter is sniffed from the HEADER line rather than from the data,
+   because CRISPOR's own position cells carry commas ("chr1:1,001-4,400") and
+   splitting a TSV on those would cut rows apart. A header has names in it,
+   not numbers. Quoted cells are honoured, including the doubled quote that
+   escapes one, because a quoted field is the only way a CSV can carry a
+   comma of its own. */
+export function sniffDelim(header){
+  const h=String(header||"");
+  if(h.includes("\t")) return "\t";
+  return (h.match(/,/g)||[]).length>=2 ? "," : "\t";
+}
+export function cellsOf(line,delim){
+  const l=String(line==null?"":line);
+  if(delim!==",") return l.split(/\t|(?:\s{2,})/).map(x=>x.trim());
+  const out=[]; let cur="", q=false;
+  for(let i=0;i<l.length;i++){
+    const c=l[i];
+    if(q){
+      if(c==='"'){ if(l[i+1]==='"'){ cur+='"'; i++; } else q=false; }
+      else cur+=c;
+    }
+    else if(c==='"') q=true;
+    else if(c===","){ out.push(cur.trim()); cur=""; }
+    else cur+=c;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
 /** The Guides file, as a table keyed by the 20 nt spacer. Null if no column
  *  carrying a sequence was recognised. */
 export function guideRows(raw,nucKey){
@@ -177,7 +220,8 @@ export function guideRows(raw,nucKey){
   if(!lines.length) return null;
   let hdrIdx=lines.findIndex(l=>/targetseq|guideseq|guideid/i.test(l));
   if(hdrIdx<0) hdrIdx=0;
-  const split=l=>l.split(/\t|(?:\s{2,})/).map(x=>x.trim());
+  const delim=sniffDelim(lines[hdrIdx]);
+  const split=l=>cellsOf(l,delim);
   const hdr=split(lines[hdrIdx]).map(h=>h.toLowerCase());
   /* A header naming an OFF-TARGET is never the answer to "where is the
      guide's score": cfdOfftargetScore contains "cfd" and mitOfftargetScore
@@ -270,7 +314,8 @@ export function offtargetRows(text,nucKey){
   const lines=String(text||"").split(/\r?\n/);
   const hi=lines.findIndex(l=>/guideseq/i.test(l)&&/mismatchcount/i.test(l));
   if(hi<0) return null;
-  const h=lines[hi].split("\t").map(s=>s.trim().toLowerCase());
+  const dl=sniffDelim(lines[hi]);
+  const h=cellsOf(lines[hi],dl).map(s=>s.trim().toLowerCase());
   const iG=h.indexOf("guideseq"), iM=h.indexOf("mismatchcount"), iL=h.indexOf("locusdesc");
   /* The CFD of each exonic hit, not only its gene. Two sites in a paralogue's
      coding sequence, one at CFD 0.00 and one at 0.55, are different facts,
@@ -281,7 +326,7 @@ export function offtargetRows(text,nucKey){
   if(iG<0||iM<0) return null;
   const agg={};
   for(let i=hi+1;i<lines.length;i++){
-    const c=lines[i].split("\t");
+    const c=cellsOf(lines[i],dl);
     if(c.length<3) continue;
     const seq=spacerFromTarget(c[iG],nucKey);
     if(!seq) continue;

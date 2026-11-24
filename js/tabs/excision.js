@@ -90,7 +90,14 @@ export function bestPair(F,R,{wtMin,wtMax,wtAim}){
        which is the dimer a polymerase extends - was invisible. Measured
        against primer3 on 4400 pairs, the old rule caught 2 of 106 hot pairs
        and this one catches 86. See js/bio/primers.js. */
-    if(dimerRisk(P1.seq,P2.seq).hot||dimerRisk(P1.seq,P2.seq).end) continue;
+    /* At the chosen concentration, not at the default. Every individual Tm
+       on this page already uses primerNmNow(); the pair check did not, so a
+       pair whose 3' duplex melts at 48 C at 1000 nM was screened at 250 nM,
+       came out at 45 C, and passed a 47 C threshold it exceeds in the tube
+       the reader is actually going to set up. Found by an outside review. */
+    { const nM=primerNmNow();
+      const d1=dimerRisk(P1.seq,P2.seq,nM), d2=dimerRisk(P2.seq,P1.seq,nM);
+      if(d1.hot||d1.end||d2.hot||d2.end) continue; }
     best={F:P1,R:P2,wt,sc};
   }
   return best;
@@ -125,7 +132,18 @@ export async function designExcision(){
        the annotation uses - so the suggestion list never teaches a typo. */
     clearNear("eGene");
     const m=buildExonModel(tx);
-    const want=parseInt($("eExon").value,10);
+    /* parseInt takes a prefix: "2.5", "2junk" and "2e0" all became exon 2,
+       and "abc" became NaN, which fell through to the automatic choice and
+       designed a different exon in silence. An empty field IS the automatic
+       choice and stays one; a field with something wrong in it is a question
+       the reader asked and deserves an answer. Found by an outside review. */
+    const typed=$("eExon").value.trim();
+    if(typed&&!/^\d+$/.test(typed)){
+      say("stE",(fr)=>fr?`Numéro d'exon invalide : « ${typed} ». Indiquez un entier, ou laissez vide pour le choix automatique.`
+                        :`Invalid exon number: “${typed}”. Give a whole number, or leave it empty for the automatic choice.`,true);
+      return;
+    }
+    const want=typed?parseInt(typed,10):NaN;
     const target=isFinite(want)?m.rows.find(e=>e.n===want):bestExon(m.rows);
     if(!target){ say("stE",(fr)=>fr?`Exon ${want} introuvable dans ce transcrit.`:`Exon ${want} not found in this transcript.`,true); return; }
     $("eExon").value=target.n;

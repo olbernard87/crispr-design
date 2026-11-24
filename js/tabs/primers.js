@@ -198,7 +198,7 @@ export async function designPrimers(){
       /* dimerRisk, not dimer3: see js/bio/primers.js - the old test could only
          see two 3' ends meeting, never a 3' end against the other primer's
          interior, which is the dimer that gets extended. */
-      { const d=dimerRisk(F2.seq,R2.seq); if(d.hot||d.end){ killed.dimer++; continue; } }
+      { const d=dimerRisk(F2.seq,R2.seq,primerNmNow()); if(d.hot||d.end){ killed.dimer++; continue; } }
       const toCut=cut-F2.start;                      // Sanger read reaches the cut here
       const after=amp-toCut;
       if(toCut<TOCUT_MIN||toCut>TOCUT_HI){ killed.toCut++; continue; }

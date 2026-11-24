@@ -216,6 +216,45 @@ add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3))
   add("no promise rejected unhandled, on any document this run visited",
       all.length===0,all.slice(0,3)); }
 
+/* ---------- a typed exon number is a question, not a hint ----------
+ * Found by an outside review. parseInt takes a PREFIX: "2.5", "2junk" and
+ * "2e0" all became exon 2, and "abc" became NaN, which fell through to the
+ * automatic choice - so a slip in that field designed a different exon than
+ * the one asked for, and rewrote the field to match, which hides it. An
+ * EMPTY field is the automatic choice and must stay one. */
+{
+  const ask=async v=>pg.evaluate(async({v})=>{
+    document.querySelector('[data-tab="excision"]').click();
+    document.getElementById("eGene").value="SYNTH";
+    document.getElementById("eExon").value=v;
+    document.getElementById("goExc").click();
+    for(let i=0;i<400&&document.getElementById("goExc").disabled;i++)
+      await new Promise(r=>setTimeout(r,20));
+    await new Promise(r=>setTimeout(r,80));
+    const S=window.__crisprDesign.S.exc;
+    return {designed:!!S, exon:S&&S.target&&S.target.n,
+            field:document.getElementById("eExon").value,
+            status:(document.getElementById("stE")||{}).textContent||""};
+  },{v});
+  for(const bad of ["2.5","2junk","2e0","abc"," 3x"]){
+    const r=await ask(bad);
+    add(`"${bad}" is refused rather than rounded into an exon`,
+        !r.designed&&/invalide|Invalid/i.test(r.status),r);
+  }
+  const blank=await ask("");
+  /* Not "it designs": the automatic choice is free to land on exon 1, which
+     has no intron upstream and therefore no pair - a real outcome, and one
+     this fixture produces. What an empty field must never do is be REFUSED
+     as malformed, and it must still make a choice, which the field shows. */
+  add("an empty field is not refused as malformed",
+      !/invalide|Invalid/i.test(blank.status),blank);
+  add("...and the automatic choice still names an exon",
+      /^\d+$/.test(blank.field),blank);
+  const good=await ask("2");
+  add("...and a plain number still selects that exon",
+      good.designed&&good.exon===2,good);
+}
+
 await browser.close(); srv.close();
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);
 process.exit(p===n?0:1);

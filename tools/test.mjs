@@ -8530,6 +8530,17 @@ G("a CRISPOR file is read for the PAM it was searched under");
      !pamCovers("NGG","NGN")&&!pamCovers("NGG","NRN"));
   ok("...nor a different one of the same length",!pamCovers("NGA","NGG"));
   ok("...nor one of another length",!pamCovers("NNGRRT","NGG")&&!pamCovers("NGG","NNGRRT"));
+  /* Both separators. The class was [\t ,;], so a colon - "# Genome: hg38" -
+     matched nothing, and an unparsed header is not an error downstream: a
+     missing field makes metaMismatch return null, which reads as "nothing to
+     object to". Every genome, locus and PAM guard would have been silently
+     off for a file written that way, and the suite would have been green
+     throughout. */
+  for(const sep of ["\t"," ",": "]){
+    const m=readMeta([`# Genome${sep}hg38`,`# Position${sep}chr1:101-300`,`# PAM${sep}NGG`]);
+    ok(`a header separated by ${JSON.stringify(sep)} is read`,
+       m.genome==="hg38"&&m.pam==="NGG"&&/^chr1:/.test(m.position||""),m);
+  }
   const meta=p=>readMeta(["# Genome hg38","# Position chr1:101-300","# PAM "+p]);
   const want={species:"hg38",chrom:"chr1",from:100,to:300};
   ok("the header is read at all",meta("NGG").pam==="NGG",meta("NGG"));
@@ -10531,6 +10542,93 @@ G("every species the form offers is known to every map that must know it");
   const v=readFileSync("js/data/variants.js","utf8");
   ok("...while the variant track is human-only on purpose, and says so",
      /SNP_TRACK=\{hg38:/.test(v)&&/not checked for this species/i.test(v));
+}
+
+G("findings from the 23 November outside review");
+/* Five of them are one line each in the code and none could be seen from
+   inside: a default that was never the reader's choice, a name that shadowed
+   a function, a map with one branch too few, a parser that accepted a
+   prefix, and a format advertised in the file picker that nothing could
+   read. Each is pinned here as a rule. */
+{
+  const {dimerRisk}=await import("../js/bio/primers.js");
+  /* THE CONCENTRATION. Every individual Tm on those tabs already used the
+     chosen value; the PAIR check took the default, so a pair screened at
+     250 nM passed a threshold it exceeds at 1000 nM - the concentration the
+     reader had selected and that the page displayed beside the result. The
+     rule is not a number: it is that the answer MOVES with the argument. */
+  const F="ATACATGAATCCTGGAACTGCCGTG", R="TCATCACGGCAGTTCCAACTTCTCA";
+  const lo=dimerRisk(F,R,250), hi=dimerRisk(F,R,1000);
+  ok("a duplex is hotter at a higher primer concentration",
+     hi.tm>lo.tm,{lo:lo.tm,hi:hi.tm});
+  ok("...and this pair crosses the threshold between the two",
+     !lo.hot&&hi.hot,{lo,hi});
+  /* ...and every caller passes it. A grep, because the callers live in three
+     tabs and the next one added would otherwise inherit the default in
+     silence. */
+  for(const f of ["js/tabs/primers.js","js/tabs/qpcr.js","js/tabs/excision.js"]){
+    const src=readFileSync(f,"utf8");
+    /* Not /dimerRisk\([^)]*\)/ - that stops at the ")" inside
+       primerNmNow() and reports a correct call as missing its argument.
+       The window to the end of the statement is what has to carry it. */
+    const calls=[...src.matchAll(/dimerRisk\(/g)]
+      .map(m=>src.slice(m.index,m.index+140).split(/[;\n]/)[0]);
+    ok(`${f} passes a concentration to every dimerRisk call`,
+       calls.length>0&&calls.every(c=>/,\s*(nM|primerNmNow\(\))/.test(c)),
+       calls.filter(c=>!/,\s*(nM|primerNmNow\(\))/.test(c)));
+  }
+  /* THE SHADOWED NAME. The two error paths of verifyPrimers called F(), and
+     F was a primer sequence for the whole function, so each threw instead of
+     reporting. The rule: no local in that file may be named like the
+     imported translation function. */
+  {
+    const src=readFileSync("js/tabs/qpcr.js","utf8");
+    ok("nothing in the qPCR tab rebinds the translation function's name",
+       !/\b(?:const|let|var)\s*\{[^}]*\bseq:\s*F\b/.test(src)
+       &&!/\b(?:const|let|var)\s+F\s*=/.test(src),
+       (src.match(/\b(?:const|let|var)[^\n]*\bF\b[^\n]*=/g)||[]).slice(0,3));
+  }
+  /* THE POLYMERASE. The control offers q5 and phusion; the exporter mapped
+     everything that was not q5 to Taq, so a Phusion run was recorded as Taq
+     in the one artefact that outlives the session. */
+  {
+    const {sangerOps}=await import("../js/io/export.js");
+    const nameOf=(pol,fr)=>{
+      const row=sangerOps({pol,cut:1,amp:500,fs:1,re:2,tm:60},fr)
+                 .find(r=>/Polym/i.test(r[0]));
+      return row&&row[1];
+    };
+    const opts=[...readFileSync("index.html","utf8")
+      .matchAll(/<option value="(q5|phusion|taq)"/g)].map(m=>m[1]);
+    ok("the polymerase control offers more than one value",opts.length>=2,opts);
+    for(const o of opts)
+      ok(`...and the export names ${o} as itself`,
+         new RegExp(o==="q5"?"Q5":o,"i").test(String(nameOf(o,false))),
+         {offered:o,exported:nameOf(o,false)});
+    ok("...with no two of them exported under the same name",
+       new Set(opts.map(o=>nameOf(o,false))).size===opts.length,
+       opts.map(o=>[o,nameOf(o,false)]));
+  }
+  /* THE DELIMITER. .csv is advertised in the file picker; the parsers split
+     on tabs only, so a comma file loaded, announced itself, and yielded no
+     rows. Sniffed from the header, because position cells carry commas. */
+  {
+    const {sniffDelim,cellsOf,guideRows}=await import("../js/bio/crispor-rows.js");
+    ok("a header with tabs is read as tab-delimited",sniffDelim("a\tb\tc")==="\t");
+    ok("...one with commas as comma-delimited",sniffDelim("a,b,c")===",");
+    ok("...and a position cell's commas do not make a TSV look like a CSV",
+       sniffDelim("guideId\ttargetSeq\tchr1:1,001-4,400")==="\t");
+    ok("a quoted comma stays inside its cell",
+       cellsOf('a,"b,c",d',",").join("|")==="a|b,c|d",cellsOf('a,"b,c",d',","));
+    ok("...and a doubled quote is one quote",
+       cellsOf('a,"b""c"',",")[1]==='b"c',cellsOf('a,"b""c"',","));
+    /* The same table, both ways round, read by the real parser. */
+    const rows=sp=>`guideId,targetSeq,mitSpecScore,cfdSpecScore\n1,${sp}AGG,77,81\n`;
+    const sp="GACCGGAACGATCTCGCGTA";
+    const csv=guideRows(rows(sp),"wt"), tsv=guideRows(rows(sp).replace(/,/g,"\t"),"wt");
+    ok("the advertised CSV format produces the same rows as the TSV",
+       !!csv&&!!tsv&&csv.size===tsv.size&&csv.size>0,{csv:csv&&csv.size,tsv:tsv&&tsv.size});
+  }
 }
 
 G("no question is asked whose answer nothing reads");

@@ -506,6 +506,81 @@ add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3))
   add("no promise rejected unhandled, on any document this run visited",
       all.length===0,all.slice(0,3)); }
 
+/* ---------- a specificity file has to cover the PAM it is read against ----
+ * Found by an outside review. js/io/crispor.js passes the configured PAM to
+ * metaMismatch and refuses a file computed under a narrower one; this tab
+ * built its `want` without a pam at all, and metaMismatch's PAM branch
+ * requires want.pam to run. So a CRISPOR file computed for NGG was accepted
+ * as the specificity of an SpG guide, whose PAM is NGN: the on-target site
+ * matches either way - an NGG site IS an NGN site - so no sequence check can
+ * see it, while most of that guide's off-target space was never searched.
+ * CFD and MIT scores, and "0 mismatches", were then shown as assessed.
+ * The second half is retention: the loaded file survives a re-run, by
+ * design, so that the Delivrance and Nuclease selectors can be moved without
+ * re-dropping. That reasoning holds for delivery and not for the PAM, so the
+ * file is now re-judged when the nuclease changes - kept when the search was
+ * WIDER, let go with a sentence when it was narrower. */
+{
+  const specFile=(pam,sp)=>
+    `# Genome\thg38\n# Position\tchr1:1001-4400\n# PAM\t${pam}\n`+
+    `guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\n1\t${sp}AGG\t95\t95\n`;
+  const drop=async(pam,nuc,sp)=>pg.evaluate(async({pam,nuc,sp,body})=>{
+    const {S}=await import("/js/core/state.js");
+    document.getElementById("revNuc").value=nuc;
+    document.getElementById("revSeq").value=sp;
+    document.getElementById("goRev").click();
+    for(let i=0;i<80&&document.getElementById("goRev").disabled;i++) await new Promise(r=>setTimeout(r,50));
+    await new Promise(r=>setTimeout(r,120));
+    /* Start from nothing. Earlier cases in this harness leave a file loaded
+       for this same spacer, and the identity that decides retention is the
+       gene, the spacer and the species - so it survives into these cases and
+       a REFUSED file then reads as loaded:true, because the loaded one is
+       the old one. The first version of this assertion measured exactly
+       that and failed for a reason that had nothing to do with the PAM. */
+    S.revSpec=null;
+    const zone=document.getElementById("revDropGuides");
+    const dt=new DataTransfer();
+    dt.items.add(new File([body],"spec.tsv",{type:"text/tab-separated-values"}));
+    zone.dispatchEvent(new DragEvent("drop",{bubbles:true,cancelable:true,dataTransfer:dt}));
+    for(let i=0;i<60;i++){ await new Promise(r=>setTimeout(r,50));
+      if(S.revSpec&&S.revSpec.loaded) break; }
+    await new Promise(r=>setTimeout(r,120));
+    return {loaded:!!(S.revSpec&&S.revSpec.loaded),
+            pam:S.revSpec&&S.revSpec.pam,
+            status:(document.getElementById("stRev")||{}).textContent||""};
+  },{pam,nuc,sp,body:specFile(pam,sp)});
+
+  const narrow=await drop("NGG","spg",dup);
+  add("an NGG file is refused for an SpG guide, whose PAM is NGN",
+      !narrow.loaded,narrow);
+  add("...and the refusal says it was the PAM, not the locus",
+      /PAM/i.test(narrow.status)&&!/undefined|NaN/.test(narrow.status),
+      narrow.status.slice(0,160));
+
+  const exact=await drop("NGG","wt",dup);
+  add("...while the same file is accepted for an NGG nuclease",exact.loaded,exact);
+
+  const wider=await drop("NRN","wt",dup);
+  add("...and so is a file searched under a WIDER PAM",wider.loaded,wider);
+
+  /* Retention: loaded under wt, then the nuclease moves to one this search
+     does not cover. */
+  await drop("NGG","wt",dup);
+  const after=await pg.evaluate(async()=>{
+    const {S}=await import("/js/core/state.js");
+    document.getElementById("revNuc").value="spry";
+    document.getElementById("goRev").click();
+    for(let i=0;i<80&&document.getElementById("goRev").disabled;i++) await new Promise(r=>setTimeout(r,50));
+    await new Promise(r=>setTimeout(r,150));
+    return {kept:!!(S.revSpec&&S.revSpec.loaded),
+            said:(document.getElementById("revOut")||{}).textContent||""};
+  });
+  add("a loaded NGG search is not reused when the nuclease becomes SpRY",
+      !after.kept,after.kept);
+  add("...and the page says why it let the file go",
+      /PAM/i.test(after.said),after.said.slice(0,200));
+}
+
 await browser.close(); srv.close();
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);
 process.exit(p===n?0:1);
