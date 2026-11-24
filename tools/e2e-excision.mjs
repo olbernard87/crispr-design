@@ -236,10 +236,18 @@ add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3))
             field:document.getElementById("eExon").value,
             status:(document.getElementById("stE")||{}).textContent||""};
   },{v});
-  for(const bad of ["2.5","2junk","2e0","abc"," 3x"]){
+  /* 309 nines: all digits, so the shape test passes, and parseInt of it is
+     Infinity - isFinite said no and the automatic choice took over, so an
+     absurd entry silently designed some other exon. The rule is a SAFE
+     integer, not "looks like digits". Found by an outside review. */
+  for(const bad of ["2.5","2junk","2e0","abc"," 3x","9".repeat(309)]){
     const r=await ask(bad);
-    add(`"${bad}" is refused rather than rounded into an exon`,
-        !r.designed&&/invalide|Invalid/i.test(r.status),r);
+    /* Two refusals, two wordings: a shape that is not a number, and a number
+       the field cannot act on. Both are refusals, and pinning only the first
+       made the overflow case fail for its message rather than its result. */
+    add(`"${bad.length>12?bad.slice(0,9)+"\u2026":bad}" is refused rather than rounded into an exon`,
+        !r.designed&&/invalide|Invalid|hors limites|out of range/i.test(r.status),
+        {designed:r.designed,status:r.status.slice(0,60)});
   }
   const blank=await ask("");
   /* Not "it designs": the automatic choice is free to land on exon 1, which

@@ -546,7 +546,7 @@ add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3))
       if(S.revSpec&&S.revSpec.loaded) break; }
     await new Promise(r=>setTimeout(r,120));
     return {loaded:!!(S.revSpec&&S.revSpec.loaded),
-            pam:S.revSpec&&S.revSpec.pam,
+            pam:S.revSpec&&S.revSpec.pamGuides,
             status:(document.getElementById("stRev")||{}).textContent||""};
   },{pam,nuc,sp,body:specFile(pam,sp)});
 
@@ -618,6 +618,43 @@ add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3))
   },{sp:site.spacer});
   add("...while a bare Cas12a spacer still reads as itself",
       !!bare&&bare.spacer===site.spacer&&bare.cut===site.cut,{bare,want:site.cut});
+}
+
+/* ---------- changing the shared floor redraws once, not forever ----------
+ * The fix for "the two floor controls disagree" registered each view's
+ * redraw in a Set, and wireExonFloor runs on EVERY draw with a fresh
+ * closure - so the registry grew by one per redraw, and the change handler
+ * iterated it live while the callbacks it invoked redrew and registered
+ * again. A live Set visits what is added during iteration, so one change
+ * event fed itself: 65,537 calls in a node probe, a frozen page in a
+ * browser. Found by an outside review the day after.
+ * Counted, not timed: a watchdog on wall-clock would pass on a fast machine
+ * and fail on a slow one, and what went wrong is a number of calls. */
+{
+  const r=await pg.evaluate(async()=>{
+    const {S}=await import("/js/core/state.js");
+    if(!S.revDraw) return {skip:"no guide result on screen"};
+    let calls=0;
+    const real=S.revDraw;
+    S.revDraw=(...a)=>{ calls++; if(calls>250) throw new Error("runaway"); return real(...a); };
+    const sel=document.getElementById("exonMinRev");
+    const other=[...sel.options].map(o=>o.value).find(v=>v!==sel.value);
+    sel.value=other;
+    let threw=null;
+    try{ sel.dispatchEvent(new Event("change",{bubbles:true})); }
+    catch(e){ threw=String(e.message); }
+    await new Promise(r=>setTimeout(r,200));
+    S.revDraw=real;
+    return {calls,threw,floor:S.exonMin,shown:sel.value};
+  });
+  if(r.skip) add("a guide result is on screen for the floor test",false,r);
+  else{
+    add("one change of the shared floor redraws the guide view a bounded number of times",
+        !r.threw&&r.calls<=4,r);
+    add("...and it does redraw at least once",r.calls>=1,r);
+    add("...and the value it redrew against is the one now shown",
+        String(r.floor)===String(r.shown)||(r.floor===null&&r.shown==="0"),r);
+  }
 }
 
 await browser.close(); srv.close();

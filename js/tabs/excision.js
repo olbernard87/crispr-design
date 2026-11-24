@@ -143,8 +143,18 @@ export async function designExcision(){
                         :`Invalid exon number: “${typed}”. Give a whole number, or leave it empty for the automatic choice.`,true);
       return;
     }
+    /* parseInt of 309 nines is Infinity, isFinite says no, and the automatic
+       choice took over - so an absurd entry silently designed some other
+       exon. The digits test above let it through: it only asked that they
+       were digits. A number this field can act on is a SAFE integer inside
+       the transcript. Found by an outside review. */
     const want=typed?parseInt(typed,10):NaN;
-    const target=isFinite(want)?m.rows.find(e=>e.n===want):bestExon(m.rows);
+    if(typed&&!Number.isSafeInteger(want)){
+      say("stE",(fr)=>fr?`Numéro d'exon hors limites : « ${typed} ».`
+                        :`Exon number out of range: \u201c${typed}\u201d.`,true);
+      return;
+    }
+    const target=Number.isSafeInteger(want)?m.rows.find(e=>e.n===want):bestExon(m.rows);
     if(!target){ say("stE",(fr)=>fr?`Exon ${want} introuvable dans ce transcrit.`:`Exon ${want} not found in this transcript.`,true); return; }
     $("eExon").value=target.n;
 

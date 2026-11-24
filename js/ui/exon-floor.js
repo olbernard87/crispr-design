@@ -64,12 +64,28 @@ export function exonFloorField(id,fr){
 /* Every view that owns a result computed against this floor, so that moving
    the control on one tab does not leave another tab's ranking standing with
    a number it was not computed at. Registered rather than imported: this
-   module sits below the tabs and must not reach up into them. */
-const REDRAW=new Set();
+   module sits below the tabs and must not reach up into them.
+   A MAP KEYED BY CONTROL, not a Set of functions. This was a Set, and this
+   function runs on every draw - the comment above says so - with a fresh
+   closure each time, so the registry grew by one entry per redraw. The
+   change handler then iterated it with forEach while the callbacks it was
+   invoking redrew their views, re-entered this function and added more
+   entries; a live Set visits what is added during iteration, so the loop
+   fed itself. One change event reached 65,537 calls in a node probe and
+   froze the page in a browser. The fix I wrote for a display mismatch cost
+   a freeze. Found by an outside review, one day later.
+   Keyed, so re-wiring REPLACES a view's callback instead of adding one.
+   Snapshotted, so a redraw that registers cannot extend the dispatch it is
+   running inside. Latched, so a redraw that fires a change event of its own
+   cannot start a second dispatch. Any one of the three would stop this
+   loop; all three are here because the next one will not look like this
+   one. */
+const REDRAW=new Map();
+let dispatching=false;
 
 export function wireExonFloor(id,after){
   const sel=$(id); if(!sel) return;
-  if(after) REDRAW.add(after);
+  if(after) REDRAW.set(id,after);
   sel.onchange=()=>{
     const v=parseFloat(sel.value);
     S.exonMin=isFinite(v)?v:null;
@@ -82,6 +98,9 @@ export function wireExonFloor(id,after){
     document.querySelectorAll('select[id^="exonMin"]').forEach(other=>{
       if(other!==sel&&other.value!==sel.value) other.value=sel.value;
     });
-    REDRAW.forEach(fn=>{ try{ fn(); }catch(e){} });
+    if(dispatching) return;
+    dispatching=true;
+    try{ for(const fn of [...REDRAW.values()]){ try{ fn(); }catch(e){} } }
+    finally{ dispatching=false; }
   };
 }

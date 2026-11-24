@@ -2578,16 +2578,29 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
   ok("...while the Guides file's own off-target COUNT is still read",
      (()=>{const r=CR.guideRows(guides).get(SPACER);
        return String(r.mm)==="0,0,0,9";})());
-  /* readMeta truncates a meta value at the first comma, so a position written
-     "chr12:6,363,000-6,364,000" reaches metaMismatch as "chr12:6" and matches
-     nothing. The coordinate regex accepts commas that readMeta can never
-     deliver - a dead branch, pinned here rather than relied upon, because the
-     day readMeta stops truncating this assertion is what will say so. */
-  ok("a comma-formatted position is truncated before it reaches the check",
-     CR.readMeta(["# Position\tchr1:1,000-2,000"]).position==="chr1:1"
-     &&CR.metaMismatch(CR.readMeta(["# Position\tchr1:1,000-2,000"]),
-                       {species:"hg38",chrom:"chr9",from:1,to:2})===null,
-     CR.readMeta(["# Position\tchr1:1,000-2,000"]).position);
+  /* This assertion used to say the opposite, and said it on purpose: readMeta
+     cut a value at the first comma, so "chr12:6,363,000-6,364,000" arrived as
+     "chr12:6", the interval regex matched nothing, and metaMismatch skipped
+     the locus comparison - which means a file describing another chromosome
+     was accepted in silence. The old text called the regex's comma branch
+     dead and pinned it, "because the day readMeta stops truncating this
+     assertion is what will say so". It did say so. The behaviour is now the
+     other one, and the same two cases hold it. */
+  const grouped=CR.readMeta(["# Position\tchr1:1,000-2,000"]);
+  ok("a position written with grouped digits survives the reader",
+     grouped.position==="chr1:1000-2000",grouped.position);
+  ok("...and a file from another chromosome is then refused, not skipped",
+     (CR.metaMismatch(grouped,{species:"hg38",chrom:"chr9",from:1,to:2})||{}).kind==="locus",
+     CR.metaMismatch(grouped,{species:"hg38",chrom:"chr9",from:1,to:2}));
+  ok("...while the right chromosome still passes",
+     CR.metaMismatch(grouped,{species:"hg38",chrom:"chr1",from:1500,to:1600})===null);
+  /* A comma-delimited header still ends the value where its field ends: the
+     interval is read from the START of the value, so a trailing CSV field
+     cannot disturb it. */
+  ok("...and a CSV header's next field does not break the interval",
+     (CR.metaMismatch(CR.readMeta(["# Position,chr1:1000-2000,notes"]),
+                      {species:"hg38",chrom:"chr9",from:1,to:2})||{}).kind==="locus",
+     CR.readMeta(["# Position,chr1:1000-2000,notes"]).position);
 
   /* The four sentences. */
   const {specWords}=await import("../js/core/i18n.js");
@@ -10622,6 +10635,33 @@ G("findings from the 23 November outside review");
        cellsOf('a,"b,c",d',",").join("|")==="a|b,c|d",cellsOf('a,"b,c",d',","));
     ok("...and a doubled quote is one quote",
        cellsOf('a,"b""c"',",")[1]==='b"c',cellsOf('a,"b""c"',","));
+    /* Two columns, which is the smallest table this parser ever sees and the
+       one shape the sniff could not see: it wanted two commas in the header
+       and a two-column header has one. */
+    const two=(sp,sc)=>`guideId,targetSeq\n${sc},${sp}AGG\n`;
+    ok("a two-column CSV header is read as comma-delimited",
+       sniffDelim("guideId,targetSeq")===",");
+    ok("...and its row arrives, as the same table in TSV does",
+       (()=>{const sp="GACCGGAACGATCTCGCGTA";
+         const c=guideRows(two(sp,"1"),"wt"), t=guideRows(two(sp,"1").replace(/,/g,"\t"),"wt");
+         return !!c&&!!t&&c.size===t.size&&c.size===1;})());
+    /* A newline inside a quoted field. RFC 4180 section 2 allows it, and
+       splitting on newlines before reading quotes ended the record early:
+       the identifier survived and the columns after it came back empty. */
+    const {recordsOf}=await import("../js/bio/crispor-rows.js");
+    ok("a quoted newline does not end the record",
+       recordsOf('a,"b\nc",d\nsecond,row,here',",").length===2,
+       recordsOf('a,"b\nc",d\nsecond,row,here',","));
+    ok("...while an unquoted newline still does",
+       recordsOf("a,b\nc,d",",").length===2);
+    ok("...and a tab file is split the way it always was",
+       recordsOf("a\tb\nc\td","\t").length===2);
+    ok("a score after a quoted newline still arrives",
+       (()=>{const sp="GACCGGAACGATCTCGCGTA";
+         const m=guideRows(`guideId,targetSeq,mitSpecScore\n1,${sp}AGG,57\n`,"wt");
+         const q=guideRows(`guideId,annotation,targetSeq,mitSpecScore\n1,"two\nlines",${sp}AGG,57\n`,"wt");
+         const a=m&&[...m.values()][0], b=q&&[...q.values()][0];
+         return !!a&&!!b&&String(a.mit)===String(b.mit);})());
     /* The same table, both ways round, read by the real parser. */
     const rows=sp=>`guideId,targetSeq,mitSpecScore,cfdSpecScore\n1,${sp}AGG,77,81\n`;
     const sp="GACCGGAACGATCTCGCGTA";
@@ -10673,7 +10713,19 @@ G("the second half of the 23 November review");
     ok("changing the floor syncs every control that shows it",
        /querySelectorAll\('select\[id\^="exonMin"\]'\)/.test(src),src.slice(0,0));
     ok("...and redraws every view that holds a result computed against it",
-       /REDRAW/.test(src)&&/REDRAW\.forEach/.test(src));
+       /REDRAW/.test(src)&&/for\(const fn of \[\.\.\.REDRAW\.values\(\)\]\)/.test(src));
+    /* The registry is keyed and the dispatch is snapshotted and latched.
+       It was a Set of closures, added to on every draw, iterated live - so
+       one change event grew its own iteration and froze the page. A rule
+       per guard, because any one of them alone would stop this loop and the
+       next loop will not look like this one. */
+    ok("...from a registry keyed by control, so a redraw replaces rather than adds",
+       /const REDRAW=new Map\(\)/.test(src)&&/REDRAW\.set\(id,after\)/.test(src),
+       (src.match(/const REDRAW=new \w+\(\)/)||[])[0]);
+    ok("...over a snapshot, so registering during dispatch cannot extend it",
+       /\[\.\.\.REDRAW\.values\(\)\]/.test(src));
+    ok("...and latched, so a redraw cannot start a second dispatch",
+       /let dispatching=false/.test(src)&&/if\(dispatching\) return/.test(src));
     const ids=[...readFileSync("js/tabs/guide.js","utf8").matchAll(/exonFloorField\("(\w+)"/g)]
       .concat([...readFileSync("js/ui/render.js","utf8").matchAll(/exonFloorField\("(\w+)"/g)])
       .map(m=>m[1]);

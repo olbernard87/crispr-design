@@ -160,12 +160,16 @@ function bindSpecFiles(target,specId){
       sp.checked=sp.checked||{genome:false,locus:false};
       if(meta.genome) sp.checked.genome=true;
       if(/^chr[\w.]+:[\d,]+[-\u2013][\d,]+/.test(meta.position||"")) sp.checked.locus=true;
-      /* The PAM this file was searched under, kept so that changing the nuclease
-         later can be judged rather than assumed. Without it the only options
-         are to drop every loaded file on any nuclease change, or to keep one
-         that no longer covers the search space - the second is what happened.
-         */
-      sp.pam=meta.pam||null;
+      /* The PAM this file was searched under, kept PER SLOT so that changing
+         the nuclease later can be judged rather than assumed.
+         It was one shared field, and there are two files: loading an
+         off-targets export - which carries no "# PAM" header - wrote null
+         over what the guides file had recorded, and the retention check
+         below reads that field, so an incompatible first file survived a
+         widening it should not have survived. The first file alone behaved;
+         a second file concealed it. Found by an outside review, one day
+         after the single-file case was fixed. */
+      sp[kind==="guides"?"pamGuides":"pamOfft"]=meta.pam||null;
       sp.loaded=true;
       sp.forGuide=specId;
       if(kind==="guides") sp.nameGuides=file.name; else sp.nameOfft=file.name;
@@ -278,10 +282,20 @@ export async function revLookup(){
      keeping it is correct. The reason is recorded so the empty zone can say
      why it emptied rather than simply blanking. */
   S.revSpecDropped=null;
-  if(S.revSpec&&S.revSpec.forGuide===specId&&S.revSpec.pam
-     &&!pamCovers(S.revSpec.pam,NUC(nucKey).pam)){
-    S.revSpecDropped={got:S.revSpec.pam,want:NUC(nucKey).pam,label:NUC(nucKey).label};
-    S.revSpec=null;
+  if(S.revSpec&&S.revSpec.forGuide===specId){
+    /* EVERY slot, not one field. The verdict on screen is built from both
+       files together, so one of them being searched under a PAM this
+       nuclease outgrows is enough to invalidate it; a slot that states no
+       PAM says nothing either way and is left out of the judgement. */
+    const want=NUC(nucKey).pam;
+    const stale=["pamGuides","pamOfft"]
+      .map(k=>S.revSpec[k])
+      .filter(Boolean)
+      .find(p=>!pamCovers(p,want));
+    if(stale){
+      S.revSpecDropped={got:stale,want,label:NUC(nucKey).label};
+      S.revSpec=null;
+    }
   }
   if(!(S.revSpec&&S.revSpec.forGuide===specId)) S.revSpec=null;
   if(!gene){ needGene("stRev"); return; }

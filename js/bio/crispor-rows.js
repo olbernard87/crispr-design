@@ -137,7 +137,24 @@ export function readMeta(lines){
        actually emits could not be confirmed from this machine, so the reader
        accepts both rather than betting on one. */
     const m=/^#\s*(Genome|Position|Name|PAM)\b\s*[:\t ,;]\s*(.+)$/i.exec(l);
-    if(m) meta[m[1].toLowerCase()]=m[2].trim().replace(/[\t,;].*$/,"");
+    if(!m) return;
+    const key=m[1].toLowerCase();
+    let val=m[2].trim();
+    /* A position carries grouped digits - chr1:1,001-4,400 - and cutting the
+       value at the first comma left "chr1:1", which the interval regex below
+       cannot match. An unmatched position is not an error: metaMismatch skips
+       the locus comparison when it cannot read one, so a file describing
+       another chromosome was accepted in silence. Only a tab or a semicolon
+       ends the value here, and the grouping commas are removed rather than
+       obeyed; a trailing CSV field is harmless, because the interval is read
+       from the start of the value and not anchored at its end.
+       Found by an outside review. */
+    if(key==="position"){
+      val=val.replace(/[\t;].*$/,"").replace(/(\d),(?=\d{3}\b)/g,"$1").trim();
+    }else{
+      val=val.replace(/[\t,;].*$/,"");
+    }
+    meta[key]=val;
   });
   return meta;
 }
@@ -193,7 +210,40 @@ export function metaMismatch(meta,want){
 export function sniffDelim(header){
   const h=String(header||"");
   if(h.includes("\t")) return "\t";
-  return (h.match(/,/g)||[]).length>=2 ? "," : "\t";
+  /* ONE comma is enough once there is no tab. The bar was two, which read a
+     two-column CSV - "guideId,targetSeq" - as tab-delimited, so it produced
+     a single cell per line and no rows at all, while the same table as TSV
+     produced its row. Two columns is the smallest table this parser is ever
+     handed, and it was the one shape the sniff could not see. Found by an
+     outside review. */
+  return h.includes(",") ? "," : "\t";
+}
+
+/* Records, not lines. RFC 4180 section 2 allows a newline inside a quoted
+   field, and both parsers here split on newlines before looking at quotes -
+   so a quoted annotation containing a line break ended the record early and
+   the columns after it came back empty: an identifier survived and its score
+   became null. Splitting the text into records first, with the quote state
+   carried across line endings, is the only order that can read one.
+   Tab-delimited text has no quoting convention to honour, so it is split the
+   way it always was. */
+export function recordsOf(text,delim){
+  const t=String(text==null?"":text);
+  if(delim!==",") return t.split(/\r?\n/);
+  const out=[]; let cur="", q=false;
+  for(let i=0;i<t.length;i++){
+    const c=t[i];
+    if(q){
+      if(c==='"'){ if(t[i+1]==='"'){ cur+='""'; i++; } else { q=false; cur+=c; } }
+      else cur+=c;
+    }
+    else if(c==='"'){ q=true; cur+=c; }
+    else if(c==="\r"&&t[i+1]==="\n"){ out.push(cur); cur=""; i++; }
+    else if(c==="\n"||c==="\r"){ out.push(cur); cur=""; }
+    else cur+=c;
+  }
+  out.push(cur);
+  return out;
 }
 export function cellsOf(line,delim){
   const l=String(line==null?"":line);
@@ -216,7 +266,10 @@ export function cellsOf(line,delim){
 /** The Guides file, as a table keyed by the 20 nt spacer. Null if no column
  *  carrying a sequence was recognised. */
 export function guideRows(raw,nucKey){
-  const lines=String(raw||"").split(/\r?\n/).filter(l=>l.trim());
+  /* Sniffed from the FIRST line, before records are cut, because cutting
+     them needs the delimiter and sniffing it needs only one line. */
+  const d0=sniffDelim(String(raw||"").split(/\r?\n/)[0]||"");
+  const lines=recordsOf(raw,d0).filter(l=>l.trim());
   if(!lines.length) return null;
   let hdrIdx=lines.findIndex(l=>/targetseq|guideseq|guideid/i.test(l));
   if(hdrIdx<0) hdrIdx=0;
@@ -311,7 +364,8 @@ export const EXON_FLOORS=[0.023,0.1,0];
 /** The Off-targets file, aggregated per spacer. Only this file carries the
  *  per-mismatch breakdown and the exonic hits. */
 export function offtargetRows(text,nucKey){
-  const lines=String(text||"").split(/\r?\n/);
+  const d1=sniffDelim(String(text||"").split(/\r?\n/)[0]||"");
+  const lines=recordsOf(text,d1);
   const hi=lines.findIndex(l=>/guideseq/i.test(l)&&/mismatchcount/i.test(l));
   if(hi<0) return null;
   const dl=sniffDelim(lines[hi]);

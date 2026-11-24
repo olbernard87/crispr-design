@@ -19,7 +19,7 @@ import {F, L, T, badLetters, bp, coord, qty, siteCompat, siteGeom, siteWhy} from
 import {S} from "../core/state.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 import {askScope} from "../io/scope.js";
-import {fitCols, glossaryBlock, paintSheet} from "../io/export.js";
+import {fitCols, glossaryBlock, leadIdx, paintSheet} from "../io/export.js";
 
 /* Exported so the junction model can be MEASURED rather than mirrored.
    tools/synth-gene.mjs carries a spliceMine() that reproduces this function,
@@ -662,7 +662,7 @@ export function renderQpcr(){
           <input type="checkbox" class="qpick" data-pair="${i}"${
             !Q.chosen||Q.chosen.indexOf(i)>=0?" checked":""} style="width:auto;margin:0">
           ${fr?`Paire n° ${i+1}`:`Pair #${i+1}`}</label>
-        ${i===0?chip("reco",fr):chip(p.independent?"fallback":"variant",fr)}</h3>
+        ${i===leadIdx(Q)?chip("reco",fr):chip(p.independent?"fallback":"variant",fr)}</h3>
       <div class="well" style="margin-top:0"><table>
         <thead><tr><th></th><th>${fr?"Séquence 5′→3′":"Sequence 5′→3′"}</th><th class="num-c">nt</th><th class="num-c">Tm °C</th><th class="num-c">GC %</th><th></th></tr></thead>
         <tbody>${row("FORWARD",p.F)}${row("REVERSE",p.R)}</tbody></table></div>
@@ -780,7 +780,7 @@ export function renderQpcr(){
       const p=Q.picked[i], dTm=Math.abs(p.F.tm-p.R.tm).toFixed(1);
       const span=p.spanning?(fr?"amorce à cheval":"primer spans"):(fr?"amplicon à cheval":"amplicon spans");
       const gp=p.gBlock?(fr?"aucun":"none"):p.gSize;
-      const sk=i===0?"reco":(p.independent?"fallback":"variant");
+      const sk=i===leadIdx(Q)?"reco":(p.independent?"fallback":"variant");
       [["FORWARD",p.F,"F"],["REVERSE",p.R,"R"]].forEach(([lab,pr,sfx])=>{
         const hot=pr.run>=END_RUN_MIN;
         const rp=Math.round((pr.rep||0)*100), inRep=rp>0;
