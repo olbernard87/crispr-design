@@ -657,6 +657,67 @@ add("no uncaught exception anywhere in the run",errs.length===0,errs.slice(0,3))
   }
 }
 
+/* ---------- removing a file takes what it said with it ----------
+ * Found by an outside review reading the diff that fixed the shared PAM
+ * field the day before. That fix made the PAM per slot and never taught the
+ * removal handler about it, so a departed file's PAM - and its genome and
+ * locus checks - stayed in state. A later nuclease change then judged the
+ * REMAINING file on the header of the file that was gone and discarded it.
+ * The control is the assertion above: an NGG file that is STILL THERE must
+ * still be let go when the nuclease outgrows it. Both halves, or this
+ * passes by simply never letting anything go. */
+{
+  const site=scanPAM(CHR,0,1200,3000,"wt")[0];
+  const sp=site.spacer;
+  const pos=`${GENE.chrom}:${GENE.start+1}-${GENE.end}`;
+  const guides=`# Genome\thg38\n# Position\t${pos}\n# PAM\tNGG\n`+
+               `guideId\ttargetSeq\tmitSpecScore\tcfdSpecScore\n1\t${sp}${site.pam}\t95\t95\n`;
+  const offt=`# Genome\thg38\n# Position\t${pos}\n`+
+             `guideSeq\tmismatchCount\tlocusDesc\tcfdOfftargetScore\n${sp}${site.pam}\t2\texon:KRT5\t0.21\n`;
+  const r=await pg.evaluate(async({sp,guides,offt})=>{
+    const {S}=await import("/js/core/state.js");
+    const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+    document.getElementById("revNuc").value="wt";
+    document.getElementById("revSeq").value=sp;
+    document.getElementById("goRev").click();
+    for(let i=0;i<120&&document.getElementById("goRev").disabled;i++) await sleep(50);
+    await sleep(150);
+    S.revSpec=null;
+    const drop=async(zone,body,name)=>{
+      const dt=new DataTransfer();
+      dt.items.add(new File([body],name,{type:"text/tab-separated-values"}));
+      document.getElementById(zone).dispatchEvent(
+        new DragEvent("drop",{bubbles:true,cancelable:true,dataTransfer:dt}));
+      await sleep(400);
+    };
+    await drop("revDropGuides",guides,"guides.tsv");
+    await drop("revDropOt",offt,"offt.tsv");
+    const both=S.revSpec&&{pamGuides:S.revSpec.pamGuides,nameOfft:S.revSpec.nameOfft,
+                           checkedGuides:!!S.revSpec.checkedGuides};
+    const clr=document.getElementById("revClrGuides");
+    if(!clr) return {both,noClear:true};
+    clr.click();
+    await sleep(300);
+    const gone=S.revSpec&&{pamGuides:S.revSpec.pamGuides,checkedGuides:S.revSpec.checkedGuides,
+                           nameGuides:S.revSpec.nameGuides,nameOfft:S.revSpec.nameOfft};
+    document.getElementById("revNuc").value="spry";
+    document.getElementById("goRev").click();
+    for(let i=0;i<120&&document.getElementById("goRev").disabled;i++) await sleep(50);
+    await sleep(200);
+    return {both,gone,kept:!!(S.revSpec&&S.revSpec.nameOfft)};
+  },{sp,guides,offt});
+  add("both files load, the guides file recording the PAM it was searched under",
+      !!r.both&&r.both.pamGuides==="NGG"&&r.both.nameOfft==="offt.tsv"&&r.both.checkedGuides===true,r.both);
+  add("removing the guides file clears the PAM it recorded",
+      !!r.gone&&r.gone.pamGuides===null,r.gone||r);
+  add("...and the genome and locus checks it established",
+      !!r.gone&&r.gone.checkedGuides===null,r.gone||r);
+  add("...while leaving the off-targets file untouched",
+      !!r.gone&&r.gone.nameOfft==="offt.tsv"&&r.gone.nameGuides===null,r.gone||r);
+  add("so a later nuclease change does not judge what is left on the departed file's PAM",
+      r.kept===true,r);
+}
+
 await browser.close(); srv.close();
 console.log(`\n[${ENGINE}] ${p}/${n} passed`);
 process.exit(p===n?0:1);
