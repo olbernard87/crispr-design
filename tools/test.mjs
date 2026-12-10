@@ -3912,7 +3912,49 @@ G("step 4's description says why it exists, not what to do");
     ok(`...and still says why the step leaves the browser (${lang})`,
        /(g\u00e9nome entier|whole genome)/.test(t)&&/(navigateur|browser)/.test(t),t);
     ok(`...and names where it goes (${lang})`,/CRISPOR/.test(t),t);
+    /* A user asked whether the two CRISPOR passes are the same search. Step 4
+       is the REGION pass: it must say it submits the whole exon window in one
+       go, and why - one score per candidate, not just one guide. */
+    ok(`...and says it submits the whole exon window for every candidate (${lang})`,
+       /(fen\u00eatre exonique|exon window)/.test(t)
+       &&/(chaque candidat|every candidate)/.test(t),t);
   }
+}
+
+G("the guide-check block says its CRISPOR search is step 4's, one guide at a time, in both contexts");
+/* A user asked why the site sends them to CRISPOR twice and whether it is the
+ * same off-target search. It is; the interface never said so. The guide-check
+ * block (step 6 and the standalone tab are ONE rendered block) now says it is
+ * the same measurement as the Design off-target step, a single protospacer at
+ * a time. The rule, not the instance: the relationship holds whether or not a
+ * step-4 Guides file is in hand, and neither context claims the other's state -
+ * with a file it offers reuse, without one it names no step 4 but still states
+ * the coverage refusal, worded like the drop handler's own message. */
+{
+  const {crisporSamePass}=await import("../js/tabs/guide.js");
+  for(const fr of [true,false]){
+    const L=fr?"fr":"en";
+    const withS4=crisporSamePass(fr,true), without=crisporSamePass(fr,false);
+    const same=fr?/m\u00eame mesure/:/same measurement/;
+    const oneAtATime=fr?/un protospacer \u00e0 la fois/:/one protospacer at a time/;
+    const step4=fr?/\u00e9tape 4/:/step 4/;
+    const covers=fr?/recouvre ce guide/:/overlaps this guide/;
+    const refuses=fr?/ne recouvre pas ce guide|refuse/:/does not overlap this guide|refuses/;
+    ok(`the relationship to the Design off-target step is stated either way (${L})`,
+       same.test(withS4)&&same.test(without)&&oneAtATime.test(withS4)&&oneAtATime.test(without),
+       withS4+" || "+without);
+    ok(`...with a step-4 file it offers reuse when the interval covers the guide (${L})`,
+       step4.test(withS4)&&covers.test(withS4),withS4);
+    ok(`...without one it claims no step 4, yet still states the refusal (${L})`,
+       !step4.test(without)&&refuses.test(without),without);
+  }
+  const g=readFileSync("js/tabs/guide.js","utf8");
+  ok("the reuse offer is gated on the step-4 Guides file actually being in hand",
+     /crisporSamePass\(fr,!!S\.fileGuides\)/.test(g));
+  /* The coverage wording is the drop handler's own, so the explanation and the
+     error a reader then meets use the same verb in each language. */
+  ok("the coverage wording matches the drop handler's own mismatch message",
+     /ne recouvre pas ce guide/.test(g)&&/does not overlap this guide/.test(g));
 }
 
 G("The CRISPOR step waits to be told, and says what it was given");

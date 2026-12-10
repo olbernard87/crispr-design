@@ -34,6 +34,31 @@ export function allIdx(hay,needle){
   return out;
 }
 
+/* The CRISPOR search, said twice: a user asked why the site sends them to
+ * CRISPOR twice and whether it is the same off-target search. It is. Step 4 of
+ * the Design flow submits the whole exon window in one go, so the ranking gets
+ * a score for every candidate; this block submits ONE protospacer, the same
+ * measurement asked about a single guide - and the only route for a guide the
+ * site never designed. The internal note at the old call site already said "it
+ * is the same errand"; this puts it in front of the reader.
+ * `hadStep4` is whether a step-4 Guides file is actually in hand (S.fileGuides),
+ * not which tab is open: this one block renders both inside the Design flow and
+ * as the standalone tab. With a file in hand it can be reused here if it covers
+ * this guide; the page refuses one whose interval does not - the drop handler's
+ * own message reads "ne recouvre pas ce guide" / "does not overlap this guide",
+ * and this copy stays consistent with each language's verb. With no step-4 file
+ * the reuse offer is dropped and only the refusal rule is stated, so the
+ * standalone context never claims a step 4 that did not happen, and the Design
+ * context never pretends the file is absent. Pure, so both readings are
+ * testable without a DOM. */
+export const crisporSamePass=(fr,hadStep4)=>fr
+  ? `C'est la même mesure qu'à l'étape off-targets du flux Design, posée un protospacer à la fois plutôt que sur une région — et c'est aussi la seule voie pour un guide que ce site n'a pas dessiné. ${hadStep4
+      ? "Le fichier Guides déjà chargé à l'étape 4 convient ici si son intervalle recouvre ce guide ; sinon la page le refuse."
+      : "Un fichier Guides dont l'intervalle ne recouvre pas ce guide est refusé."}`
+  : `This is the same measurement as the Design flow's off-target step, asked one protospacer at a time rather than as a region — and it is also the only route for a guide this site never designed. ${hadStep4
+      ? "The Guides file already loaded in step 4 can be dropped here if its interval overlaps this guide; otherwise the page refuses it."
+      : "A Guides file whose interval does not overlap this guide is refused."}`;
+
 /* Where a spacer sits, which PAM the genome actually carries beside it, and
  * where the enzyme cuts. All three depend on the nuclease: the PAM can be 3'
  * (Cas9) or 5' (Cas12a) of the protospacer, the spacer is 20, 21 or 23 nt,
@@ -570,11 +595,15 @@ export async function revLookup(){
       /* PAM-first for Cas12a. See targetWithPam in bio/crispor-rows.js. */
       const target=targetWithPam(spacer,pam,nucKey);
       const locus=`${loc.chrom}:${coord(gStart+1)}–${coord(gEnd+1)}`;
+      /* The two CRISPOR passes, said to the reader; branched on whether a
+         step-4 Guides file is actually in hand. See crisporSamePass above. */
+      const samePass=crisporSamePass(fr,!!S.fileGuides);
       const crisporBlock=`<div class="panel" style="margin-top:14px;background:var(--bg)">
         <h3 style="font-size:14px;margin-bottom:4px">${fr?"Étape 2 — Vérifier la spécificité sur CRISPOR":"Step 2 — Check specificity with CRISPOR"}</h3>
         <div class="sorthint" style="margin-bottom:9px">${fr
           ?"Cette page n'a regardé que le locus de ce gène. Un spacer parfait ici peut couper ailleurs dans le génome, et seul un alignement génome entier le dira."
           :"This page looked only at this gene's locus. A spacer that is perfect here can cut elsewhere in the genome, and only a genome-wide alignment will say so."}</div>
+        <div class="sorthint" style="margin-bottom:9px">${samePass}</div>
         <ol style="padding-left:19px;margin:0 0 10px;color:var(--fg-dim)">
           <li>${fr?"Copiez le protospacer avec son PAM ci-dessous.":"Copy the protospacer with its PAM below."}</li>
           <li>${fr?'Ouvrez <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> et collez-le dans son étape 1, à lui.':'Open <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> and paste it into CRISPOR\'s own step 1.'}</li>
