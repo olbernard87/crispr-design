@@ -567,9 +567,19 @@ export function projectSheets(){
   /* A Tm column is not reproducible without the concentration it was computed
      at: the number moves about 2 C between 50 and 250 nM, which is the whole
      reason that became a control. Every sheet here that prints a Tm carries
-     this line. */
-  const tmCond=R=>[[fr?"Concentration d'amorce":"Primer concentration",nmWords(R&&R.nM,fr)],
-                   [fr?"Conditions thermodynamiques":"Thermodynamic conditions",condWords(R&&R.cond,fr)]];
+     this line.
+     The conditions line is printed ONLY for a result that stored the cond it
+     ran at (Sanger, qPCR). Excision computes its screening-primer Tm on the
+     monovalent default and stores no cond, and a project saved before this
+     control existed carries none either; condWords(undefined) falls back to
+     the LIVE form, so an export taken after the shared Na/Mg control had been
+     moved for another tab would print Mg conditions this Tm never used - the
+     same "the one number that makes a Tm checkable said the wrong thing" the
+     concentration line above was written to stop. No stored cond, no line:
+     this also matches io/export.js, whose excision sheet prints the
+     concentration and no conditions row. */
+  const tmCond=R=>[[fr?"Concentration d'amorce":"Primer concentration",nmWords(R&&R.nM,fr)]]
+    .concat(R&&R.cond?[[fr?"Conditions thermodynamiques":"Thermodynamic conditions",condWords(R.cond,fr)]]:[]);
 
   /* This workbook builds its own, shorter Sanger sheet rather than calling the
      sanger() builder, because the builder honours the pair ticks and a project

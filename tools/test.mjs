@@ -3350,6 +3350,21 @@ G("A workbook that prints a Tm says what it was computed at, and a qPCR sheet na
        (t.match(/nmWords\([^)]*\)/)||["absent"])[0]);
   }
   const qp=SRC["js/tabs/qpcr.js"], pj=SRC["js/io/project.js"];
+  /* The conditions line has the same trap as the concentration line, one
+     level deeper. condWords(undefined) falls back to the LIVE form, so a
+     result that stored no cond - excision computes its screening Tm on the
+     monovalent default and keeps none, and a project saved before this
+     control carries none - must get NO conditions line rather than one
+     labelled with whatever the shared Na/Mg control happens to read at export
+     time. So the row is gated on a stored cond, and condWords is never handed
+     the `R&&R.cond` form that resolves to undefined. Matches io/export.js,
+     whose excision sheet prints the concentration and no conditions row.
+     Found while checking the excision tab had not regressed under this
+     control. */
+  ok("the project workbook prints a conditions row only from a stored cond, never the live form",
+     /R&&R\.cond\?\[\[/.test(pj) && /condWords\(R\.cond,/.test(pj)
+     && !/condWords\(R&&R\.cond/.test(pj),
+     (pj.match(/condWords\([^)]*\)/g)||["absent"]).join(" | "));
   for(const [f,t] of [["js/tabs/qpcr.js",qp],["js/io/project.js",pj]]){
     ok(`${f} names SYBR Green in the workbook, in both languages`,
        /SYBR Green — amorces conçues pour cette chimie/.test(t)
