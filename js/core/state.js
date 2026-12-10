@@ -1,10 +1,20 @@
 /* primerNM: the primer concentration the reader chose, or null for the
    default in js/bio/primers.js - same rule as exonMin, one place for the
    default and a null that means "untouched" rather than a copy of it.
+   pcrNa / pcrMg / pcrDntp: the PCR buffer ion conditions the reader set, in
+   mM, or null for the documented default (NA_DEFAULT / MG_DEFAULT / DNTP_DEFAULT
+   in js/bio/primers.js) - the same null-means-untouched rule, so the one place
+   a default lives is that file and a control left alone cannot pin a copy of
+   it. These are site-wide, exactly like primerNM, so the Sanger and RT-qPCR
+   tabs cannot anneal the same oligo at two temperatures.
+   pcrProfile: which polymerase-buffer profile is selected ("custom", "q5",
+   "phusion"); "custom" means the reader types the four values, and is the
+   default so nothing is pre-filled under a reader who has not chosen. It is a
+   label on the three numbers above, not a fifth independent value.
    exonMin: the CFD floor the reader chose for exonic off-targets, or null for
    "the default". Null rather than the number, so the default has exactly one
    home - EXON_CFD_MIN in js/bio/crispor-rows.js - and cannot drift from it. */
-export const S={lang:"fr",cfg:null,busy:false,tx:[],src:null,srcAsked:null,ref:null,exons:[],exon:null,seq:null,seqStart:0,guides:[],final:[],exonMin:null,primerNM:null,fetched:null,ioEpoch:{guides:0,offt:0}};
+export const S={lang:"fr",cfg:null,busy:false,tx:[],src:null,srcAsked:null,ref:null,exons:[],exon:null,seq:null,seqStart:0,guides:[],final:[],exonMin:null,primerNM:null,pcrNa:null,pcrMg:null,pcrDntp:null,pcrProfile:"custom",fetched:null,ioEpoch:{guides:0,offt:0}};
 
 /* WHICH READ a loaded-file slot may still be written by.
  *

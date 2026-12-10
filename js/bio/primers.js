@@ -39,6 +39,48 @@ const NN2=(()=>{
 })();
 const GAS_R=1.987, NA_M=0.05;
 
+/* PCR ion conditions, now set by the reader rather than pinned. In mM.
+ *
+ * Na+   : 50 mM monovalent. This is NA_M (0.05 M) under another name, kept as
+ *         the default so the Tm this file has always printed - validated here
+ *         against Primer3 PRIMER_SALT_CORRECTIONS=1, see the SantaLucia block
+ *         below - does not move. A real buffer's monovalent is mostly KCl and
+ *         Tris, not NaCl; it enters the salt model the same way, so the reader
+ *         gives the buffer's monovalent total here.
+ * Mg2+  : 0 mM by default, which is the one value that leaves every existing
+ *         number untouched: with no divalent ion the Owczarzy increment below
+ *         is exactly zero and the Tm is the SantaLucia monovalent one. A PCR
+ *         buffer actually carries 1.5-2 mM (see PCR_PROFILES), and a Tm read
+ *         at 0 mM Mg2+ is NOT the temperature the primer anneals at - so the
+ *         reader is pushed to pick a polymerase profile or type the buffer's
+ *         Mg2+, and the default is conservative only so nothing shifts under a
+ *         reader who has not looked.
+ * dNTP  : 0 mM total by default. dNTPs chelate Mg2+ roughly one-for-one, so
+ *         the FREE Mg2+ that stabilises the duplex is less than the total in
+ *         the tube. "Total" here is the sum of the four (dATP+dCTP+dGTP+dTTP),
+ *         200 uM each being 0.8 mM total. See freeMg for the chelation step
+ *         and why total, not free, is what the reader can measure. */
+export const NA_DEFAULT=50, MG_DEFAULT=0, DNTP_DEFAULT=0;
+
+/* Documented buffer compositions, for the "polymerase profile" the reader can
+   pick instead of typing four numbers. Only values the manufacturer states are
+   used - the task's rule, and the right one: a buffer's Mg2+ is not a thing to
+   guess. Na is the monovalent the salt model needs; the buffers are KCl/Tris
+   and NEB does not publish a single monovalent figure, so it is left at the
+   50 mM default and the reader adjusts it if their protocol differs - the
+   divalent term is what Mg2+ drives, and that is the documented part.
+     Q5      final [Mg2+] in 1X Q5 Reaction Buffer = 2.0 mM (NEB, M0491/M0493
+             protocol: "provides 2.0 mM Mg++ at the 1X concentration").
+     Phusion 1X Phusion HF Buffer = 1.5 mM MgCl2 (NEB/Thermo Phusion manual:
+             5X HF Buffer is 7.5 mM MgCl2, 1.5 mM at 1X).
+   Both recommend 200 uM of each dNTP, i.e. 0.8 mM total. "custom" carries the
+   defaults, so selecting it reproduces the module's historical behaviour. */
+export const PCR_PROFILES={
+  custom:  {na:NA_DEFAULT, mg:MG_DEFAULT, dntp:DNTP_DEFAULT},
+  q5:      {na:NA_DEFAULT, mg:2.0, dntp:0.8},
+  phusion: {na:NA_DEFAULT, mg:1.5, dntp:0.8}
+};
+
 /* Primer concentration, in nM, and why it is a parameter rather than the
    constant it used to be.
  *
@@ -122,10 +164,85 @@ export const PAIRS_MAX=10, PAIRS_DEFAULT=3;
 export const PRIMER_NM=250;
 export const PRIMER_NM_CHOICES=[50,100,250,500,1000];
 
+/* The second argument to primerTm, primerStats and dimerRisk used to be a bare
+ * primer concentration in nM, and still may be: a NUMBER is read exactly as
+ * before - {nM: that number} at the default ions - so every value this file
+ * has ever printed, and every exact-number test pinned to it, is unchanged. An
+ * OBJECT carries the full conditions the reader now sets: {nM, na, mg, dntp},
+ * na/mg/dntp in mM. Omitted or invalid fields fall back to the documented
+ * defaults, so a half-filled object cannot produce NaN - the UI validates too,
+ * but a salt of 0 reaching ln() here would be the kind of silent NaN this
+ * codebase keeps getting bitten by. */
+function pcrCondOf(c){
+  const num=v=>isFinite(+v)&&+v>0;
+  const nnz=v=>isFinite(+v)&&+v>=0;
+  if(c&&typeof c==="object"){
+    return {nM:  num(c.nM)  ?+c.nM  :PRIMER_NM,
+            na:  num(c.na)  ?+c.na  :NA_DEFAULT,     // 0 or invalid -> default, never into ln(0)
+            mg:  nnz(c.mg)  ?+c.mg  :MG_DEFAULT,
+            dntp:nnz(c.dntp)?+c.dntp:DNTP_DEFAULT};
+  }
+  return {nM: num(c)?+c:PRIMER_NM, na:NA_DEFAULT, mg:MG_DEFAULT, dntp:DNTP_DEFAULT};
+}
+
+/* Free Mg2+ from total Mg2+ and total dNTP, both mol/L.
+ *
+ * dNTPs bind Mg2+ with high affinity, so the Mg2+ free to stabilise the duplex
+ * is less than the amount pipetted - and the reader can only know the amount
+ * pipetted. A flat [Mg2+]-[dNTP] subtraction is the common shorthand but it
+ * goes negative, and the Owczarzy divalent term below takes ln[Mg2+]: a
+ * negative or zero argument there is a NaN waiting to happen the first time a
+ * reader types more dNTP than Mg2+. The 1:1 binding equilibrium has a closed
+ * form that stays positive, which is what Biopython's MeltingTemp uses for the
+ * Owczarzy 2008 correction (saltcorr=7); Ka = 3e4 /M is its Mg:dNTP
+ * association constant, after von Ahsen et al. 2001 (Clin Chem 47:1956).
+ *   mgF = ( -(Ka*d - Ka*mg + 1) + sqrt((Ka*d - Ka*mg + 1)^2 + 4*Ka*mg) ) / 2Ka
+ * At dNTP 0 this is just the total Mg2+; at dNTP >= Mg2+ it tends to a small
+ * positive residue rather than crossing zero. */
+const MG_DNTP_KA=3e4;
+export function freeMg(mgM,dntpM){
+  const mg=mgM>0?mgM:0;
+  if(!(dntpM>0)) return mg;
+  const t=MG_DNTP_KA*dntpM - MG_DNTP_KA*mg + 1;
+  return (-t+Math.sqrt(t*t+4*MG_DNTP_KA*mg))/(2*MG_DNTP_KA);
+}
+
+/* Owczarzy monovalent and divalent salt corrections, each a term added to
+ * 1/Tm (units 1/K). mon and mg in mol/L, N the oligo length, fGC the GC
+ * fraction (0-1). Monovalent is Owczarzy et al. 2004 (Biochemistry 43:3537);
+ * divalent is Owczarzy et al. 2008 (Biochemistry 47:5336), which switches
+ * among three regimes on R = sqrt[Mg2+]/[mon]: below 0.22 the solution is
+ * monovalent-dominant and the divalent term reduces to the monovalent one;
+ * above 6.0 it is divalent-dominant with constant coefficients; between, the
+ * coefficients a, d, g carry a monovalent-dependent correction. Every constant
+ * here was checked against Biopython's MeltingTemp saltcorr 6 and 7. These are
+ * used only to form the Mg2+ INCREMENT in primerTm (owczDiv - owczMono), never
+ * as the monovalent correction itself - that stays SantaLucia, see primerTm. */
+function owczMono(fGC,mon){
+  const l=Math.log(mon);
+  return (4.29*fGC-3.95)*1e-5*l + 9.40e-6*l*l;
+}
+function owczDiv(fGC,N,mon,mg){
+  const R=Math.sqrt(mg)/mon;
+  if(R<0.22) return owczMono(fGC,mon);
+  let a=3.92e-5, d=1.42e-5, g=8.31e-5;
+  const b=-9.11e-6, c=6.26e-5, e=-4.82e-4, f=5.25e-4;
+  if(R<6.0){
+    const lm=Math.log(mon), sm=Math.sqrt(mon);
+    a=3.92e-5*(0.843-0.352*sm*lm);
+    d=1.42e-5*(1.279-4.03e-3*lm-8.03e-3*lm*lm);
+    g=8.31e-5*(0.486-0.258*lm+5.25e-3*lm*lm*lm);
+  }
+  const lg=Math.log(mg);
+  return a + b*lg + fGC*(c+d*lg) + (1/(2*(N-1)))*(e+f*lg+g*lg*lg);
+}
+
 /** Duplex melting temperature in C, for a non-self-complementary oligo.
- *  `nM` is the primer concentration; omitted, it is PRIMER_NM. */
-export function primerTm(s,nM){
+ *  `cond` is the PCR conditions - a number (primer nM, legacy) or
+ *  {nM, na, mg, dntp}; see pcrCondOf. Omitted, the documented defaults. */
+export function primerTm(s,cond){
   if(!s||s.length<2) return NaN;
+  const c=pcrCondOf(cond);
   let dH=0,dS=0;
   for(let i=0;i<s.length-1;i++){
     const v=NN2[s.slice(i,i+2)];
@@ -136,13 +253,37 @@ export function primerTm(s,nM){
     const [h,e]=(end==="G"||end==="C")?INIT_GC:INIT_AT;
     dH+=h; dS+=e;
   }
-  /* Salt correction, same paper: DS([Na+]) = DS(1 M) + 0.368 * N * ln[Na+],
-     with N the number of phosphates per strand, i.e. length - 1. Applied to
-     the entropy rather than as a flat offset on Tm, which is why it scales
-     with length instead of shifting every oligo by the same amount. */
-  dS += 0.368*(s.length-1)*Math.log(NA_M);
-  const oligo=(isFinite(+nM)&&+nM>0?+nM:PRIMER_NM)*1e-9;
-  return (1000*dH)/(dS+GAS_R*Math.log(oligo/4))-273.15;
+  /* Monovalent salt correction, SantaLucia 1998: DS([Na+]) = DS(1 M) +
+     0.368 * N * ln[Na+], with N the number of phosphates per strand, i.e.
+     length - 1. Applied to the entropy rather than as a flat offset on Tm,
+     which is why it scales with length instead of shifting every oligo by the
+     same amount. This is Primer3's PRIMER_SALT_CORRECTIONS=1 and is what the
+     exact-number tests in tools/test.mjs pin; the default na is NA_DEFAULT mM
+     = NA_M, so with no Mg2+ the result is byte-identical to before this file
+     grew ion parameters. */
+  const naM=c.na*1e-3;
+  dS += 0.368*(s.length-1)*Math.log(naM);
+  const oligo=c.nM*1e-9;
+  const tmC=(1000*dH)/(dS+GAS_R*Math.log(oligo/4))-273.15;
+  /* Divalent (Mg2+) stabilisation. SantaLucia's entropy term is monovalent
+     only; a buffer that also carries Mg2+ needs a method built for the mix,
+     and applying the Na+ correction to a Mg2+ tube would be the "arbitrary
+     single Na+ correction" the task warns against. Owczarzy 2008 is that
+     method. It is added here as the INCREMENT owczDiv - owczMono: the Mg2+
+     effect ABOVE a pure-monovalent solution, so SantaLucia's monovalent term
+     is NOT corrected a second time (no double salt correction), and the Tm is
+     continuous as Mg2+ -> 0, where the increment is exactly 0 and tmC is
+     returned untouched. The one approximation this leaves is that the
+     monovalent baseline is SantaLucia's rather than Owczarzy's own 2004 one;
+     they differ by up to ~2 C on AT-rich oligos at 50 mM, and keeping
+     SantaLucia is the deliberate choice that preserves Primer3 comparability
+     and every validated number here - stated in VALIDATION.md as a limitation.
+     free Mg2+, not total: dNTP chelation is handled by freeMg. */
+  const mgFree=freeMg(c.mg*1e-3,c.dntp*1e-3);
+  if(!(mgFree>0)) return tmC;
+  const fGC=GC(s)/100;
+  const incr=owczDiv(fGC,s.length,naM,mgFree)-owczMono(fGC,naM);
+  return 1/(1/(tmC+273.15)+incr)-273.15;
 }
 
 const maxRun=s=>{let m=1,c=1;for(let i=1;i<s.length;i++){c=s[i]===s[i-1]?c+1:1;if(c>m)m=c;}return m;};
@@ -234,7 +375,7 @@ export const structTmMax=()=>TM_PREF[0]-STRUCT_TM_DROP;
  * discarded before its Tm was computed. The fixture in dimerRisk is that
  * shape, and the old rule passes it.
  */
-export function dimerRisk(a,b,nM){
+export function dimerRisk(a,b,cond){
   /* The two directions are ranked by Tm, not by length, and that is the whole
      point of the check. Sorting by length and then taking that run's Tm asks
      a thermodynamic question and answers it with a ruler: a 12 nt AT run
@@ -246,7 +387,7 @@ export function dimerRisk(a,b,nM){
      the 50.1 C duplex that actually forms at the anneal is never looked at.
      Where neither run reaches the 5 nt the Tm table needs, there is no Tm to
      rank by and the longer run is still the better one to report. */
-  const tmOf=s=>s.length>=5?primerTm(s,nM):null;
+  const tmOf=s=>s.length>=5?primerTm(s,cond):null;
   const seen=[dimer3Run(a,b),dimer3Run(b,a)].map(run=>({run,tm:tmOf(run)}));
   seen.sort((x,y)=>(y.tm===null?-Infinity:y.tm)-(x.tm===null?-Infinity:x.tm)
                  ||y.run.length-x.run.length);
@@ -345,9 +486,9 @@ export const taBoost=pol=>TA_BOOST[pol==="q5"?"q5":"taq"];
 /** `masked` is the same stretch with UCSC's case kept, when the caller has it.
  *  Omitted, the repeat terms read 0 and nothing changes - which is what every
  *  caller did before the masking was noticed. */
-export function primerStats(s,nM,masked){
+export function primerStats(s,cond,masked){
   const seq=String(s||"").toUpperCase();
-  const tm=primerTm(seq,nM), gc=GC(seq), run=maxRun(seq);
+  const tm=primerTm(seq,cond), gc=GC(seq), run=maxRun(seq);
   const tmPref = tm>=TM_PREF[0] && tm<=TM_PREF[1];
   const rep=masked==null?0:repeatFrac(masked);
   const ok = seq.length>=18 && seq.length<=27 && tm>=TM_OK[0] && tm<=TM_OK[1]

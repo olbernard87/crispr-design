@@ -1,28 +1,49 @@
-/* Primer concentration, as a control the reader sets rather than a constant.
+/* The PCR thermodynamic conditions, as controls the reader sets rather than
+   constants.
 
-   Tm depends on it (js/bio/primers.js says how much and why), and the number
-   the reader is shown decides the annealing temperature the site prints,
-   which goes straight into a thermocycler. A value that moves the answer has
-   to be visible and has to travel with the result - which is why
-   primerNmWords exists for the workbooks.
+   Tm depends on all four of them (js/bio/primers.js says how, and cites the
+   methods): the primer concentration, the monovalent salt, the Mg2+ and the
+   dNTP that chelates it. The number the reader is shown decides the annealing
+   temperature the site prints, which goes straight into a thermocycler, so a
+   value that moves the answer has to be visible, has to travel with the result
+   - which is why condWords exists for the workbooks - and has to be the SAME
+   on every tab that designs primers. Two controls that disagreed would be two
+   annealing temperatures for one experiment.
 
-   One value for the whole site, held in S.primerNM, with the same control
-   drawn in each tab that designs primers. Two controls that disagreed would
-   be two annealing temperatures for one experiment.
+   One set of values for the whole site, held in S (primerNM, pcrNa, pcrMg,
+   pcrDntp, pcrProfile), with the same block of controls drawn in each tab.
+   Each field is null until the reader touches it, so the default lives in ONE
+   place - js/bio/primers.js - and never drifts.
 
-   A short list, not a free number: every offered value is a concentration a
-   published master-mix protocol actually specifies. The options read "250 nM"
-   in both languages, so they need no dictionary entry; only the label does. */
+   Reading a form field belongs to this layer, js/ui/, not to the module that
+   consumes the value: the tabs call primerCond() and hand the object to
+   js/bio/primers.js, which never reads the DOM. */
 import {$} from "../core/dom.js";
 import {S} from "../core/state.js";
-import {PRIMER_NM, PRIMER_NM_CHOICES} from "../bio/primers.js";
+import {PRIMER_NM, PRIMER_NM_CHOICES, NA_DEFAULT, MG_DEFAULT, DNTP_DEFAULT,
+        PCR_PROFILES, freeMg} from "../bio/primers.js";
 
-/** The concentration in force. S.primerNM stays null until the reader touches
- *  a control, so the default lives in ONE place and never drifts. */
+/* The tabs that carry a conditions block. The prefix is the tab's id stem, so
+   the Sanger forward-concentration control is "pConc" and the RT-qPCR one is
+   "qConc"; the block adds "Profile", "Na", "Mg", "Dntp", "CondReset" and the
+   "MgFree" hint under the same stem. Named once so a sync touches every copy
+   and none is forgotten - the bug a second hand-written control always is. */
+export const COND_PREFIXES=["p","q"];
+
+/* ---- values in force (null => the documented default, read from bio/) ---- */
 export const primerNmNow=()=>{
   const v=S.primerNM;
   return (v==null||!isFinite(+v)||+v<=0)?PRIMER_NM:+v;
 };
+const naNow  =()=>{ const v=S.pcrNa;   return (v==null||!isFinite(+v)||+v<=0)?NA_DEFAULT:+v; };
+const mgNow  =()=>{ const v=S.pcrMg;   return (v==null||!isFinite(+v)||+v<0) ?MG_DEFAULT:+v; };
+const dntpNow=()=>{ const v=S.pcrDntp; return (v==null||!isFinite(+v)||+v<0) ?DNTP_DEFAULT:+v; };
+
+/** The full PCR conditions in force, in the shape primerTm / primerStats /
+ *  dimerRisk read: {nM, na, mg, dntp}. nM in nM, the other three in mM. Stored
+ *  on each design (as cond) so the result and its export carry the conditions
+ *  the numbers were computed at. */
+export const primerCond=()=>({nM:primerNmNow(), na:naNow(), mg:mgNow(), dntp:dntpNow()});
 
 /** How to name a concentration in a workbook header or a table cell. A Tm
  *  without the concentration it was computed at is not reproducible.
@@ -41,26 +62,130 @@ export const nmWords=(v,fr)=>{
   return `${n} nM${n===PRIMER_NM?(fr?" (défaut)":" (default)"):""}`;
 };
 
-/** Fill one select with the choices and select the value in force. Called on
- *  every draw and on every language switch, because the label beside it is
- *  rebuilt then and the two have to agree. */
-export function fillPrimerConc(id){
+/* A number the way a scientist writes it: no trailing zeros it did not mean,
+   a comma for the decimal in French. 2 -> "2", 2.0 -> "2", 1.5 -> "1,5". */
+const num=(x,fr)=>{
+  const s=(Math.round(x*1000)/1000).toString();
+  return fr?s.replace(".",","):s;
+};
+
+/** Every condition in one phrase, for a result footnote or a workbook cell.
+ *  `cond` is what the RESULT was computed at (stored on the design), so it
+ *  cannot drift from the controls after the reader changes them without
+ *  re-running. Free Mg2+ is spelled out beside total only when both Mg2+ and
+ *  dNTP are present, because that is exactly when total and free diverge and
+ *  the reader needs to see it - a Tm computed on total Mg2+ would read high. */
+export const condWords=(cond,fr)=>{
+  const c=cond||primerCond();
+  const nM=(isFinite(+c.nM)&&+c.nM>0)?+c.nM:PRIMER_NM;
+  const na=(isFinite(+c.na)&&+c.na>0)?+c.na:NA_DEFAULT;
+  const mg=(isFinite(+c.mg)&&+c.mg>=0)?+c.mg:MG_DEFAULT;
+  const dntp=(isFinite(+c.dntp)&&+c.dntp>=0)?+c.dntp:DNTP_DEFAULT;
+  const base=`${nM} nM ${fr?"amorce":"primer"}, ${num(na,fr)} mM Na⁺, ${num(mg,fr)} mM Mg²⁺, ${num(dntp,fr)} mM dNTP`;
+  if(mg>0&&dntp>0){
+    const free=freeMg(mg*1e-3,dntp*1e-3)*1e3;
+    return base+` (${fr?"Mg²⁺ libre":"free Mg²⁺"} ≈ ${num(free,fr)} mM)`;
+  }
+  return base;
+};
+
+/* The profile keys and their visible names. Q5 and Phusion read the same in
+   both languages, so only "custom" needs a dictionary of its own here. */
+const profileLabel=(k,fr)=>({custom:fr?"Personnalisé":"Custom",
+                             q5:"Q5 (NEB)", phusion:"Phusion"})[k]||k;
+
+/* ---- drawing and wiring, per tab ---- */
+
+/** Fill one select with the concentration choices and select the value in
+ *  force. Internal to this layer now - fillConditions below draws the whole
+ *  block, concentration included, so nothing outside wires the select alone. */
+function fillPrimerConc(id){
   const sel=$(id); if(!sel) return;
   const cur=primerNmNow();
   sel.innerHTML=PRIMER_NM_CHOICES
     .map(v=>`<option value="${v}"${v===cur?" selected":""}>${v} nM</option>`).join("");
 }
 
-/** Bound once per control. `after` is what the caller owns and must redraw -
- *  nothing, in the tabs, because a form field takes effect when the design
- *  button is pressed, the rule this codebase states for every other field. */
-export function wirePrimerConc(id,after){
-  const sel=$(id); if(!sel) return;
-  sel.onchange=()=>{
-    const v=parseFloat(sel.value);
-    S.primerNM=isFinite(v)&&v>0?v:null;
-    /* The other tabs' controls are filled from S on their next draw, so they
-       cannot disagree with this one. */
-    if(after) after();
+/* The free-Mg2+ hint under the Mg input, in the language in force. Empty when
+   there is no divalent ion to speak of, so the line does not clutter the
+   monovalent-only default. */
+function mgHint(fr){
+  const mg=mgNow(), dntp=dntpNow();
+  if(!(mg>0)) return "";
+  const free=freeMg(mg*1e-3,dntp*1e-3)*1e3;
+  return dntp>0
+    ? (fr?`Mg²⁺ libre ≈ ${num(free,true)} mM après chélation par les dNTP`
+         :`free Mg²⁺ ≈ ${num(free,false)} mM after dNTP chelation`)
+    : (fr?`Mg²⁺ libre ≈ ${num(free,true)} mM (aucun dNTP saisi)`
+         :`free Mg²⁺ ≈ ${num(free,false)} mM (no dNTP entered)`);
+}
+
+/** Redraw one tab's whole conditions block from S. Called on every tab draw
+ *  and on every language switch, and after any change here, so the two tabs'
+ *  blocks and the labels beside them always agree. */
+export function fillConditions(prefix){
+  const fr=S.lang==="fr";
+  const prof=$(prefix+"Profile");
+  if(prof) prof.innerHTML=["custom","q5","phusion"]
+    .map(k=>`<option value="${k}"${(S.pcrProfile||"custom")===k?" selected":""}>${profileLabel(k,fr)}</option>`).join("");
+  fillPrimerConc(prefix+"Conc");
+  const put=(id,v)=>{ const e=$(id); if(e) e.value=v; };
+  put(prefix+"Na",  naNow());
+  put(prefix+"Mg",  mgNow());
+  put(prefix+"Dntp",dntpNow());
+  const hint=$(prefix+"MgFree"); if(hint) hint.textContent=mgHint(fr);
+}
+
+const fillAll=()=>COND_PREFIXES.forEach(fillConditions);
+
+/** Redraw both tabs' conditions blocks. For a language switch: the profile
+ *  option names and the free-Mg2+ hint are computed, not dictionary-driven, so
+ *  applyLang cannot reach them and they would keep the old language's words. */
+export const redrawConditions=fillAll;
+
+/* Applying a profile writes its documented values into state and marks which
+   profile is in force. The reader can still edit any field afterwards, which
+   flips the profile back to "custom" - the values stay, only the label says
+   they are no longer a named buffer. */
+function applyProfile(k){
+  const p=PCR_PROFILES[k]||PCR_PROFILES.custom;
+  S.pcrProfile=k in PCR_PROFILES?k:"custom";
+  S.pcrNa=p.na; S.pcrMg=p.mg; S.pcrDntp=p.dntp;
+}
+
+/* Reset puts every field back to "untouched" (null) and the profile to custom,
+   so the block shows the documented defaults again. */
+function resetConditions(){
+  S.primerNM=null; S.pcrNa=null; S.pcrMg=null; S.pcrDntp=null; S.pcrProfile="custom";
+}
+
+/** Wire one tab's conditions block once. `after` is the tab's own reaction to
+ *  a change - re-running its design so the Tm on screen follows the new
+ *  conditions, which is the automatic update the reader expects from a
+ *  thermodynamic control (and the reason this control, unlike the plain form
+ *  fields, does not wait for the design button). The tab guards `after` so it
+ *  re-runs only when a result is already on screen. */
+export function wireConditions(prefix,after){
+  const changed=()=>{ fillAll(); if(after) after(); };
+  const prof=$(prefix+"Profile");
+  if(prof) prof.onchange=()=>{ applyProfile(prof.value); changed(); };
+  const conc=$(prefix+"Conc");
+  if(conc) conc.onchange=()=>{ const v=parseFloat(conc.value); S.primerNM=isFinite(v)&&v>0?v:null; changed(); };
+  const wireNum=(id,field,allowZero)=>{
+    const e=$(id); if(!e) return;
+    e.onchange=()=>{
+      const v=parseFloat(e.value);
+      const okv=isFinite(v)&&(allowZero?v>=0:v>0);
+      S[field]=okv?v:null;
+      /* Editing a number by hand means these are no longer a named buffer. */
+      S.pcrProfile="custom";
+      changed();
+    };
   };
+  wireNum(prefix+"Na","pcrNa",false);   // monovalent of 0 is non-physical and breaks ln()
+  wireNum(prefix+"Mg","pcrMg",true);
+  wireNum(prefix+"Dntp","pcrDntp",true);
+  const rst=$(prefix+"CondReset");
+  if(rst) rst.onclick=()=>{ resetConditions(); changed(); };
+  fillConditions(prefix);
 }

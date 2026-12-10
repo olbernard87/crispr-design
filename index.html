@@ -359,8 +359,6 @@ setTimeout(function(){
         </select></label>
       <label class="f embed-hide"><span id="l-pseq" data-tipkey="c.rev" tabindex="0">sgRNA utilisé</span>
         <input id="pSeq" placeholder="GAACTTGGTCTAATGCCATT" autocomplete="off" spellcheck="false" style="font-family:var(--font-mono);letter-spacing:.05em"></label>
-      <label class="f"><span id="l-pconc" data-tipkey="p.conc" tabindex="0">Concentration d'amorce</span>
-        <select id="pConc"></select></label>
       <label class="f"><span id="l-ppol" data-tipkey="p.pol" tabindex="0">Polymérase</span>
         <select id="pPol">
           <option value="q5">Q5 (NEB)</option>
@@ -379,6 +377,22 @@ setTimeout(function(){
           <option value="9">9</option>
           <option value="10">10</option>
         </select></label>
+    </div>
+    <div class="pcrcond" id="pCond">
+      <div class="pcrcond-head"><span id="l-pcond" data-tipkey="p.cond" tabindex="0">Conditions thermodynamiques PCR</span></div>
+      <div class="grid">
+        <label class="f"><span id="l-pprofile" data-tipkey="p.profile" tabindex="0">Profil polymérase</span>
+          <select id="pProfile"></select></label>
+        <label class="f"><span id="l-pconc" data-tipkey="p.conc" tabindex="0">Concentration d'amorce</span>
+          <select id="pConc"></select></label>
+        <label class="f"><span id="l-pna" data-tipkey="p.na" tabindex="0">Na⁺ monovalent (mM)</span>
+          <input id="pNa" type="number" min="1" max="1000" step="1" inputmode="decimal" autocomplete="off"></label>
+        <label class="f"><span id="l-pmg" data-tipkey="p.mg" tabindex="0">Mg²⁺ du tampon (mM)</span>
+          <input id="pMg" type="number" min="0" max="100" step="0.1" inputmode="decimal" autocomplete="off"></label>
+        <label class="f"><span id="l-pdntp" data-tipkey="p.dntp" tabindex="0">dNTP total (mM)</span>
+          <input id="pDntp" type="number" min="0" max="100" step="0.1" inputmode="decimal" autocomplete="off"></label>
+      </div>
+      <div class="pcrcond-foot"><button class="btn ghost" id="pCondReset" type="button">Réinitialiser</button><span class="hint" id="pMgFree"></span></div>
     </div>
     <div class="row"><button class="btn" id="goPrimers" type="button">Dessiner les primers</button></div>
     <div class="status" id="stP"></div>
@@ -518,8 +532,6 @@ setTimeout(function(){
         </select></label>
       <label class="f embed-hide"><span id="l-qseq" data-tipkey="c.rev" tabindex="0">sgRNA utilisé</span>
         <input id="qSeq" placeholder="GAACTTGGTCTAATGCCATT" autocomplete="off" spellcheck="false" style="font-family:var(--font-mono);letter-spacing:.05em"></label>
-      <label class="f"><span id="l-qconc" data-tipkey="p.conc" tabindex="0">Concentration d'amorce</span>
-        <select id="qConc"></select></label>
       <label class="f"><span id="l-qchem" data-tipkey="q.chem" tabindex="0">Chimie</span>
         <select id="qChem">
           <option value="sybr" data-i18n="opt-sybr">SYBR Green — amorces conçues ici</option>
@@ -543,6 +555,22 @@ setTimeout(function(){
           <option value="9">9</option>
           <option value="10">10</option>
         </select></label>
+    </div>
+    <div class="pcrcond" id="qCond">
+      <div class="pcrcond-head"><span id="l-qcond" data-tipkey="p.cond" tabindex="0">Conditions thermodynamiques PCR</span></div>
+      <div class="grid">
+        <label class="f"><span id="l-qprofile" data-tipkey="p.profile" tabindex="0">Profil polymérase</span>
+          <select id="qProfile"></select></label>
+        <label class="f"><span id="l-qconc" data-tipkey="p.conc" tabindex="0">Concentration d'amorce</span>
+          <select id="qConc"></select></label>
+        <label class="f"><span id="l-qna" data-tipkey="p.na" tabindex="0">Na⁺ monovalent (mM)</span>
+          <input id="qNa" type="number" min="1" max="1000" step="1" inputmode="decimal" autocomplete="off"></label>
+        <label class="f"><span id="l-qmg" data-tipkey="p.mg" tabindex="0">Mg²⁺ du tampon (mM)</span>
+          <input id="qMg" type="number" min="0" max="100" step="0.1" inputmode="decimal" autocomplete="off"></label>
+        <label class="f"><span id="l-qdntp" data-tipkey="p.dntp" tabindex="0">dNTP total (mM)</span>
+          <input id="qDntp" type="number" min="0" max="100" step="0.1" inputmode="decimal" autocomplete="off"></label>
+      </div>
+      <div class="pcrcond-foot"><button class="btn ghost" id="qCondReset" type="button">Réinitialiser</button><span class="hint" id="qMgFree"></span></div>
     </div>
     <div class="row"><button class="btn" id="goQpcr" type="button">Dessiner les amorces</button></div>
     <div class="status" id="stQ"></div>

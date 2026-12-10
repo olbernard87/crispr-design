@@ -1,4 +1,4 @@
-import {nmWords, primerNmNow} from "../ui/primer-conc.js";
+import {nmWords, condWords, primerCond} from "../ui/primer-conc.js";
 import {SITE} from "../core/site.js";
 import {buildExonModel, CATALOGUE, LOCUS_PAD} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
@@ -15,7 +15,7 @@ import {chip, legend as glLegend} from "../core/glossary.js";
 import {END_RUN_MIN} from "../bio/primers.js";
 import {identifySite} from "../bio/nucleases.js";
 import {$, copy, needGene, say, today} from "../core/dom.js";
-import {F, L, T, badLetters, bp, coord, qty, siteCompat, siteGeom, siteWhy} from "../core/i18n.js";
+import {F, L, T, badLetters, bp, coord, qty, sF, sE, siteCompat, siteGeom, siteWhy} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {canonSymbol, gencodeTx, jget, locateGene, refseqTx} from "../data/ucsc.js";
 import {askScope} from "../io/scope.js";
@@ -166,19 +166,24 @@ export function verifyPair(T,F,R,dna,msk){
     return loc;
   }
   const {fs,fEnd,rs,re,amp}=loc;
-  const G=gdnaCall(T.junc,fs,fEnd,rs,re,amp,T.mrna,primerNmNow());
+  /* The conditions in force, threaded into every Tm here (primer, gDNA mis-prime
+     and dimer) so the whole verdict is read at the reader's Na+/Mg2+/dNTP, not
+     just the concentration. primerStats, dimerRisk and gdnaCall->primerTm all
+     take the object. */
+  const cond=primerCond();
+  const G=gdnaCall(T.junc,fs,fEnd,rs,re,amp,T.mrna,cond);
   /* No junction anywhere between or under the primers: the pair sits inside a
      single exon, so genomic DNA gives a product of the SAME length. gWords
      reaches that conclusion from gSize === amp on its own. */
   const mF=msk?String(msk).slice(fs,fEnd+1):null;
   const mR=msk?String(msk).slice(rs,re+1):null;
-  return {F:primerStats(F,primerNmNow(),mF),R:primerStats(R,primerNmNow(),mR),amp,fs,re,
+  return {F:primerStats(F,cond,mF),R:primerStats(R,cond,mR),amp,fs,re,
           noJunction:!G,
           J:G?G.J:null, spanning:G?G.spanning:false,
           arm3:G?G.arm3:null, run3:G?G.run3:null, tmRun:G?G.tmRun:null,
           gTm:G?G.gTm:false, gBlock:G?G.gBlock:false, gPartial:G?G.gPartial:false,
           gSize:G?G.gSize:amp,
-          dimer:(()=>{const d=dimerRisk(F,R,primerNmNow());return d.hot||d.end;})()};
+          dimer:(()=>{const d=dimerRisk(F,R,cond);return d.hot||d.end;})()};
 }
 
 
@@ -404,6 +409,11 @@ export async function designQpcr(){
     const cutG=a+site.cut;
     const cutM=genomicToMrna(T,cutG);
     const mr=T.mrna;
+    /* The PCR conditions in force for this run, read once and threaded into
+       every Tm (primer, gDNA mis-prime, dimer) and stored on the design so the
+       result and its export carry the Na+/Mg2+/dNTP the numbers were computed
+       at - not only the concentration, as before the ion controls existed. */
+    const cond=primerCond();
     /* The hydrolysis-probe route is answered HERE, before a single primer is
        searched for, because it does not depend on one and must not fail with
        one. The search ran for both chemistries and returned early whenever it
@@ -418,7 +428,7 @@ export async function designQpcr(){
        in the table; it is not a failure. */
     if($("qChem").value==="probe"){
       S.qpcr={gene,species,chrom:loc.chrom,ref:ref.name,cutM,mlen:mr.length,
-              nExons:T.blocks.length,minus:T.minus,picked:[],site,nM:primerNmNow(),
+              nExons:T.blocks.length,minus:T.minus,picked:[],site,nM:cond.nM,cond,
               nCand:0,nIndependent:0,okJunc:junctionsAfterCut(T,cutM),dropped:[],
               chem:"probe",vendor:$("qVendor").value,spacer};
       say("stQ","");
@@ -427,7 +437,7 @@ export async function designQpcr(){
     }
     say("stQ",(fr)=>fr?"Calcul des amorces…":"Computing primers…");
 
-    const mk=(s,m)=>primerStats(s,primerNmNow(),m);
+    const mk=(s,m)=>primerStats(s,cond,m);
     /* A reverse primer depends only on where it ends and how long it is, not
      * on the forward primer it is being paired with - yet it was being rebuilt
      * and re-measured inside the innermost loop, so the same few thousand
@@ -483,7 +493,7 @@ export async function designQpcr(){
             if(Math.abs(F2.tm-R2.tm)>Q_DTM_MAX){ gate.dTm++; continue; }
             /* dimerRisk, not dimer3: see js/bio/primers.js - the old test
                could only see two 3' ends meeting. */
-            { const d=dimerRisk(F2.seq,R2.seq,primerNmNow()); if(d.hot||d.end){ gate.dimer++; continue; } }
+            { const d=dimerRisk(F2.seq,R2.seq,cond); if(d.hot||d.end){ gate.dimer++; continue; } }
             /* Keep the reverse primer that MATCHES the forward one best, not
                the first length that happens to pass. The loop used to break on
                the first hit, which is always the shortest acceptable primer and
@@ -500,7 +510,7 @@ export async function designQpcr(){
                most heavily of all, which is where the shortest-primer bias is
                really cured. Every reverse primer that passes the gates is now
                measured, and the lowest penalty wins. */
-            const G=gdnaCall(T.junc,fs,fs+fl-1,rs,re,amp,mr,primerNmNow());
+            const G=gdnaCall(T.junc,fs,fs+fl-1,rs,re,amp,mr,cond);
             if(!G){ gate.junction++; continue; }
             const J=G.J, gSize=G.gSize;
             const dCut=cutM>=0?(fs-cutM):null;
@@ -548,6 +558,36 @@ export async function designQpcr(){
     }
     out.sort((x,y)=>x.pen-y.pen);
     const {picked,nIndependent}=pickPairs(out,+($("qCount")&&$("qCount").value)||3);
+    /* Three categories layered on pickPairs' independent/not split, by the same
+       forward-start metric it already uses (FS_SEP). A primer footprint is at
+       most Q_LEN_MAX bases: below that the forward annealing sites physically
+       overlap (very close); from one footprint up to FS_SEP the primers are
+       distinct but the amplicon largely coincides (alternative); FS_SEP or more
+       apart is independent, which is exactly the set pickPairs marked. Geometric
+       and scaled to this tab's primer length, not asserted as a constant - the
+       same reasoning the Sanger tab uses, on its own geometry. */
+    const SEP_ALT=Q_LEN_MAX;
+    picked.forEach((p,i)=>{
+      if(p.independent){ p.sepClass="independent"; p.sepFrom=null; return; }
+      const sepFrom=Math.min(...picked.slice(0,i).map(q=>Math.abs(q.fs-p.fs)));
+      p.sepFrom=sepFrom;
+      p.sepClass = sepFrom>=SEP_ALT ? "alternative" : "veryclose";
+    });
+    const nAlt=picked.filter(p=>p.sepClass==="alternative").length;
+    const nVeryClose=picked.filter(p=>p.sepClass==="veryclose").length;
+    /* Separation actually obtained across the kept set, on forward starts; null
+       for a single pair. Read by the "independent pairs" note. */
+    const sepReal=picked.length<2?null:Math.min(...picked.flatMap((a,i)=>
+      picked.slice(i+1).map(b=>Math.abs(a.fs-b.fs))));
+    /* The per-step tally behind the result. qPCR keeps the single best reverse
+       per (forward x amplicon) slot, so `valid` is how many slots yielded a
+       pair, not a raw combination count; the gate counters above are the
+       per-constraint eliminations, each combination counted once at the first
+       gate that stopped it. */
+    const diag={fwdTried:gate.fwdTried, fwdOk:gate.fwdOk,
+                killed:{revNone:gate.revNone, order:gate.order, dTm:gate.dTm,
+                        dimer:gate.dimer, junction:gate.junction},
+                valid:out.length, nIndependent, nAlt, nVeryClose};
     /* Pairs the ranking pushed aside because genomic DNA would amplify. Shown
      * collapsed rather than hidden, the same way the Design tab folds rejected
      * guides: the user can still choose one knowingly, which is the only honest
@@ -566,8 +606,8 @@ export async function designQpcr(){
     S.qpcr={gene,species,chrom:loc.chrom,ref:ref.name,cutM,mlen:mr.length,nExons:T.blocks.length,
             minus:T.minus,
             picked:keepPairs($("qChem").value,picked),site,
-            nM:primerNmNow(),
-            nCand:out.length,nIndependent,
+            nM:cond.nM,cond,
+            nCand:out.length,nIndependent,nAlt,nVeryClose,sep:sepReal,diag,
             okJunc,dropped,chem:$("qChem").value,vendor:$("qVendor").value,spacer};
     say("stQ","");
     renderQpcr();
@@ -644,6 +684,11 @@ function renderQpcrEmpty(fr){
     ${gene?catalogueLink(V,gene,(($("qSpecies")&&$("qSpecies").value)||""),fr):""}`;
 }
 
+/* The chip each separation class carries. Same mapping as the Sanger tab, so a
+   pair the two tabs would both call "alternative" wears the same badge: an
+   independent pair is a genuine fallback, a very-close one a mere variant, and
+   the middle case its own "alternative" chip. */
+const CLASS_CHIP={independent:"fallback", alternative:"altpair", veryclose:"variant"};
 export function renderQpcr(){
   const Q=S.qpcr;
   const fr=S.lang==="fr";
@@ -662,7 +707,7 @@ export function renderQpcr(){
           <input type="checkbox" class="qpick" data-pair="${i}"${
             !Q.chosen||Q.chosen.indexOf(i)>=0?" checked":""} style="width:auto;margin:0">
           ${fr?`Paire n° ${i+1}`:`Pair #${i+1}`}</label>
-        ${i===leadIdx(Q)?chip("reco",fr):chip(p.independent?"fallback":"variant",fr)}</h3>
+        ${i===leadIdx(Q)?chip("reco",fr):chip(CLASS_CHIP[p.sepClass]||"variant",fr)}</h3>
       <div class="well" style="margin-top:0"><table>
         <thead><tr><th></th><th>${fr?"Séquence 5′→3′":"Sequence 5′→3′"}</th><th class="num-c">nt</th><th class="num-c">Tm °C</th><th class="num-c">GC %</th><th></th></tr></thead>
         <tbody>${row("FORWARD",p.F)}${row("REVERSE",p.R)}</tbody></table></div>
@@ -695,6 +740,46 @@ export function renderQpcr(){
       </div>
     </div>`;
   }).join("");
+
+  /* The requested count against what the transcript supplied, by category -
+     the three the review asked for. Independent / alternative / very close are
+     computed in designQpcr from the forward-start separation; the counts come
+     straight off Q. */
+  const nInd=Q.nIndependent||0, nAlt=Q.nAlt||0, nVC=Q.nVeryClose||0;
+  const catNote=Q.picked.length<2 ? "" : (nInd===Q.picked.length
+    ? `<div class="note" style="margin-top:12px">${fr
+        ?`<b>${Q.picked.length} paires indépendantes.</b> Leurs amorces sens sont séparées d'au moins <b>${Q.sep} nt</b> — plus d'une empreinte d'amorce — donc elles ne reposent pas sur les mêmes sites d'hybridation. Si l'une échoue à cause d'un SNP, d'une structure secondaire ou d'un bloc GC, les autres sont de vrais replis.`
+        :`<b>${Q.picked.length} independent pairs.</b> Their forward primers are at least <b>${Q.sep} nt</b> apart — more than one primer footprint — so they do not rest on the same annealing sites. If one fails because of a SNP, secondary structure or a GC block, the others are genuine fallbacks.`}</div>`
+    : `<div class="note warn" style="margin-top:12px">${fr
+        ?`<b>${Q.picked.length} paires, classées par indépendance.</b> ${nInd?`<b>${nInd}</b> indépendante${sF(nInd)}`:`Aucune paire indépendante`}${nAlt?`, <b>${nAlt}</b> alternative${sF(nAlt)}`:``}${nVC?`, <b>${nVC}</b> très proche${sF(nVC)}`:``}. Une paire « alternative » n'empiète pas sur les amorces d'une autre mais couvre presque le même amplicon ; une paire « très proche » partage ses sites d'hybridation. Dans les deux cas, ce qui ferait échouer la paire recommandée — SNP, structure secondaire, bloc GC — les ferait probablement échouer aussi : ce sont des options expérimentales, pas des replis indépendants. Pour un vrai repli, ciblez une autre jonction exon-exon dans la liste ci-dessous. Les paires sont affichées quand même : le nombre demandé est rendu en entier tant qu'il existe autant de paires valides.`
+        :`<b>${Q.picked.length} pairs, ranked by independence.</b> ${nInd?`<b>${nInd}</b> independent`:`No independent pair`}${nAlt?`, <b>${nAlt}</b> alternative${sE(nAlt)}`:``}${nVC?`, <b>${nVC}</b> very close`:``}. An "alternative" pair does not overlap another's primers but covers nearly the same amplicon; a "very close" pair shares its annealing sites. Either way, what would sink the recommended pair — a SNP, secondary structure, a GC block — would very likely sink these too: they are experimental options, not independent fallbacks. For a real fallback, target another exon-exon junction from the list below. The pairs are shown all the same: the number you ask for is returned in full as long as that many valid pairs exist.`}</div>`);
+
+  /* The per-step tally, one click away. qPCR keeps the best reverse per
+     (forward x amplicon) slot, so "valid" is slots that yielded a pair, and the
+     eliminations are the gate counts, each combination counted at the first
+     gate that stopped it. */
+  const d=Q.diag||{killed:{}};
+  const kd=d.killed||{};
+  const diagRow=(lab,n)=>`<tr><td>${lab}</td><td class="num-c">${n==null?"—":qty(n)}</td></tr>`;
+  const diagTable=!Q.diag ? "" : `<details class="more" style="margin-top:12px"><summary>${fr
+      ?"Diagnostic de la sélection — combien de couples à chaque étape":"Selection diagnostic — how many pairs at each step"}</summary>
+    <div class="well" style="margin-top:8px"><table><tbody>
+      ${diagRow(fr?"Fenêtres sens testées":"Forward windows tested",d.fwdTried)}
+      ${diagRow(fr?"Amorces sens retenues":"Forward primers kept",d.fwdOk)}
+      ${diagRow(fr?"Éliminées — aucune amorce inverse":"Eliminated — no reverse primer",kd.revNone)}
+      ${diagRow(fr?"Éliminées — ordre des amorces":"Eliminated — primer order",kd.order)}
+      ${diagRow(fr?"Éliminées — écart de Tm":"Eliminated — Tm difference",kd.dTm)}
+      ${diagRow(fr?"Éliminées — dimère 3′":"Eliminated — 3′ dimer",kd.dimer)}
+      ${diagRow(fr?"Éliminées — aucune jonction franchie":"Eliminated — no junction spanned",kd.junction)}
+      ${diagRow(fr?"<b>Couples valides</b>":"<b>Valid pairs</b>",d.valid)}
+      ${diagRow(fr?"Couples indépendants":"Independent pairs",d.nIndependent)}
+      ${diagRow(fr?"Couples alternatifs":"Alternative pairs",d.nAlt)}
+      ${diagRow(fr?"Couples très proches":"Very-close pairs",d.nVeryClose)}
+    </tbody></table></div>
+    <div class="sorthint" style="margin-top:6px">${fr
+      ?"Longueur, GC et homopolymères sont filtrés à la génération de chaque amorce : ils sont comptés dans les fenêtres testées, pas comme une élimination de couple. Chaque combinaison tombe dans une seule case, la première contrainte qui la rejette. Un seul couple, le meilleur, est retenu par position sens × longueur d'amplicon."
+      :"Length, GC and homopolymers are filtered as each primer is built, so they are counted in the windows tested, not as a pair-level elimination. Each combination lands in one bin only, the first constraint that rejects it. One pair, the best, is kept per forward-position × amplicon-length slot."}</div></details>`;
+
   $("qOut").innerHTML=`
     <div class="kv" style="margin-top:4px">
       <div>${fr?"Transcrit":"Transcript"} <b>${Q.ref}</b></div>
@@ -711,9 +796,8 @@ export function renderQpcr(){
       ?`<b>La RT-qPCR ne démontre pas un knock-out.</b> Elle mesure la quantité d'ARNm, pas la protéine. Un indel décalant le cadre crée un codon stop prématuré que le NMD dégrade, d'où la baisse attendue — c'est pourquoi ces amorces sont placées en aval de la coupure. Mais un indel en phase, ou situé dans le dernier exon, échappe au NMD : l'ARNm reste normal alors que la protéine peut être perdue. L'inverse existe aussi, un ARNm effondré avec une protéine tronquée encore active. Confirmez toujours au niveau protéique.`
       :`<b>RT-qPCR does not demonstrate a knockout.</b> It measures mRNA, not protein. A frameshifting indel creates a premature stop codon that NMD degrades, hence the expected drop — which is why these primers sit downstream of the cut. But an in-frame indel, or one in the last exon, escapes NMD: the mRNA stays normal while the protein may be lost. The reverse happens too, a collapsed mRNA with a still-active truncated protein. Always confirm at the protein level.`}</div>
     <div class="note warn" style="margin-top:12px">${hairpinUnchecked(fr)}</div>
-    ${Q.nIndependent<Q.picked.length?`<div class="note warn">${fr
-      ?`<b>Ces paires ne sont pas des replis indépendants.</b> ${Q.nCand} paires satisfont tous les critères, mais leurs amorces sens démarrent toutes à moins de ${FS_SEP} nt les unes des autres : ${Q.gene} n'offre qu'une fenêtre étroite en aval de la coupure, le plus souvent parce qu'une seule jonction exon-exon s'y trouve. Les paires au-delà de la n° ${Q.nIndependent} sont donc des <b>variantes du même amplicon</b> : si la première échoue pour une raison liée à la région — SNP, structure secondaire, bloc GC — les autres échoueront aussi. Pour un vrai repli, ciblez une autre jonction dans la liste ci-dessous.`
-      :`<b>These pairs are not independent fallbacks.</b> ${Q.nCand} pairs meet every criterion, but their forward primers all start within ${FS_SEP} nt of one another: ${Q.gene} offers only a narrow window downstream of the cut, usually because just one exon-exon junction lies there. Pairs beyond number ${Q.nIndependent} are therefore <b>variants of the same amplicon</b>: if the first fails for a reason tied to the region — a SNP, secondary structure, a GC block — the others will fail too. For a genuine fallback, target another junction from the list below.`}</div>`:""}
+    ${catNote}
+    ${diagTable}
     ${Q.picked.some(p=>!p.gBlock&&p.gSize<700)?`<div class="note warn"><b>${fr?"Introns trop courts pour vous protéger.":"Introns too short to protect you."}</b> ${fr
       ?`Les introns de ${Q.gene} sont si petits que l'ADN génomique donnerait un produit de taille voisine de l'amplicon ADNc. Franchir une jonction exon-exon ne suffit alors pas : traitement DNase sur l'ARN et contrôle sans transcriptase inverse sont indispensables, et la courbe de fusion doit être examinée.`
       :`${Q.gene}'s introns are so small that genomic DNA would give a product close in size to the cDNA amplicon. Spanning an exon-exon junction is then not enough: DNase treatment of the RNA and a no-reverse-transcriptase control are indispensable, and the melt curve must be inspected.`}</div>`:""}
@@ -721,8 +805,8 @@ export function renderQpcr(){
       <button class="btn" id="qXlsx" type="button" data-tipkey="q.export">${fr?"Exporter les paires (Excel)":"Export the pairs (Excel)"}</button>
       <span class="sorthint" id="qPickHint" style="margin:0 0 0 4px"></span></div>
     <div class="sorthint">${fr
-      ?"Contrôles indispensables : échantillon sans transcriptase inverse, courbe de fusion à pic unique, et au moins deux gènes de référence validés sur vos conditions. Mêmes Tm et même formule que l'onglet Primers. Ces amorces sont des oligos standards : n'importe quel synthétiseur les fabrique, en dessalé, échelle 25 nmol."
-      :"Essential controls: a no-reverse-transcriptase sample, a single-peak melt curve, and at least two reference genes validated for your conditions. Same Tm and formula as the Primers tab. These are standard oligos: any supplier makes them, desalted, 25 nmol scale."}</div>`;
+      ?`Contrôles indispensables : échantillon sans transcriptase inverse, courbe de fusion à pic unique, et au moins deux gènes de référence validés sur vos conditions. Mêmes Tm et même formule que l'onglet Primers (SantaLucia 1998, correction divalente d'Owczarzy 2008), calculés ici à ${condWords(Q.cond,true)}. Ces amorces sont des oligos standards : n'importe quel synthétiseur les fabrique, en dessalé, échelle 25 nmol.`
+      :`Essential controls: a no-reverse-transcriptase sample, a single-peak melt curve, and at least two reference genes validated for your conditions. Same Tm and formula as the Primers tab (SantaLucia 1998, Owczarzy 2008 divalent correction), computed here at ${condWords(Q.cond,false)}. These are standard oligos: any supplier makes them, desalted, 25 nmol scale.`}</div>`;
   /* Export: one row per primer, carrying every number shown on screen, so the
      file is self-contained. A sheet nobody can interpret six months later is
      worse than no sheet, hence the context block and the verdict in words
@@ -780,7 +864,7 @@ export function renderQpcr(){
       const p=Q.picked[i], dTm=Math.abs(p.F.tm-p.R.tm).toFixed(1);
       const span=p.spanning?(fr?"amorce à cheval":"primer spans"):(fr?"amplicon à cheval":"amplicon spans");
       const gp=p.gBlock?(fr?"aucun":"none"):p.gSize;
-      const sk=i===leadIdx(Q)?"reco":(p.independent?"fallback":"variant");
+      const sk=i===leadIdx(Q)?"reco":(CLASS_CHIP[p.sepClass]||"variant");
       [["FORWARD",p.F,"F"],["REVERSE",p.R,"R"]].forEach(([lab,pr,sfx])=>{
         const hot=pr.run>=END_RUN_MIN;
         const rp=Math.round((pr.rep||0)*100), inRep=rp>0;
@@ -813,6 +897,7 @@ export function renderQpcr(){
       [fr?"Chimie":"Chemistry",Q.chem==="probe"?"TaqMan"
         :(fr?"SYBR Green — amorces conçues pour cette chimie":"SYBR Green — primers designed for this chemistry")],
       [fr?"Concentration d'amorce":"Primer concentration",nmWords(Q.nM,fr)],
+      [fr?"Conditions thermodynamiques":"Thermodynamic conditions",condWords(Q.cond,fr)],
       [fr?"Source":"Source",SITE],
       [fr?"Date":"Date",today()]];
     const wb=XLSX.utils.book_new();

@@ -3,7 +3,7 @@
    most dangerous pair type - a genomic product the same length as the cDNA -
    with the single word "none", dropping the DNase instruction the screen gave.
    io/ may import bio/, which is why the shared decision lives there. */
-import {nmWords} from "../ui/primer-conc.js";
+import {nmWords, condWords} from "../ui/primer-conc.js";
 import {SITE} from "../core/site.js";
 import {gShort} from "../bio/gdna.js";
 import {NUC} from "../bio/nucleases.js";
@@ -568,7 +568,8 @@ export function projectSheets(){
      at: the number moves about 2 C between 50 and 250 nM, which is the whole
      reason that became a control. Every sheet here that prints a Tm carries
      this line. */
-  const tmCond=R=>[[fr?"Concentration d'amorce":"Primer concentration",nmWords(R&&R.nM,fr)]];
+  const tmCond=R=>[[fr?"Concentration d'amorce":"Primer concentration",nmWords(R&&R.nM,fr)],
+                   [fr?"Conditions thermodynamiques":"Thermodynamic conditions",condWords(R&&R.cond,fr)]];
 
   /* This workbook builds its own, shorter Sanger sheet rather than calling the
      sanger() builder, because the builder honours the pair ticks and a project
@@ -589,7 +590,7 @@ export function projectSheets(){
     let r=lead.length+1;
     P.picked.forEach((p,i)=>{
       const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
-      const sk=i===leadIdx(P)?"reco":(P.independent?"fallback":"variant");
+      const sk=i===leadIdx(P)?"reco":({independent:"fallback",alternative:"altpair",veryclose:"variant"}[p.sepClass]||"variant");
       [["FORWARD",p.F,p.toCut,ta+" C"],["REVERSE",p.R,"",""]].forEach(([lab,pr,cut,an])=>{
         const hot=pr.run>=END_RUN_MIN;
         const rp=Math.round((pr.rep||0)*100), inRep=rp>0;
@@ -641,7 +642,7 @@ export function projectSheets(){
       .concat(tmCond(Q)), body=[], paint=[];
     let r=lead.length+1;
     Q.picked.forEach((p,i)=>{
-      const sk=i===leadIdx(Q)?"reco":(p.independent?"fallback":"variant");
+      const sk=i===leadIdx(Q)?"reco":({independent:"fallback",alternative:"altpair",veryclose:"variant"}[p.sepClass]||"variant");
       const jk=p.spanning?"spansPrimer":"spans";
       const dTm=+Math.abs(p.F.tm-p.R.tm).toFixed(1);
       [["FORWARD",p.F,true],["REVERSE",p.R,false]].forEach(([lab,pr,first])=>{

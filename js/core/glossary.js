@@ -111,6 +111,20 @@ export const TERMS={
   long:{fr:()=>"<b>Ce n'est pas un repli.</b> Cette paire couvre presque le même amplicon que la paire recommandée, parce que la région laisse peu de place : la fenêtre de lecture Sanger, ou la seule jonction exon-exon située en aval de la coupure, impose où les amorces peuvent se poser.<br><br>Conséquence pratique : si la première échoue pour une raison liée à la région — répétition, bloc GC, SNP du donneur, duplication — celle-ci échouera très probablement aussi. Elle sert à ajuster une taille d'amplicon ou une Tm, pas à s'assurer contre un échec. Pour un vrai repli, visez une autre coupure ou une autre jonction.",
         en:()=>"<b>This is not a fallback.</b> This pair covers nearly the same amplicon as the recommended one, because the region leaves little room: the Sanger read window, or the single exon-exon junction downstream of the cut, fixes where the primers can sit.<br><br>In practice: if the first fails for a reason tied to the region — a repeat, a GC block, a donor SNP, a duplication — this one will very likely fail too. It is there to adjust an amplicon size or a Tm, not to insure against failure. For a real fallback, target another cut or another junction."}},
 
+ /* Between fallback and variant: a VALID pair whose primers do not overlap the
+    recommended pair's, but whose amplicon still largely coincides with it, so
+    it shares most of the first pair's risk. The three-way split the review
+    asked for - independent / alternative / very close - needs a word for the
+    middle, which fallback (truly independent) and variant (overlapping sites)
+    did not provide. Level warn, like variant: it is a usable option, not an
+    insurance against a region-wide failure. */
+ altpair:{level:"warn",
+  label:{fr:()=>"alternative", en:()=>"alternative"},
+  short:{fr:"Paire valide dont les amorces ne chevauchent pas celles de la paire recommandée, mais dont l'amplicon la recoupe largement.",
+         en:"A valid pair whose primers do not overlap the recommended pair's, but whose amplicon largely coincides with it."},
+  long:{fr:()=>"<b>Une option, pas un repli indépendant.</b> Les amorces de cette paire ne se posent pas sur les mêmes bases que celles de la paire recommandée — elles en sont séparées d'au moins une empreinte d'amorce — mais l'amplicon couvre presque la même région. Elle est donc utile pour ajuster une taille de produit, une Tm ou une position de coupure dans la lecture, et elle évite un défaut strictement local comme un SNP unique sous une amorce.<br><br>Ce qu'elle ne garantit pas : l'indépendance. Un défaut qui s'étend sur la région — une répétition, un bloc riche en GC, une duplication segmentaire — tombe sous les deux paires à la fois. Pour vous assurer contre un échec de la paire recommandée, préférez une paire « repli indépendant » si le locus en offre une ; sinon, visez une autre coupure.",
+        en:()=>"<b>An option, not an independent fallback.</b> This pair's primers do not sit on the same bases as the recommended pair's — they are at least one primer footprint away — but the amplicon covers nearly the same region. It is therefore useful for adjusting a product size, a Tm or where the cut falls in the read, and it dodges a strictly local defect such as a single SNP under a primer.<br><br>What it does not guarantee is independence. A defect that spans the region — a repeat, a GC-rich block, a segmental duplication — falls under both pairs at once. To insure against the recommended pair failing, prefer an \"independent fallback\" pair if the locus offers one; otherwise target another cut."}},
+
  /* The mirror of `spans`, and the case you want. Short on purpose: the full
     thermodynamics of the 3' arm live in the q.arm3 tooltip, which is measured
     per primer; this one only has to make the word in the workbook mean

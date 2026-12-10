@@ -14,7 +14,7 @@
    and the debug handle the test harness reads.
    Layering, enforced by tools/audit.js: app > flow > io > ui > bio|data > core.
 */
-import {fillPrimerConc, wirePrimerConc} from "./ui/primer-conc.js";
+import {wireConditions, redrawConditions} from "./ui/primer-conc.js";
 import {$, copy, say, setStep} from "./core/dom.js";
 import {F, toTsv} from "./core/i18n.js";
 import {S, noteCheck} from "./core/state.js";
@@ -130,7 +130,7 @@ document.querySelectorAll(".lang button").forEach(b=>{
      key, so applyLang cannot reach it - a failed lookup in French used to
      keep "Vouliez-vous dire :" under an English interface. */
   b.onclick=()=>{ if(S.lang===b.dataset.lang) return; S.lang=b.dataset.lang;
-                  hideTip(); applyLang(); relabelNear(); };
+                  hideTip(); applyLang(); redrawConditions(); relabelNear(); };
 });
 $("themeBtn").onclick=()=>{
   const r=document.documentElement;
@@ -192,12 +192,16 @@ $("goExc").onclick=designExcision;
 $("goBase").onclick=designBase;
 $("goPrime").onclick=designPrime;
 $("goQpcr").onclick=designQpcr;
-/* The primer concentration, one value for the whole site. Filled from S so
-   the two controls can never disagree, and wired once: a form field takes
-   effect when the design button is pressed, like every other field here. */
-for(const id of ["pConc","qConc"]){ fillPrimerConc(id); wirePrimerConc(id,()=>{
-  for(const other of ["pConc","qConc"]) if(other!==id) fillPrimerConc(other);
-}); }
+/* The PCR thermodynamic conditions, one set for the whole site. Both tabs draw
+   the same block (primer concentration, Na+, Mg2+, dNTP, profile); wireConditions
+   keeps the two copies in step through S and redraws them on any change.
+   Unlike the plain form fields, a condition takes effect at once rather than at
+   the design button, because it moves the Tm the reader reads off the screen -
+   so `after` re-runs the design, but only when one is already shown (changing
+   the salt with no result on screen must not launch a search). */
+const rerun=(key,go)=>()=>{ if(S[key]) go(); };
+wireConditions("p", rerun("primers", designPrimers));
+wireConditions("q", rerun("qpcr",    designQpcr));
 $("goVerify").onclick=verifyPrimers;
 $("goPrimers").onclick=designPrimers;
 $("goRev").onclick=revLookup;

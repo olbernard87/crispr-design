@@ -1,10 +1,10 @@
-import {nmWords, primerNmNow} from "../ui/primer-conc.js";
+import {condWords, primerCond} from "../ui/primer-conc.js";
 import {AFTER_MIN, AMP_BAND, END_RUN_MIN, FAR_BAND, FAR_REV, REPEAT_REFUSE, REV_BAND, TOCUT_BAND, dimerRisk, endPenalty, hairpinUnchecked, primerStats, taBoost, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {RC, cleanSeq} from "../bio/seq.js";
 import {identifySite} from "../bio/nucleases.js";
 import {$, esc, needGene, say} from "../core/dom.js";
-import {F, L, badLetters, bp, coord, qty, siteCompat, siteGeom, siteWhy} from "../core/i18n.js";
+import {F, L, badLetters, bp, coord, qty, sF, sE, siteCompat, siteGeom, siteWhy} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {xlRow} from "../io/export.js";
 import {jget, locateGene} from "../data/ucsc.js";
@@ -16,6 +16,13 @@ export async function designPrimers(){
   const gene=$("pGene").value.trim();
   const species=$("pSpecies").value;
   const pol=$("pPol").value;
+  /* The PCR thermodynamic conditions in force (primer nM, Na+, Mg2+, dNTP),
+     read once here - a form field takes effect when the design runs, the rule
+     for every field on the page - and handed to js/bio/primers.js, which
+     reads no DOM. Every Tm, dimer and GC verdict below uses the same object,
+     so the annealing temperature the page prints is the one these oligos melt
+     at in the reader's buffer. */
+  const cond=primerCond();
   /* Stripped of formatting, NOT of letters. These four handlers used to run
      .replace(/[^ACGT]/g,"") on the textarea, which deleted an N and spliced
      its flanks together - so everything downstream, identifySite included,
@@ -112,10 +119,10 @@ export async function designPrimers(){
           const st=e-L+1;
           if(st<0) continue;
           if(!(e<gA||st>gB)) continue;
-          const p=primerStats(dna.slice(st,e+1),primerNmNow(),soft.slice(st,e+1));
+          const p=primerStats(dna.slice(st,e+1),cond,soft.slice(st,e+1));
           if(p.ok){ p.start=st; p.end=e; cands.push(p); }
           else if(far===310 && p.rep>=REPEAT_REFUSE
-                  && primerStats(dna.slice(st,e+1),primerNmNow()).ok) repOnly.F++;
+                  && primerStats(dna.slice(st,e+1),cond).ok) repOnly.F++;
         }
       }
     };
@@ -137,10 +144,10 @@ export async function designPrimers(){
           /* RC() of the uppercase stretch for the sequence, the masked
              stretch unreversed for the repeat fraction: reversing it would
              change nothing but cost a complement table. */
-          const p=primerStats(RC(dna.slice(a,b+1)),primerNmNow(),soft.slice(a,b+1));
+          const p=primerStats(RC(dna.slice(a,b+1)),cond,soft.slice(a,b+1));
           if(p.ok){ p.start=a; p.end=b; revs.push(p); }
           else if(far===REV_BAND[1] && p.rep>=REPEAT_REFUSE
-                  && primerStats(RC(dna.slice(a,b+1)),primerNmNow()).ok) repOnly.R++;
+                  && primerStats(RC(dna.slice(a,b+1)),cond).ok) repOnly.R++;
         }
       }
     };
@@ -198,7 +205,7 @@ export async function designPrimers(){
       /* dimerRisk, not dimer3: see js/bio/primers.js - the old test could only
          see two 3' ends meeting, never a 3' end against the other primer's
          interior, which is the dimer that gets extended. */
-      { const d=dimerRisk(F2.seq,R2.seq,primerNmNow()); if(d.hot||d.end){ killed.dimer++; continue; } }
+      { const d=dimerRisk(F2.seq,R2.seq,cond); if(d.hot||d.end){ killed.dimer++; continue; } }
       const toCut=cut-F2.start;                      // Sanger read reaches the cut here
       const after=amp-toCut;
       if(toCut<TOCUT_MIN||toCut>TOCUT_HI){ killed.toCut++; continue; }
@@ -231,51 +238,92 @@ export async function designPrimers(){
     }
     pairs.sort((a,b)=>a.pen-b.pen);
 
-    /* Pairs 2 and 3 exist to be fallbacks, so they have to fail independently
-       of pair 1. A 25 bp offset — the old rule — only just clears a ~22 nt
-       footprint: it dodges a single SNP under a primer, but a repeat, a GC
-       block or any awkward stretch is wider than that and takes all three
-       pairs down together. Ask for real separation first and give up ground
-       only as far as the Sanger window allows, then report what was achieved
-       instead of presenting near-duplicates as backups. */
-    /* How many pairs to keep is the reader's call: three is a sensible panel to
-       order, one is enough when the budget is the constraint, five gives room
-       when the locus is awkward. Read once here so every loop below agrees. */
+    /* How many pairs to keep is the reader's call, and - the change this
+       rework makes - it is a TARGET for the result, not a quota on
+       independence. Asking for 3 returns up to 3 usable pairs even where the
+       locus offers only near-duplicates, each labelled with how close it sits,
+       instead of returning one and hiding two valid designs (the bug reported:
+       "Nombre de paires" set to 3, one pair shown). Clamped with PAIRS_MAX so
+       the control and the code share one ceiling. */
     const want=Math.max(1,Math.min(PAIRS_MAX,+($("pCount")&&$("pCount").value)||PAIRS_DEFAULT));
-    const take=sep=>{
-      const out=[];
-      for(const p of pairs){
-        if(out.every(q=>Math.abs(q.F.start-p.F.start)>=sep&&Math.abs(q.R.end-p.R.end)>=sep)) out.push(p);
-        if(out.length===want) break;
-      }
-      return out;
-    };
-    /* Two genuinely independent pairs beat three variants of one amplicon, so
-       independence is settled before count: take the most pairs available at a
-       separation that still means something (>=45 bp), and only drop below that
-       when it cannot even yield a second pair — one pair is no fallback at all. */
-    let picked=[];
-    for(const sep of [80,60,45]){
-      const got=take(sep);
-      if(got.length>picked.length) picked=got;
+
+    /* The separation thresholds, in bp, derived from the primer footprint
+       rather than asserted as biological constants - which the review warned
+       against doing with 25/30/45/80. A footprint is at most LEN_MAX bases.
+         INDEPENDENT  >= two footprints apart on BOTH ends: neither primer of
+                        one pair overlaps either primer of the other, with a
+                        whole footprint of sequence between, so a region-wide
+                        fault under one pair (a repeat, a SNP cluster, a GC
+                        block) has no particular reason to sit under the other.
+                        This is the condition for a genuine fallback.
+         ALTERNATIVE  >= one footprint: the primers do not physically overlap,
+                        but the amplicons still largely coincide, so the pair is
+                        a usable second choice that shares most of the first's
+                        risk - not an independent fallback.
+         VERY CLOSE   < one footprint: the annealing sites overlap; the same
+                        oligos shifted by a few bases.
+       Geometric, scaled to the primer length this tab uses, not universal. */
+    const SEP_IND=2*LEN_MAX, SEP_ALT=LEN_MAX;
+    const farEnough=(out,p,sep)=>out.every(q=>
+      Math.abs(q.F.start-p.F.start)>=sep && Math.abs(q.R.end-p.R.end)>=sep);
+
+    /* Independence first: the best-scoring pairs, up to `want`, whose annealing
+       sites are SEP_IND apart on both ends. That count is how many genuine
+       fallbacks the locus actually offers. */
+    const picked=[];
+    for(const p of pairs){
+      if(farEnough(picked,p,SEP_IND)) picked.push(p);
       if(picked.length===want) break;
     }
-    if(picked.length<2){
-      for(const sep of [30,25]){
-        const got=take(sep);
-        if(got.length>picked.length) picked=got;
-        if(picked.length===want) break;
-      }
+    const nIndependent=picked.length;
+    /* Then fill the remaining slots so the reader gets the number asked for:
+       the best remaining valid pairs, excluded only when they are the IDENTICAL
+       oligos (a duplicate is not a second option). A valid pair is never
+       dropped for merely sitting close to a better one - it is kept and
+       labelled. This is what the Sanger tab was missing and the RT-qPCR tab
+       already did. */
+    if(picked.length<want) for(const p of pairs){
+      if(picked.length===want) break;
+      if(picked.includes(p)) continue;
+      if(picked.some(q=>q.F.seq===p.F.seq&&q.R.seq===p.R.seq)) continue;
+      picked.push(p);
     }
-    // Separation actually obtained, which can exceed the threshold that found it.
+
+    /* Label each pair by how far it sits from the better-ranked pairs already
+       kept. The first pair is the anchor and carries no separation of its own;
+       the first nIndependent are independent by construction. */
+    picked.forEach((p,i)=>{
+      p.independent = i<nIndependent;
+      if(i===0){ p.sepClass="independent"; p.sepFrom=null; return; }
+      const sepFrom=Math.min(...picked.slice(0,i).map(q=>
+        Math.min(Math.abs(q.F.start-p.F.start),Math.abs(q.R.end-p.R.end))));
+      p.sepFrom=sepFrom;
+      p.sepClass = p.independent ? "independent"
+                 : sepFrom>=SEP_ALT ? "alternative" : "veryclose";
+    });
+    const nAlt=picked.filter(p=>p.sepClass==="alternative").length;
+    const nVeryClose=picked.filter(p=>p.sepClass==="veryclose").length;
+
+    // Separation actually obtained across the whole kept set; null for one pair.
     const sepReal=picked.length<2 ? null : Math.min(...picked.flatMap((a,i)=>
       picked.slice(i+1).map(b=>Math.min(Math.abs(a.F.start-b.F.start),Math.abs(a.R.end-b.R.end)))));
-    // Below ~45 bp the footprints are adjacent rather than apart: same region,
-    // same risk. Those are variants of one amplicon, not independent options.
-    const independent=sepReal!=null&&sepReal>=45;
+    // The set is "independent" only when EVERY kept pair is one - the summary
+    // note and the exports read this; the per-pair sepClass carries the detail.
+    const independent=picked.length>=2&&nIndependent===picked.length;
+
+    /* The per-step tally behind the result, so "one pair" reads as "one of
+       forty valid, the rest too close" rather than "the locus is hard". Each
+       combination lands in exactly one bin: the loop above counts the FIRST
+       constraint that rejected it, or it is valid, so killed-total + valid =
+       combinations and nothing is counted twice. Length, GC, homopolymer run
+       and repeat are applied earlier, as each candidate is built, so they show
+       in the candidate counts, not as a pair-level elimination. */
+    const diag={fwd:cands.length, rev:revs.length, combos:cands.length*revs.length,
+                killed:{...killed}, valid:pairs.length,
+                nIndependent, nAlt, nVeryClose};
 
     S.primers={gene,species,chrom:loc.chrom,winA,cut,plus,spacer,pol,picked,sep:sepReal,independent,site,
-                nM:primerNmNow(),
+                nM:cond.nM, cond, nIndependent, nAlt, nVeryClose, diag,
                 widened,farMax:FAR_MAX,farRev:FAR_REV,toCutMax:TOCUT_MAX,
                 nRepRefused:repOnly};
     say("stP","");
@@ -351,11 +399,17 @@ export function renderPrimers(){
      whole tab, does not wipe them. */
   const V=i=>(P.verif&&P.verif[i])||"";
   const recoIdx=()=>{ for(let i=0;i<P.picked.length;i++) if(V(i)==="one") return i; return -1; };
+  /* The category chip, per pair rather than per set: a locus can hand back one
+     independent fallback and two near-duplicates, and labelling all three the
+     same hid exactly that. sepClass is set in designPrimers from the measured
+     separation - independent / alternative / very close. */
+  const CLASS_CHIP={independent:"fallback", alternative:"altpair", veryclose:"variant"};
   const standing=(i,fr)=>{
     if(V(i)==="many") return chip("multiband",fr);
     if(i===recoIdx())  return chip("reco",fr);
     if(V(i)==="")      return chip("tocheck",fr);
-    return P.picked.length>1?chip(P.independent?"fallback":"variant",fr):"";
+    if(P.picked.length<2) return "";
+    return chip(CLASS_CHIP[P.picked[i].sepClass]||"variant",fr);
   };
   /* The distance chip, on the pairs that are actually out in the far band.
      Keyed on the measured toCut rather than on P.widened: a widened search
@@ -429,6 +483,46 @@ export function renderPrimers(){
   const leadIdx=()=>{const c=Array.isArray(P.chosen)?P.chosen:null; return c&&c.length?c[0]:0;};
   const pairName=(i,f)=>f?`paire n° ${i+1}`:`pair #${i+1}`;
   const lead0=leadIdx(), ucsc=ucscFor(P.picked[lead0]);
+
+  /* The requested count against what the locus could supply, by category -
+     the answer to "I asked for 3 and got 1". Independent / alternative / very
+     close are the three the review asked for; the counts come straight from
+     designPrimers. */
+  const nInd=P.nIndependent||0, nAlt=P.nAlt||0, nVC=P.nVeryClose||0;
+  const catNote=P.picked.length<2 ? "" : (nInd===P.picked.length
+    ? `<div class="note" style="margin-top:12px">${fr
+        ?`<b>${P.picked.length} paires indépendantes.</b> Leurs sites d'hybridation sont séparés d'au moins <b>${P.sep} pb</b> — plus d'une empreinte d'amorce de part et d'autre — donc elles ne reposent pas sur la même séquence. Si l'une échoue à cause d'un SNP, d'une répétition ou d'un bloc GC sous une amorce, les autres sont de vraies solutions de repli.`
+        :`<b>${P.picked.length} independent pairs.</b> Their annealing sites are at least <b>${P.sep} bp</b> apart — more than one primer footprint on each side — so they do not rest on the same sequence. If one fails because of a SNP, a repeat or a GC block under a primer, the others are genuine fallbacks.`}</div>`
+    : `<div class="note warn" style="margin-top:12px">${fr
+        ?`<b>${P.picked.length} paires, classées par indépendance.</b> ${nInd?`<b>${nInd}</b> indépendante${sF(nInd)}`:`Aucune paire indépendante`}${nAlt?`, <b>${nAlt}</b> alternative${sF(nAlt)}`:``}${nVC?`, <b>${nVC}</b> très proche${sF(nVC)}`:``}. Une paire « alternative » n'empiète pas sur les amorces d'une autre mais couvre presque le même amplicon ; une paire « très proche » partage ses sites d'hybridation. Dans les deux cas, ce qui ferait échouer la paire recommandée — répétition, bloc GC, SNP du donneur — les ferait probablement échouer aussi : ce sont des options expérimentales, pas des replis indépendants. Pour un vrai repli, visez une autre coupure ou passez par une amorce externe. Les paires sont affichées quand même : le nombre demandé est rendu en entier tant qu'il existe autant de paires valides, au lieu d'être ramené à une seule.`
+        :`<b>${P.picked.length} pairs, ranked by independence.</b> ${nInd?`<b>${nInd}</b> independent`:`No independent pair`}${nAlt?`, <b>${nAlt}</b> alternative${sE(nAlt)}`:``}${nVC?`, <b>${nVC}</b> very close`:``}. An "alternative" pair does not overlap another's primers but covers nearly the same amplicon; a "very close" pair shares its annealing sites. Either way, what would sink the recommended pair — a repeat, a GC block, a donor SNP — would very likely sink these too: they are experimental options, not independent fallbacks. For a real fallback, target another cut site or move to an external primer. The pairs are shown all the same: the number you ask for is returned in full as long as that many valid pairs exist, rather than cut to one.`}</div>`);
+
+  /* The per-step tally, collapsed so it does not crowd the result but is one
+     click from any reader who wants to know why the count is what it is. Each
+     combination is counted once, at the first constraint that rejected it. */
+  const d=P.diag||{killed:{}};
+  const kd=d.killed||{};
+  const diagRow=(lab,n)=>`<tr><td>${lab}</td><td class="num-c">${n==null?"—":qty(n)}</td></tr>`;
+  const diagTable=!P.diag ? "" : `<details class="more" style="margin-top:12px"><summary>${fr
+      ?"Diagnostic de la sélection — combien de couples à chaque étape":"Selection diagnostic — how many pairs at each step"}</summary>
+    <div class="well" style="margin-top:8px"><table><tbody>
+      ${diagRow(fr?"Candidats Forward":"Forward candidates",d.fwd)}
+      ${diagRow(fr?"Candidats Reverse":"Reverse candidates",d.rev)}
+      ${diagRow(fr?"Combinaisons examinées":"Combinations examined",d.combos)}
+      ${diagRow(fr?"Éliminées — écart de Tm":"Eliminated — Tm difference",kd.dTm)}
+      ${diagRow(fr?"Éliminées — taille d'amplicon":"Eliminated — amplicon size",kd.amp)}
+      ${diagRow(fr?"Éliminées — dimère 3′":"Eliminated — 3′ dimer",kd.dimer)}
+      ${diagRow(fr?"Éliminées — position de la coupure":"Eliminated — cut position",kd.toCut)}
+      ${diagRow(fr?"Éliminées — trace après coupure":"Eliminated — trace after cut",kd.after)}
+      ${diagRow(fr?"<b>Couples valides</b>":"<b>Valid pairs</b>",d.valid)}
+      ${diagRow(fr?"Couples indépendants":"Independent pairs",d.nIndependent)}
+      ${diagRow(fr?"Couples alternatifs":"Alternative pairs",d.nAlt)}
+      ${diagRow(fr?"Couples très proches":"Very-close pairs",d.nVeryClose)}
+    </tbody></table></div>
+    <div class="sorthint" style="margin-top:6px">${fr
+      ?"Longueur, GC, homopolymères et répétitions sont filtrés à la génération de chaque candidat : ils sont donc comptés dans les candidats Forward/Reverse, pas comme une élimination de couple. Chaque combinaison tombe dans une seule case (la première contrainte qui la rejette), donc éliminées + valides = combinaisons."
+      :"Length, GC, homopolymers and repeats are filtered as each candidate is built, so they are counted in the Forward/Reverse candidates, not as a pair-level elimination. Each combination lands in one bin only (the first constraint that rejects it), so eliminated + valid = combinations."}</div></details>`;
+
   $("pOut").innerHTML=`
     <div class="kv" style="margin-top:4px">
       <div>${fr?"Coupure":"Cut"} <b>${P.chrom}:${coord(P.winA+P.cut+1)}</b></div>
@@ -439,12 +533,8 @@ export function renderPrimers(){
     ${P.site?`<div class="sorthint" style="margin-top:4px">${siteCompat(P.site,fr)}${fr
       ?" \u2014 aucune nucl\u00e9ase n'est demand\u00e9e sur cet onglet : elle est lue sur la longueur du spacer et le PAM qui le borde."
       :" \u2014 no nuclease is asked for on this tab: it is read from the spacer's length and the PAM that flanks it."}</div>`:""}
-    ${P.picked.length<2?"":`<div class="note${P.independent?"":" warn"}" style="margin-top:12px">${
-      P.independent
-      ? (fr?`<b>Paires indépendantes.</b> Les sites d'hybridation sont séparés d'au moins <b>${P.sep} pb</b>, donc les paires n° 2 et 3 ne s'appuient pas sur la même séquence que la n° 1. Si la première échoue à cause d'un SNP, d'une répétition ou d'un bloc GC sous une amorce, les suivantes sont de vraies solutions de repli.`
-           :`<b>Independent pairs.</b> The annealing sites are at least <b>${P.sep} bp</b> apart, so pairs 2 and 3 do not rest on the same sequence as pair 1. If the first fails because of a SNP, a repeat or a GC block under a primer, the others are genuine fallbacks.`)
-      : (fr?`<b>Ce sont des variantes, pas des solutions de repli.</b> La fenêtre de lecture Sanger impose la position des amorces, et il n'y reste que <b>${P.sep} pb</b> d'écart entre les sites d'hybridation : les trois paires couvrent presque le même amplicon. Si la n° 1 échoue pour une raison liée à la région — répétition, bloc GC, SNP du donneur — les deux autres échoueront probablement aussi. Pour un vrai repli, visez une autre coupure ou passez par une amorce externe.`
-           :`<b>These are variants, not fallbacks.</b> The Sanger read window fixes where the primers can sit, and only <b>${P.sep} bp</b> separate the annealing sites: all three pairs cover nearly the same amplicon. If pair 1 fails for a reason tied to the region — a repeat, a GC block, a donor SNP — the other two will very likely fail too. For a real fallback, target another cut site or move to an external primer.`)}</div>`}
+    ${catNote}
+    ${diagTable}
     ${widenNote(P,fr)}
     <h3 style="font-size:15px;margin:18px 0 0">${fr
       ?"Étape 1 — Conception":"Step 1 — Design"}</h3>
@@ -468,8 +558,8 @@ export function renderPrimers(){
          SantaLucia 1998 with its own entropy salt term. A tool that states
          which method produced a number must state the one it used. -->
     <div class="sorthint">${fr
-      ?`Tm calculée avec les paramètres plus proches voisins de SantaLucia 1998 (équivalent de Primer3 PRIMER_TM_FORMULA=1 avec PRIMER_SALT_CORRECTIONS=1), à 50 mM de sel monovalent et ${nmWords(P.nM,true)} d'oligo.`
-      :`Tm computed with the SantaLucia 1998 nearest-neighbour parameters (equivalent to Primer3's PRIMER_TM_FORMULA=1 with PRIMER_SALT_CORRECTIONS=1), at 50 mM monovalent salt and ${nmWords(P.nM,false)} of oligo.`}</div>
+      ?`Tm calculée avec les paramètres plus proches voisins de SantaLucia 1998 (équivalent de Primer3 PRIMER_TM_FORMULA=1 avec PRIMER_SALT_CORRECTIONS=1 pour le sel monovalent) ; la correction du Mg²⁺ suit Owczarzy 2008 (Biochemistry 47:5336), appliquée au-delà du sel monovalent, et le Mg²⁺ libre tient compte de la chélation par les dNTP. Conditions utilisées : ${condWords(P.cond,true)}.`
+      :`Tm computed with the SantaLucia 1998 nearest-neighbour parameters (equivalent to Primer3's PRIMER_TM_FORMULA=1 with PRIMER_SALT_CORRECTIONS=1 for monovalent salt); the Mg²⁺ correction follows Owczarzy 2008 (Biochemistry 47:5336), applied beyond the monovalent salt, and free Mg²⁺ accounts for dNTP chelation. Conditions used: ${condWords(P.cond,false)}.`}</div>
     ${xlRow("primers",fr)}
     <div class="row" style="margin-top:-6px"><span class="sorthint" id="pPickHint"></span></div>`;
   /* Which pairs leave in the file. The tab used to export all of them with no

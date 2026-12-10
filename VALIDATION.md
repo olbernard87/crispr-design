@@ -191,6 +191,149 @@ them. The harness checks every one of them against its own run and exits
 non-zero on any drift, so a sentence on the site cannot quietly stop matching
 the measurement behind it.
 
+## The PCR melting temperature, and the adjustable ion conditions
+
+A separate measurement again, about the Tm the Primers and RT-qPCR tabs print
+and the conditions the reader now sets for it: the primer concentration, the
+monovalent salt (Na⁺), the buffer Mg²⁺ and the total dNTP.
+
+### The model, and why it is a hybrid
+
+The baseline is the SantaLucia 1998 nearest-neighbour set with the 1998 entropy
+salt correction — Primer3's `PRIMER_TM_FORMULA=1` with
+`PRIMER_SALT_CORRECTIONS=1`. Every Tm the tool has ever shown came from it, and
+the three anchored reference values below still reproduce, so adding Mg²⁺ had to
+leave that path untouched when no Mg²⁺ is present.
+
+It does. Mg²⁺ enters as the **Owczarzy 2008** divalent correction (*Biochemistry*
+47:5336–5353), added to the baseline as an increment on `1/Tm`:
+
+```
+1/Tm(final) = 1/Tm(SantaLucia, monovalent) + [ owczarzyDivalent − owczarzyMonovalent ]
+```
+
+Subtracting the Owczarzy *monovalent* term (`salt_correction` method 6, Owczarzy
+2004) removes the part the SantaLucia baseline already accounts for, so the
+monovalent salt is **not corrected twice**; what is left is the shift Mg²⁺ adds
+beyond monovalent salt. At Mg²⁺ = 0 the bracket is exactly zero, `R = √[Mg²⁺]/[mon]`
+falls in the first Owczarzy regime where the two terms are identical, and the
+final Tm is the SantaLucia one bit-for-bit — which is what lets the historical
+default ship unchanged.
+
+The documented limitation of the hybrid: the monovalent half of the baseline is
+SantaLucia 1998, not Owczarzy 2004. Measured with Biopython's `Tm_NN` at 50 mM
+Na⁺, same NN table both sides so only the salt method differs (`saltcorr=5` vs
+`saltcorr=6`): the two agree to **under 0.5 °C** for ordinary primers inside the
+tab's GC band, reach **2.35 °C** on an AT-rich 26-mer, and diverge to ~5 °C only
+for extreme-composition 20-mers the tab would never design. SantaLucia is kept
+for exact Primer3 parity and backward compatibility; the divalent term, which is
+the larger effect in a real PCR buffer, is the one added.
+
+### Free Mg²⁺, not total
+
+dNTPs chelate Mg²⁺ roughly one-for-one, so the free Mg²⁺ that stabilises the
+duplex is less than the total in the tube. The tool solves the von Ahsen 2001
+quadratic (*Clin Chem* 47:1956–1961), dissociation constant `Ka = 3·10⁴ M⁻¹`:
+
+```
+[Mg²⁺]free = ( −(Ka·[dNTP] − Ka·[Mg] + 1) + √((Ka·[dNTP] − Ka·[Mg] + 1)² + 4·Ka·[Mg]) ) / (2·Ka)
+```
+
+It stays positive even when [dNTP] ≥ [Mg²⁺], and the free value — not the total —
+is what feeds the Owczarzy term. The interface shows the free Mg²⁺ under the
+Mg²⁺ field so the reader sees the gap, because a Tm computed on *total* Mg²⁺
+reads high. This is exactly the quadratic Biopython's method 7 uses internally.
+
+### Cross-validated against a reference implementation
+
+The divalent increment was checked against **Biopython 1.88**'s
+`MeltingTemp.salt_correction`, which implements the same Owczarzy 2004 (method 6)
+and Owczarzy 2008 (method 7) equations. For each test case the tool's increment
+`1/Tm(withMg) − 1/Tm(monovalentOnly)` was compared with Biopython's
+`salt_correction(method=7, Na, Mg, dNTPs) − salt_correction(method=6, Na)` — the
+primer concentration cancels in the difference, so the two are directly
+comparable. Across eight cases spanning all three Owczarzy `R`-regimes, both
+GC extremes, the no-dNTP case and the [dNTP] ≥ [Mg²⁺] edge:
+
+| case | Na⁺ mM | Mg²⁺ mM | dNTP mM | largest \|Δ\| in 1/Tm |
+|---|---|---|---|---|
+| all eight | 20–100 | 0.5–5 | 0–1 | **2.2·10⁻¹⁹ K⁻¹** |
+
+That is ~10⁻¹⁴ K in Tm terms — floating-point agreement, not approximate. The
+free-Mg²⁺ quadratic matches Biopython's method-7 value to 10⁻⁴ mM on the same
+grid.
+
+### Defaults, and where each comes from
+
+| parameter | default | source |
+|---|---|---|
+| primer concentration | 250 nM | middle of the RT-qPCR master-mix range; Primer3's 50 nM is written for endpoint PCR and reads ~2 °C low on a qPCR mix |
+| Na⁺ monovalent | 50 mM | the value the tool has always computed at (the `NA_M` constant), Primer3's default; a real buffer's monovalent is mostly KCl/Tris, which enters the salt model the same way |
+| Mg²⁺ | 0 mM | conservative: the one value that leaves every existing Tm untouched. The UI pushes the reader to a profile or their buffer's figure, because a Tm at 0 mM Mg²⁺ is not the annealing temperature |
+| dNTP total | 0 mM | likewise; "total" is the sum of the four, 200 µM each = 0.8 mM |
+
+Polymerase profiles pre-fill only **manufacturer-documented** values — a buffer's
+Mg²⁺ is not something to guess:
+
+| profile | Mg²⁺ (1×) | dNTP total | source |
+|---|---|---|---|
+| Q5 (NEB) | 2.0 mM | 0.8 mM | NEB M0491/M0493 protocol: "2.0 mM Mg²⁺ at the 1× concentration" |
+| Phusion | 1.5 mM | 0.8 mM | NEB/Thermo Phusion manual: 5× HF buffer is 7.5 mM MgCl₂, 1.5 mM at 1× |
+| Custom | 0 mM | 0 mM | the documented defaults, so selecting it reproduces the historical behaviour |
+
+Na⁺ is left at 50 mM for both: NEB publishes no single monovalent total for these
+buffers, so the divalent term — the documented part — is what the profile sets.
+
+### Invalid and non-physical input
+
+Every field falls back to its documented default rather than producing `NaN`:
+a monovalent total of zero (which would break `ln`), a negative Mg²⁺ or dNTP, a
+non-positive concentration, and a missing conditions object all read as the
+plain default. Asserted in `tools/test.mjs`.
+
+### What this does NOT model
+
+- **Not Owczarzy's monovalent half** — the baseline's monovalent salt is
+  SantaLucia 1998 (see the measured gap above).
+- **No PCR additives.** DMSO, betaine, formamide and glycerol all move Tm and
+  none is modelled; a protocol that uses them needs its own adjustment.
+- **Equilibrium melting, not annealing kinetics.** The number is a thermodynamic
+  Tm; the recommended annealing temperature is `Tm + a polymerase-specific
+  offset`, which is a heuristic, not a measurement.
+- **DNA:DNA duplex only.** The RT-qPCR gDNA mis-prime check reuses the same Tm on
+  short 3′ matches, which is an approximation flagged where it is used.
+
+### How to reproduce
+
+The tool's own values, from the shipped module:
+
+```
+node --input-type=module -e 'import * as P from "./js/bio/primers.js";
+  console.log(P.primerTm("AGCACATGACGGAGGTTGTGAGG",50));            // 58.89 monovalent, 50 nM
+  console.log(P.primerTm("AGCACATGACGGAGGTTGTGAGG",{nM:250,...P.PCR_PROFILES.q5}));'  // ~66.86 Q5
+```
+
+The reference cross-check (Biopython is not vendored; install it in a throwaway
+venv — it touches nothing in this repository):
+
+```
+python3 -m venv /tmp/bpenv && /tmp/bpenv/bin/pip install biopython
+/tmp/bpenv/bin/python -c 'from Bio.SeqUtils import MeltingTemp as mt;
+  s="AGCACATGACGGAGGTTGTGAGG";
+  print(mt.salt_correction(Na=50,Mg=2,dNTPs=0.8,method=7,seq=s)
+        - mt.salt_correction(Na=50,method=6,seq=s))'
+```
+
+### Where the numbers live
+
+`primerTm`, `freeMg`, `NA_DEFAULT`/`MG_DEFAULT`/`DNTP_DEFAULT` and `PCR_PROFILES`
+in `js/bio/primers.js`; the conditions are read from the form by
+`js/ui/primer-conc.js` and travel with every result and export through
+`condWords`. `tools/test.mjs` pins the reference Tm values, the byte-identical
+default path, the free-Mg quadratic, the Owczarzy direction and the profile
+values; `tools/e2e-qpcr-base.mjs` and the Sanger harness drive the controls in
+the page.
+
 ## The two transcript catalogues
 
 A separate measurement, and not part of the efficiency validation above: it

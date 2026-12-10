@@ -1283,19 +1283,29 @@ ok("the Breslauer values are gone",!/-9\.1,\s*-24\.0/.test(primSrc));
      footnote claimed formula 0, which is the one it is not. */
   ok("...and quotes the Primer3 equivalents that match SantaLucia, not Breslauer",
      /PRIMER_TM_FORMULA=1/.test(foot)&&!/PRIMER_TM_FORMULA=0/.test(foot));
-  ok("the salt concentration quoted matches the constant in the code",
-     /50 mM/.test(foot)&&/NA_M\s*=\s*0\.05/.test(primSrc));
-  /* The oligo concentration is a control now, not a constant, so the footnote
-     reads it instead of stating a number: a Tm quoted without the
-     concentration it was computed at is not reproducible, and one quoted with
-     the WRONG concentration is worse than silent. */
-  /* And from the DESIGN, not from the control as it stands now: the caption
-     is rebuilt on every language switch, so a reader who changed the
-     concentration after designing was shown the new one beside the old Tm. */
-  ok("the oligo concentration is read from the design, not typed",
-     (foot.match(/\$\{nmWords\(P\.nM,(true|false)\)\}/g)||[]).length===2
+  /* The salt is a control now, not a fixed 50 mM, so the footnote no longer
+     hard-codes it: it reads the whole set of conditions from the design, and
+     the one place the default still lives is NA_M in the code. The footnote
+     must therefore NOT state a bare "50 mM" (that would pin a value the reader
+     can change) and must keep NA_M = 0.05 as the single home of the default. */
+  ok("the salt default still has exactly one home in the code, and the footnote does not re-state it",
+     !/50 mM/.test(foot)&&/NA_M\s*=\s*0\.05/.test(primSrc));
+  /* The Mg2+ correction is a different method from the monovalent one, and the
+     footnote names it so a reader can check the number against the right
+     paper - the same reason it names SantaLucia for the NN set. */
+  ok("...and the footnote names the divalent method it now applies",
+     /Owczarzy 2008/.test(foot)&&(foot.match(/Owczarzy 2008/g)||[]).length>=2);
+  /* The conditions are a control now, not constants, so the footnote reads the
+     whole set - oligo nM, Na+, Mg2+, dNTP - from the DESIGN through condWords,
+     not from typed numbers: a Tm quoted without the conditions it was computed
+     at is not reproducible, one quoted with the WRONG conditions is worse than
+     silent, and the caption is rebuilt on every language switch, so a reader
+     who changed a condition after designing must not be shown the new one
+     beside the old Tm. */
+  ok("the conditions are read from the design, not typed",
+     (foot.match(/\$\{condWords\(P\.cond,(true|false)\)\}/g)||[]).length===2
      &&!/\b50 nM\b/.test(foot),
-     (foot.match(/\$\{[^}]*nM[^}]*\}|\$\{primerNmNow\(\)\}/g)||["absent"]).join(" / "));
+     (foot.match(/\$\{[^}]*cond[^}]*\}|\$\{[^}]*nM[^}]*\}/g)||["absent"]).join(" / "));
   ok("...and the default it falls back to is the one in the code",
      /PRIMER_NM\s*=\s*250/.test(primSrc));
 }
@@ -1326,6 +1336,74 @@ ok("...and raising the concentration raises Tm, by about 2 C",
 ok("...and every offered choice is a positive concentration",
    PRIM.PRIMER_NM_CHOICES.length>=3 && PRIM.PRIMER_NM_CHOICES.every(v=>v>0)
    && PRIM.PRIMER_NM_CHOICES.includes(PRIM.PRIMER_NM),PRIM.PRIMER_NM_CHOICES);
+
+/* ---- adjustable ion conditions: free Mg2+ (von Ahsen 2001), the Owczarzy
+   2008 divalent increment, the documented polymerase profiles, and the proof
+   that the default path is byte-for-byte the old monovalent one. Reference
+   numbers were MEASURED from this implementation and pinned, so a later edit
+   that moves one has to own it; the directions and the invariants are what the
+   published methods guarantee. The divalent increment itself was cross-checked
+   against Biopython's Owczarzy-2008 salt_correction and agrees to ~1e-14 K -
+   see VALIDATION.md. ---- */
+{
+  const s="AGCACATGACGGAGGTTGTGAGG";
+  const near=(a,b,t)=>Math.abs(a-b)<=(t||1e-5);
+  const mono=PRIM.primerTm(s,{nM:250,na:50,mg:0,dntp:0});
+  /* The one guarantee that lets this ship without re-validating every existing
+     Tm: with no divalent ion the Owczarzy increment is exactly zero, so the
+     object form at Mg2+ 0 and the bare scalar give the identical number the
+     file has printed for years - not merely close, equal. */
+  ok("Mg2+ = 0 reproduces the monovalent Tm EXACTLY, scalar or object",
+     PRIM.primerTm(s,50)===PRIM.primerTm(s,{nM:50})
+     && PRIM.primerTm(s)===mono,
+     [PRIM.primerTm(s,50),PRIM.primerTm(s,{nM:50}),PRIM.primerTm(s),mono]);
+  /* free Mg2+ = total when nothing chelates it; the quadratic with Ka = 3e4
+     M^-1 reproduces Biopython's method-7 value to 1e-4 mM. */
+  ok("free Mg2+ equals total when no dNTP is present",PRIM.freeMg(0.002,0)===0.002);
+  ok("free Mg2+ follows the chelation quadratic once dNTP is present",
+     near(PRIM.freeMg(0.002,0.0008)*1000,1.221255,1e-4),PRIM.freeMg(0.002,0.0008)*1000);
+  ok("free Mg2+ falls as dNTP rises and never goes negative",
+     PRIM.freeMg(0.002,0)>PRIM.freeMg(0.002,0.0008)
+     && PRIM.freeMg(0.002,0.0008)>PRIM.freeMg(0.002,0.002)
+     && PRIM.freeMg(0.002,0.004)>0,
+     [PRIM.freeMg(0.002,0.0008),PRIM.freeMg(0.002,0.002),PRIM.freeMg(0.002,0.004)]);
+  /* Owczarzy 2008: Mg2+ stabilises the duplex, so it raises the Tm. */
+  ok("Mg2+ raises the Tm above the monovalent baseline",
+     PRIM.primerTm(s,{nM:250,na:50,mg:2,dntp:0})>mono);
+  /* dNTP chelates Mg2+, so the duplex sees LESS than the total: adding dNTP
+     lowers the Mg2+ gain, but free Mg2+ stays positive so the Tm stays above
+     the monovalent baseline. This is the total-vs-free distinction the UI warns
+     about, proven on the number. */
+  ok("dNTP chelation lowers the Mg2+ Tm gain but keeps it above baseline",
+     PRIM.primerTm(s,{nM:250,na:50,mg:2,dntp:0.8})<PRIM.primerTm(s,{nM:250,na:50,mg:2,dntp:0})
+     && PRIM.primerTm(s,{nM:250,na:50,mg:2,dntp:0.8})>mono);
+  /* The documented buffer compositions, and that "custom" is the historical
+     default so selecting it changes nothing. */
+  ok("the profiles carry the manufacturers' documented values",
+     PRIM.PCR_PROFILES.q5.mg===2.0 && PRIM.PCR_PROFILES.phusion.mg===1.5
+     && PRIM.PCR_PROFILES.q5.dntp===0.8 && PRIM.PCR_PROFILES.phusion.dntp===0.8
+     && PRIM.PCR_PROFILES.q5.na===PRIM.NA_DEFAULT,JSON.stringify(PRIM.PCR_PROFILES));
+  ok("...and the custom profile is the documented default, so it changes nothing",
+     PRIM.PCR_PROFILES.custom.na===PRIM.NA_DEFAULT
+     && PRIM.PCR_PROFILES.custom.mg===PRIM.MG_DEFAULT
+     && PRIM.PCR_PROFILES.custom.dntp===PRIM.DNTP_DEFAULT
+     && PRIM.primerTm(s,{nM:250,...PRIM.PCR_PROFILES.custom})===PRIM.primerTm(s));
+  ok("the documented defaults are 50 mM Na+, 0 mM Mg2+, 0 mM dNTP",
+     PRIM.NA_DEFAULT===50 && PRIM.MG_DEFAULT===0 && PRIM.DNTP_DEFAULT===0);
+  /* A Q5 run melts about 6 C above the monovalent default, the magnitude the
+     Owczarzy-2008 divalent term gives for 2 mM Mg2+ / 0.8 mM dNTP and the
+     reference implementation reproduces (VALIDATION.md). */
+  ok("the Q5 profile reads about 6 C above the monovalent default, and is finite",
+     isFinite(PRIM.primerTm(s,{nM:250,...PRIM.PCR_PROFILES.q5}))
+     && near(PRIM.primerTm(s,{nM:250,...PRIM.PCR_PROFILES.q5})-mono,6.0,0.3),
+     PRIM.primerTm(s,{nM:250,...PRIM.PCR_PROFILES.q5})-mono);
+  /* Null and non-physical inputs fall back to the documented default rather
+     than producing NaN: na<=0 would break ln(), mg<0 and dntp<0 are
+     meaningless, nM<=0 too. Each must read as the plain default. */
+  ok("null, zero and negative conditions fall back to the default, never NaN",
+     [null,{nM:0},{nM:250,na:0},{nM:250,na:-10},{nM:250,mg:-1},{nM:250,dntp:-5}]
+       .every(c=>PRIM.primerTm(s,c)===PRIM.primerTm(s)));
+}
 ok("Tm rises with GC at fixed length",
    PRIM.primerTm("GCGCGCGCGCGCGCGCGCGC")>PRIM.primerTm("ACGTACGTACGTACGTACGT")
    && PRIM.primerTm("ACGTACGTACGTACGTACGT")>PRIM.primerTm("ATATATATATATATATATAT"));
@@ -10586,9 +10664,16 @@ G("findings from the 23 November outside review");
        The window to the end of the statement is what has to carry it. */
     const calls=[...src.matchAll(/dimerRisk\(/g)]
       .map(m=>src.slice(m.index,m.index+140).split(/[;\n]/)[0]);
+    /* The third argument is the PCR conditions. It used to be only the primer
+       concentration, passed as `nM` or `primerNmNow()`; it is now the full
+       conditions object (primer nM plus Na+/Mg2+/dNTP), passed as `cond` or
+       `primerCond()`, so the dimer Tm is read at the same ions as the primer
+       Tm. Either shape is a concentration carried, not omitted - which is what
+       this guard exists to enforce. */
+    const carries=/,\s*(nM|cond|primerNmNow\(\)|primerCond\(\))/;
     ok(`${f} passes a concentration to every dimerRisk call`,
-       calls.length>0&&calls.every(c=>/,\s*(nM|primerNmNow\(\))/.test(c)),
-       calls.filter(c=>!/,\s*(nM|primerNmNow\(\))/.test(c)));
+       calls.length>0&&calls.every(c=>carries.test(c)),
+       calls.filter(c=>!carries.test(c)));
   }
   /* THE SHADOWED NAME. The two error paths of verifyPrimers called F(), and
      F was a primer sequence for the whole function, so each threw instead of

@@ -8,7 +8,7 @@ import {END_RUN_MIN, REV_BAND, TOCUT_BAND, taBoost} from "../bio/primers.js";
 import {XL_LEVEL, legend} from "../core/glossary.js";
 import {refHowLabel} from "../bio/model.js";
 import {exonMinWords} from "../ui/exon-floor.js";
-import {nmWords} from "../ui/primer-conc.js";
+import {nmWords, condWords} from "../ui/primer-conc.js";
 
 export function tableRows(){
   const fr=S.lang==="fr";
@@ -219,6 +219,7 @@ function sanger(fr){
     [fr?"Spacer encadré":"Bracketed spacer",P.spacer],
     ...sangerOps(P,fr),
     [fr?"Concentration d'amorce":"Primer concentration",nmWords(P.nM,fr)],
+    [fr?"Conditions thermodynamiques":"Thermodynamic conditions",condWords(P.cond,fr)],
     [fr?"Paires exportées":"Pairs exported",
      (Array.isArray(P.chosen)?P.chosen:P.picked.map((_,i)=>i)).map(i=>i+1).join(", ")],
     [fr?"Écart entre sites d'hybridation":"Annealing-site separation",P.sep==null?"":P.sep+" "+bp()],
@@ -256,7 +257,10 @@ function sanger(fr){
   P.picked.forEach((p,i)=>{
     if(chosen&&chosen.indexOf(i)<0) return;
     const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
-    const sk=i===lead0?"reco":(P.independent?"fallback":"variant");
+    /* The pair's own separation class, so the workbook's Status column carries
+       the same three categories as the screen - independent fallback,
+       alternative, or variant - rather than one verdict for the whole set. */
+    const sk=i===lead0?"reco":({independent:"fallback",alternative:"altpair",veryclose:"variant"}[p.sepClass]||"variant");
     [["FORWARD",p.F,p.toCut],["REVERSE",p.R,""]].forEach(([lab,pr,cut])=>{
       const ck=pr.clamp?"clamp":"noclamp", hot=pr.run>=END_RUN_MIN;
       /* RepeatMasker's verdict, in the file as on the screen: a primer inside
