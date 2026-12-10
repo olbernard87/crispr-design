@@ -381,7 +381,7 @@ setTimeout(function(){
     <div class="pcrcond" id="pCond">
       <div class="pcrcond-head"><span id="l-pcond" data-tipkey="p.cond" tabindex="0">Conditions thermodynamiques PCR</span></div>
       <div class="grid">
-        <label class="f"><span id="l-pprofile" data-tipkey="p.profile" tabindex="0">Profil polymérase</span>
+        <label class="f"><span id="l-pprofile" data-tipkey="p.profile" tabindex="0">Tampon (Mg²⁺/dNTP)</span>
           <select id="pProfile"></select></label>
         <label class="f"><span id="l-pconc" data-tipkey="p.conc" tabindex="0">Concentration d'amorce</span>
           <select id="pConc"></select></label>
@@ -393,6 +393,8 @@ setTimeout(function(){
           <input id="pDntp" type="number" min="0" max="100" step="0.1" inputmode="decimal" autocomplete="off"></label>
       </div>
       <div class="pcrcond-foot"><button class="btn ghost" id="pCondReset" type="button">Réinitialiser</button><span class="hint" id="pMgFree"></span></div>
+      <p class="hint" id="pCondBuf"></p>
+      <p class="hint" id="pCondShared"></p>
     </div>
     <div class="row"><button class="btn" id="goPrimers" type="button">Dessiner les primers</button></div>
     <div class="status" id="stP"></div>
@@ -559,7 +561,7 @@ setTimeout(function(){
     <div class="pcrcond" id="qCond">
       <div class="pcrcond-head"><span id="l-qcond" data-tipkey="p.cond" tabindex="0">Conditions thermodynamiques PCR</span></div>
       <div class="grid">
-        <label class="f"><span id="l-qprofile" data-tipkey="p.profile" tabindex="0">Profil polymérase</span>
+        <label class="f"><span id="l-qprofile" data-tipkey="p.profile" tabindex="0">Tampon (Mg²⁺/dNTP)</span>
           <select id="qProfile"></select></label>
         <label class="f"><span id="l-qconc" data-tipkey="p.conc" tabindex="0">Concentration d'amorce</span>
           <select id="qConc"></select></label>
@@ -571,6 +573,7 @@ setTimeout(function(){
           <input id="qDntp" type="number" min="0" max="100" step="0.1" inputmode="decimal" autocomplete="off"></label>
       </div>
       <div class="pcrcond-foot"><button class="btn ghost" id="qCondReset" type="button">Réinitialiser</button><span class="hint" id="qMgFree"></span></div>
+      <p class="hint" id="qCondShared"></p>
     </div>
     <div class="row"><button class="btn" id="goQpcr" type="button">Dessiner les amorces</button></div>
     <div class="status" id="stQ"></div>

@@ -582,13 +582,27 @@ export function projectSheets(){
     .concat(R&&R.cond?[[fr?"Conditions thermodynamiques":"Thermodynamic conditions",condWords(R.cond,fr)]]:[]);
 
   /* This workbook builds its own, shorter Sanger sheet rather than calling the
-     sanger() builder, because the builder honours the pair ticks and a project
-     file wants every pair. It still has to carry the same three judgements as
-     the per-tab export - which pair this is, and each primer's 3' end - or the
-     two files disagree about the only non-measurement on the page. */
-  if(S.primers&&S.primers.picked){
+     sanger() builder, because the builder reaches into the tab's markup. It
+     still has to carry the same three judgements as the per-tab export - which
+     pair this is, and each primer's 3' end - or the two files disagree about
+     the only non-measurement on the page.
+     And it has to honour the same per-pair selection. It did X.picked.forEach
+     and emitted every computed pair, so a reader who unticked all but pair 1
+     still got all three here, while the Resume order block - leadPair(), which
+     reads .chosen - named only pair 1. One workbook, two documents, disagreeing
+     about what to order. Same defect class as the 24 November fix, which taught
+     the summary about .chosen and left the sheet builders emitting everything.
+     The contract (verified at runtime): .chosen absent -> every pair (back-
+     compat); [] -> nothing selected, omit the sheet; [i,...] -> only those,
+     lead chosen[0]. leadIdx() already encodes exactly that, so the omit test is
+     leadIdx>=0 and the per-row test reuses it rather than restating the rule.
+     The Paire column keeps the ORIGINAL index i+1 so the sheet and the on-screen
+     table agree about which pair is which, and the paint rows follow the
+     FILTERED positions because r advances only on a row that is emitted. */
+  if(S.primers&&S.primers.picked&&leadIdx(S.primers)>=0){
     const P=S.primers, term=(k,a)=>glLegend([k],fr,a?{[k]:a}:null)[0].term;
     const used=[], note=k=>{ if(used.indexOf(k)<0) used.push(k); return k; };
+    const chosen=Array.isArray(P.chosen)?P.chosen:null;
     /* RepeatMasker's verdict and the fallback-band mark were in the per-tab
        file and not here: a primer inside an Alu is the commonest reason a
        pair with perfect Tm never gives one band, and a forward primer out
@@ -599,6 +613,7 @@ export function projectSheets(){
           body=[], paint=[];
     let r=lead.length+1;
     P.picked.forEach((p,i)=>{
+      if(chosen&&chosen.indexOf(i)<0) return;
       const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
       const sk=i===leadIdx(P)?"reco":({independent:"fallback",alternative:"altpair",veryclose:"variant"}[p.sepClass]||"variant");
       [["FORWARD",p.F,p.toCut,ta+" C"],["REVERSE",p.R,"",""]].forEach(([lab,pr,cut,an])=>{
@@ -631,9 +646,16 @@ export function projectSheets(){
      with only the file could not tell an amplicon that merely spans a junction
      from a primer that sits astride it, which is the whole point of the
      design. Everything on the card is now in the row. */
-  if(S.qpcr&&S.qpcr.picked&&S.qpcr.picked.length&&S.qpcr.chem!=="probe"){
+  /* Honours .chosen by the same contract as the Sanger sheet above, and for the
+     same reason: this builder did Q.picked.forEach and emitted every pair, so a
+     reader who unticked all but one still got all three here while the Resume
+     named only the kept one. leadIdx>=0 omits the sheet on an empty selection;
+     the per-row test skips an unticked index and keeps the original Paire
+     number, and the paint rows follow the filtered positions. */
+  if(S.qpcr&&S.qpcr.picked&&S.qpcr.picked.length&&S.qpcr.chem!=="probe"&&leadIdx(S.qpcr)>=0){
     const Q=S.qpcr, term=(k,a)=>glLegend([k],fr,a?{[k]:a}:null)[0].term;
     const used=[], note=k=>{ if(used.indexOf(k)<0) used.push(k); return k; };
+    const chosen=Array.isArray(Q.chosen)?Q.chosen:null;
     const head=[fr?"Paire":"Pair",fr?"Statut":"Status",fr?"Sens":"Direction",
       fr?"Séquence 5'->3'":"Sequence 5'->3'",fr?"Longueur nt":"Length nt","Tm","GC %",
       fr?"Extrémité 3'":"3' end",fr?"Plus longue répétition":"Longest run",fr?"ΔTm °C":"ΔTm °C",
@@ -652,6 +674,7 @@ export function projectSheets(){
       .concat(tmCond(Q)), body=[], paint=[];
     let r=lead.length+1;
     Q.picked.forEach((p,i)=>{
+      if(chosen&&chosen.indexOf(i)<0) return;
       const sk=i===leadIdx(Q)?"reco":({independent:"fallback",alternative:"altpair",veryclose:"variant"}[p.sepClass]||"variant");
       const jk=p.spanning?"spansPrimer":"spans";
       const dTm=+Math.abs(p.F.tm-p.R.tm).toFixed(1);
@@ -687,11 +710,18 @@ export function projectSheets(){
      experiment and no way to order it. The per-tab builder in io/export.js
      keeps them; the shorter project copy dropped them. Found by an outside
      review. */
-  if(S.exc&&S.exc.picked) add(fr?"Excision":"Excision",
-    provenance(S.exc,null).concat(tmCond(S.exc)).concat(
+  /* Excision has no per-pair tick in the UI today, so .chosen is always absent
+     and every pair is emitted - but it builds pairs the same way, and honours
+     the same contract (leadIdx>=0 to build, skip an unticked index, keep the
+     original Paire number) so a selection added later cannot make this sheet
+     disagree with the order block the way the Sanger and qPCR sheets did. */
+  if(S.exc&&S.exc.picked&&leadIdx(S.exc)>=0){
+    const E=S.exc, chosen=Array.isArray(E.chosen)?E.chosen:null;
+    add(fr?"Excision":"Excision",
+    provenance(E,null).concat(tmCond(E)).concat(
     [[fr?"Paire":"Pair",fr?"Guide":"Guide",fr?"Spacer":"Spacer","PAM",fr?"Brin":"Strand","GC %",fr?"Coupure":"Cut",fr?"Délétion":"Deletion",fr?"PCR sauvage":"PCR WT",fr?"PCR délété":"PCR deleted",
       fr?"Amorce criblage 5'->3'":"Screening primer 5'->3'","Tm","GC %"]]
-    .concat(S.exc.picked.flatMap((p,i)=>[
+    .concat(E.picked.flatMap((p,i)=> chosen&&chosen.indexOf(i)<0 ? [] : [
       /* The SECOND copy of this column. "amont"/"aval" named the genomic
          side while reading as a transcript direction, so on a minus-strand
          gene the two were swapped - and the single-sheet export in
@@ -699,10 +729,11 @@ export function projectSheets(){
          workbook, kept the old labels. Caught by reading the bytes the page
          actually writes, not the diff. The neighbouring exon says the same
          thing on either strand, and it is what the screen shows. */
-      [i+1,fr?`côté exon ${S.exc.prev.n}`:`exon ${S.exc.prev.n} side`,(p.g1.needG?"g":"")+p.g1.spacer,p.g1.pam,p.g1.strand,Math.round(p.g1.gc),p.g1.cut+1,p.del,p.pcr?p.pcr.wt:"",p.pcr?p.pcr.mut:"",
+      [i+1,fr?`côté exon ${E.prev.n}`:`exon ${E.prev.n} side`,(p.g1.needG?"g":"")+p.g1.spacer,p.g1.pam,p.g1.strand,Math.round(p.g1.gc),p.g1.cut+1,p.del,p.pcr?p.pcr.wt:"",p.pcr?p.pcr.mut:"",
        p.pcr?"FORWARD "+p.pcr.F.seq:"",p.pcr?+p.pcr.F.tm.toFixed(1):"",p.pcr?Math.round(p.pcr.F.gc):""],
-      [i+1,fr?`côté exon ${S.exc.next.n}`:`exon ${S.exc.next.n} side`,(p.g2.needG?"g":"")+p.g2.spacer,p.g2.pam,p.g2.strand,Math.round(p.g2.gc),p.g2.cut+1,"","","",
+      [i+1,fr?`côté exon ${E.next.n}`:`exon ${E.next.n} side`,(p.g2.needG?"g":"")+p.g2.spacer,p.g2.pam,p.g2.strand,Math.round(p.g2.gc),p.g2.cut+1,"","","",
        p.pcr?"REVERSE "+p.pcr.R.seq:"",p.pcr?+p.pcr.R.tm.toFixed(1):"",p.pcr?Math.round(p.pcr.R.gc):""]]))));
+  }
 
   /* Base editing, prime editing and the guide check were missing from the
      whole-project workbook: their tabs produced results that the Export

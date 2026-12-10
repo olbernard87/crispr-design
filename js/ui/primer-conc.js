@@ -120,6 +120,47 @@ function mgHint(fr){
          :`free Mg²⁺ ≈ ${num(free,false)} mM (no dNTP entered)`);
 }
 
+/* Finding A, found in a live-browser review. The Sanger tab carries two
+   controls that read almost the same and do different jobs: "Polymérase"
+   (id pPol) names the enzyme, and drives the cycling and the Ta boost, while
+   this block's preset only fills the buffer ions. They share the keys q5 and
+   phusion but are wired apart, so a reader who picks the Q5 enzyme and leaves
+   the buffer preset on Custom gets a Tm computed at 0 mM Mg2+ - not Q5's
+   buffer - with nothing said. MG_DEFAULT=0 is deliberate (see js/bio/primers.js
+   and the p.mg tip) and is not touched; the defect was the silent
+   disagreement. The preset's LABEL is renamed to read as a buffer, and this
+   line appears whenever the chosen enzyme's documented buffer (PCR_PROFILES)
+   does not match the Mg2+/dNTP the Tm is actually computed at. It keys on the
+   VALUES, not on the profile name, so typing Q5's numbers by hand clears it
+   too. pPol exists only on the Sanger tab, so the line is drawn there alone. */
+/** The enzyme key whose documented buffer the Tm conditions do NOT match, or
+ *  "" when they match or the enzyme has no documented buffer. Keyed on the
+ *  Mg2+/dNTP VALUES, not on which profile is selected, so typing Q5's numbers
+ *  by hand silences it as surely as picking the Q5 buffer does. Pure, so the
+ *  rule is testable without a DOM. */
+export const bufMismatch=(polKey,mg,dntp)=>{
+  const prof=PCR_PROFILES[polKey];
+  if(!prof) return "";
+  return (mg===prof.mg&&dntp===prof.dntp)?"":polKey;
+};
+function bufNote(fr){
+  const pol=$("pPol"); if(!pol) return "";
+  const bad=bufMismatch(pol.value,mgNow(),dntpNow());
+  if(!bad) return "";
+  const name=profileLabel(bad,fr);
+  return fr
+    ? `Tm calculé aux conditions ci-dessus, pas au tampon ${name}.`
+    : `Tm computed at the conditions above, not ${name}'s buffer.`;
+}
+
+/* Finding B, same review. This block is global: both tabs read the same
+   S.pcrNa / S.pcrMg / S.pcrDntp / S.pcrProfile, so editing Na+ on the Sanger
+   tab silently re-runs the qPCR design too. The sharing is correct and kept;
+   it was only never said, so the reader could not know one box drove both. */
+const sharedNote=fr=>fr
+  ? "Ce réglage vaut pour les onglets Sanger et RT-qPCR."
+  : "This setting applies to the Sanger and RT-qPCR tabs.";
+
 /** Redraw one tab's whole conditions block from S. Called on every tab draw
  *  and on every language switch, and after any change here, so the two tabs'
  *  blocks and the labels beside them always agree. */
@@ -134,6 +175,12 @@ export function fillConditions(prefix){
   put(prefix+"Mg",  mgNow());
   put(prefix+"Dntp",dntpNow());
   const hint=$(prefix+"MgFree"); if(hint) hint.textContent=mgHint(fr);
+  /* The enzyme/buffer caution is Sanger-only (the only tab with pPol), so the
+     element is absent on the qPCR tab and this is a no-op there. Hidden when
+     empty so an empty line leaves no gap. */
+  const buf=$(prefix+"CondBuf");
+  if(buf){ const t=bufNote(fr); buf.textContent=t; buf.style.display=t?"":"none"; }
+  const shared=$(prefix+"CondShared"); if(shared) shared.textContent=sharedNote(fr);
 }
 
 const fillAll=()=>COND_PREFIXES.forEach(fillConditions);

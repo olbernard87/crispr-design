@@ -5845,6 +5845,130 @@ G("Sanger pairs are exported by choice, like the RT-qPCR ones");
   ST.lang=lang; ST.primers=null;
 }
 
+G("the project workbook's primer sheets honour the per-pair selection");
+/* Confirmed from a user's exported workbook. The project builders did
+ * X.picked.forEach and emitted every computed pair, while the Resume order
+ * block (leadPair, which reads .chosen) named only the pair the reader kept -
+ * so one file said "order pair 1 only" on its Resume and listed all three on
+ * the detail sheets. Same defect class as the 24 November fix, which taught
+ * the summary about .chosen and left the sheet builders emitting everything.
+ * The contract: .chosen absent -> every pair (back-compat); [] -> omit the
+ * sheet; [i,...] -> only those, under their ORIGINAL numbers, with the
+ * colouring following the surviving rows. Stated as the rule, not one case. */
+{
+  const {S:ST}=await import("../js/core/state.js");
+  const {projectSheets:PS}=await import("../js/io/project.js");
+  const keep={cfg:ST.cfg,primers:ST.primers,qpcr:ST.qpcr,exc:ST.exc,final:ST.final,
+              guides:ST.guides,lang:ST.lang};
+  const P=s0=>({seq:s0,tm:60,gc:50,run:2,clamp:true,ok:true});
+  const mk=n=>({F:P("ACGTGGCATTACCGAGTT"+["CA","GA","TA"][n]),
+                R:P("TCAGGTTACCAGCATTGC"+["AC","GC","TC"][n]),
+                amp:500+n,toCut:150+n,independent:true});
+  const qpair=n=>({F:P("CCATGGTACCGATTACGG"+["TA","CA","GA"][n]),
+                   R:P("GGTACCATGGCTTAACCG"+["TA","CA","GA"][n]),amp:120+n,
+                   J:{leftExon:4,rightExon:5},spanning:true,gBlock:true,run3:0,
+                   dCut:30,independent:true});
+  const sangerSheet=()=>PS().find(x=>/Sanger primers/.test(x.name));
+  const qpcrSheet=()=>PS().find(x=>/qPCR primers/.test(x.name));
+  const pairsIn=sh=>sh?[...new Set(sh.aoa.filter(r=>typeof r[0]==="number").map(r=>r[0]))].join():null;
+  /* paint r is a 0-based aoa row index (paintSheet feeds it to encode_cell),
+     so the painted row is aoa[r], and this reads the pair number it carries. */
+  const paintedRows=sh=>[...new Set(sh.paint.filter(x=>x.c===1).map(x=>sh.aoa[x.r][0]))].join();
+  const sBase={gene:"TP53",species:"hg38",spacer:"ACGTACGTACGTACGTACGT",pol:"q5"};
+  const qBase={gene:"TP53",species:"hg38",spacer:"ACGTACGTACGTACGTACGT",chem:"sybr"};
+  try{
+    ST.lang="en"; ST.cfg={gene:"TP53",species:"hg38"}; ST.final=[]; ST.guides=[]; ST.exc=null;
+
+    /* ---- Sanger sheet ---- */
+    ST.qpcr=null;
+    ST.primers={...sBase,picked:[mk(0),mk(1),mk(2)]};
+    ok("with no selection recorded, the Sanger sheet carries every pair",
+       pairsIn(sangerSheet())==="1,2,3",pairsIn(sangerSheet()));
+    ST.primers={...sBase,picked:[mk(0),mk(1),mk(2)],chosen:[]};
+    ok("an empty selection omits the Sanger sheet rather than exporting all",
+       !sangerSheet(),sangerSheet()&&pairsIn(sangerSheet()));
+    ST.primers={...sBase,picked:[mk(0),mk(1),mk(2)],chosen:[1]};
+    ok("a partial selection keeps only the ticked pair, under its ORIGINAL number",
+       pairsIn(sangerSheet())==="2",pairsIn(sangerSheet()));
+    ok("...and the colouring lands on the surviving row, not the unticked positions",
+       paintedRows(sangerSheet())==="2",paintedRows(sangerSheet()));
+    ST.primers={...sBase,picked:[mk(0),mk(1),mk(2)],chosen:[0,2]};
+    ok("...a gap in the selection does not renumber the survivors",
+       pairsIn(sangerSheet())==="1,3",pairsIn(sangerSheet()));
+
+    /* ---- qPCR sheet, same rule from the same leadIdx contract ---- */
+    ST.primers=null;
+    ST.qpcr={...qBase,picked:[qpair(0),qpair(1),qpair(2)]};
+    ok("with no selection recorded, the qPCR sheet carries every pair",
+       pairsIn(qpcrSheet())==="1,2,3",pairsIn(qpcrSheet()));
+    ST.qpcr={...qBase,picked:[qpair(0),qpair(1),qpair(2)],chosen:[]};
+    ok("an empty qPCR selection omits the qPCR sheet",
+       !qpcrSheet(),qpcrSheet()&&pairsIn(qpcrSheet()));
+    ST.qpcr={...qBase,picked:[qpair(0),qpair(1),qpair(2)],chosen:[2]};
+    ok("a partial qPCR selection keeps only the ticked pair, under its ORIGINAL number",
+       pairsIn(qpcrSheet())==="3",pairsIn(qpcrSheet()));
+    ok("...and the qPCR colouring follows the surviving row",
+       paintedRows(qpcrSheet())==="3",paintedRows(qpcrSheet()));
+  } finally { Object.assign(ST,keep); }
+}
+
+G("the buffer preset is named as a buffer, and the Tm caution keys on its values");
+/* Live-browser review, Finding A. "Polymerase" (the enzyme, driving cycling
+ * and the Ta boost) and this block's preset shared the keys q5/phusion and
+ * were wired apart, so picking the Q5 enzyme and leaving the preset on Custom
+ * gave a Tm at 0 mM Mg2+ - not Q5's buffer - unwarned. MG_DEFAULT=0 is kept;
+ * the fix is the label and the caution, not the default. */
+{
+  const {bufMismatch}=await import("../js/ui/primer-conc.js");
+  const {PCR_PROFILES,MG_DEFAULT,DNTP_DEFAULT}=await import("../js/bio/primers.js");
+  const i18n=readFileSync("js/core/i18n.js","utf8");
+  /* The preset no longer reads as the enzyme, in either language. */
+  for(const k of ["l-pprofile","l-qprofile"]){
+    const vals=[...i18n.matchAll(new RegExp('"'+k+'":"([^"]*)"',"g"))].map(m=>m[1]);
+    ok(`${k} is defined in both languages`,vals.length===2,vals.join(" | "));
+    ok(`...and ${k} names a buffer, not the polymerase`,
+       vals.every(v=>/tampon|buffer/i.test(v)&&!/polym/i.test(v)),vals.join(" | "));
+  }
+  /* The caution is silent exactly when the Tm values ARE the enzyme's buffer,
+     and fires naming the enzyme when they are not - keyed on the values, so
+     the profile label is irrelevant. */
+  ok("an enzyme's own buffer values raise no caution",
+     bufMismatch("q5",PCR_PROFILES.q5.mg,PCR_PROFILES.q5.dntp)===""
+     &&bufMismatch("phusion",PCR_PROFILES.phusion.mg,PCR_PROFILES.phusion.dntp)==="");
+  ok("...a Tm at other values names the enzyme whose buffer it is not",
+     bufMismatch("q5",MG_DEFAULT,DNTP_DEFAULT)==="q5");
+  ok("...which is exactly the default (0 mM Mg2+) under the Q5 enzyme the review found",
+     PCR_PROFILES.q5.mg!==MG_DEFAULT&&bufMismatch("q5",MG_DEFAULT,DNTP_DEFAULT)!=="");
+  ok("...and an enzyme with no documented buffer raises nothing, rather than a false alarm",
+     bufMismatch("taq",MG_DEFAULT,DNTP_DEFAULT)==="");
+  /* Drawn where it belongs: the caution only where pPol exists (Sanger), the
+     shared-scope line in both tabs, both redrawn on a language switch. */
+  const pc=readFileSync("js/ui/primer-conc.js","utf8");
+  ok("the enzyme/buffer caution reads the enzyme control, so it is Sanger-only",
+     /\$\("pPol"\)/.test(pc)&&/prefix\+"CondBuf"/.test(pc));
+  ok("...and is hidden when there is nothing to warn about",
+     /buf\.style\.display=t\?"":"none"/.test(pc));
+  const html=readFileSync("index.html","utf8");
+  ok("the Sanger block carries the caution element; the qPCR block does not",
+     /id="pCondBuf"/.test(html)&&!/id="qCondBuf"/.test(html));
+}
+
+G("the conditions box says it is shared by the Sanger and qPCR tabs");
+/* Live-browser review, Finding B. Both tabs read the same S.pcrNa/pcrMg/
+ * pcrDntp/pcrProfile, so editing Na+ on one silently re-runs the other's
+ * design. The sharing is correct and kept; it was only never said. The line
+ * must hold in BOTH contexts and name both tabs, in both languages. */
+{
+  const pc=readFileSync("js/ui/primer-conc.js","utf8");
+  const html=readFileSync("index.html","utf8");
+  ok("the shared-scope line names both tabs in both languages",
+     /onglets Sanger et RT-qPCR/.test(pc)&&/Sanger and RT-qPCR tabs/.test(pc));
+  ok("...and is drawn into each tab's conditions block",
+     /prefix\+"CondShared"/.test(pc)&&/id="pCondShared"/.test(html)&&/id="qCondShared"/.test(html));
+  ok("...and redraws on a language switch, with the caution",
+     /redrawConditions=fillAll/.test(pc)&&/sharedNote\(fr\)/.test(pc)&&/bufNote\(fr\)/.test(pc));
+}
+
 G("Excision: the fast primer pairing returns exactly what brute force does");
 /* Hoisting primerStats out of the inner loop cut a 16.4 s search to 40 ms,
    but it also moved the dimer3 test after the score comparison. That is the
