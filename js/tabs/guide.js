@@ -59,6 +59,30 @@ export const crisporSamePass=(fr,hadStep4)=>fr
       ? "The Guides file already loaded in step 4 can be dropped here if its interval overlaps this guide; otherwise the page refuses it."
       : "A Guides file whose interval does not overlap this guide is refused."}`;
 
+/* How to READ the predicted-repair table, which a user asked for and the page
+ * never gave - it explained the VALUE of the model (R=0.81, cell lines, the two
+ * blocks below the table) but not how to read a row. Six things, kept to one
+ * dense paragraph: a row is one outcome of a DISTRIBUTION, not a step; its %
+ * is the predicted share of edited alleles with exactly that outcome, not an
+ * edit-success probability and not a measured frequency; the complement at THIS
+ * guide's frameshift says how many alleles keep frame, with the bulk-vs-clone
+ * consequence; a dominant spectrum genotypes more cleanly than a flat one, and
+ * a high overall frameshift whose single likeliest outcome is in-frame is the
+ * trap; and the Bae line answers the same question by a cruder heuristic, which
+ * is why FORECasT sits above it and wins a disagreement. The dash case is not
+ * handled here: it is the verdict row and the fcWhy note that say why there is
+ * no number, so this text only exists where a number does.
+ * `frameshift` is this guide's FORECasT value; the in-frame complement is
+ * 100-frameshift, computed here so it is right at every value - including the
+ * 70-99 band where the verdict note is silent - and never a typed number, so
+ * tools/prose.mjs stays satisfied. */
+export const forecastReading=(fr,frameshift)=>{
+  const inFrame=(100-frameshift).toFixed(0), fs=frameshift.toFixed(0);
+  return fr
+    ? `Chaque ligne est une issue de réparation possible, pas une étape : le pourcentage est la part prédite des allèles édités portant exactement ce résultat — ni une probabilité que l'édition réussisse, ni une fréquence mesurée dans vos cellules. À ${fs} % de décalage du cadre, environ ${inFrame} % des allèles édités restent en phase et peuvent coder une protéine encore fonctionnelle : en population bulk c'est un mélange, sur un clone chaque allèle se génotype à part. Un spectre dominé par une seule issue se génotype plus proprement qu'un spectre plat ; méfiez-vous d'un décalage global élevé dont l'issue la plus probable reste pourtant en phase, et quand cette ligne et le score de Bae plus haut divergent, c'est FORECasT, modèle entraîné placé au-dessus de l'heuristique, qui prime.`
+    : `Each row is one possible repair outcome, not a step: the percentage is the predicted share of edited alleles carrying exactly that outcome — neither a probability that the edit succeeds nor a frequency measured in your cells. At ${fs} % frame shift, about ${inFrame} % of edited alleles stay in frame and may still code a working protein: in bulk it is a mixture, in a clone each allele is genotyped separately. A spectrum dominated by one outcome genotypes more cleanly than a flat one; beware a high overall frame shift whose single most likely outcome stays in frame, and when this line and the Bae score above disagree, FORECasT — a trained model placed above the heuristic — is the one that prevails.`;
+};
+
 /* Where a spacer sits, which PAM the genome actually carries beside it, and
  * where the enzyme cuts. All three depend on the nuclease: the PAM can be 3'
  * (Cas9) or 5' (Cas12a) of the protospacer, the spacer is 20, 21 or 23 nt,
@@ -660,6 +684,7 @@ export async function revLookup(){
               :"Most likely outcomes, among predicted repairs:"}</div>
             <table><tbody>${fc.top.map(t=>
               `<tr><td style="font-family:var(--font-mono)"><span data-tip="${esc(explainIndel(t.label,fr))}" tabindex="0">${t.label}</span></td><td style="width:22%">${t.pct.toFixed(1)} %</td></tr>`).join("")}</tbody></table>
+            <div class="sorthint" style="margin-top:9px">${forecastReading(fr,fc.frameshift)}</div>
             <div class="sorthint" style="margin-top:9px">${fr
               ?`Modèle de <a href="https://doi.org/10.1038/nbt.4317" target="_blank" rel="noopener">Allen et al. 2019</a>, porté ici tel quel — ses résultats sont reproduits à l'identique, y compris ses défauts connus. Sur données retenues il prédit la part des mutations qui conservent le cadre avec un R de Pearson de 0,81, contre 0,89 entre réplicats biologiques : il est proche de la limite fixée par la reproductibilité de la mesure elle-même.`
               :`Model from <a href="https://doi.org/10.1038/nbt.4317" target="_blank" rel="noopener">Allen et al. 2019</a>, ported here unchanged — its results are reproduced exactly, including its known defects. On held-out data it predicts the share of mutations that keep the reading frame with a Pearson R of 0.81, against 0.89 between biological replicates: close to the ceiling set by the repeatability of the measurement itself.`}</div>

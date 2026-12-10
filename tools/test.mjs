@@ -2278,6 +2278,51 @@ G("The out-of-frame column and the score agree on one number");
   ok("...so both readings give the same scores",viaOof.join()===viaFinal.join());
 }
 
+G("the predicted-repair block says how to read the numbers, present only where a number is");
+/* A user did not know what to make of the FORECasT table. The page explained
+ * the VALUE of the model but never how to read a row. The reading paragraph
+ * now does, and the rules it must carry - not the instance - are: a row is one
+ * outcome of a distribution, the % is a predicted share of alleles (not a
+ * success probability, not a measured frequency), the in-frame complement is
+ * stated with the bulk/clone consequence, a flat spectrum is told from a
+ * dominant one with the in-frame-top trap named, and FORECasT sits above Bae.
+ * And it must stay coherent at a dash: the reason lives at the row, and the
+ * paragraph, built from the number, does not appear when there is none. */
+{
+  const {forecastReading}=await import("../js/tabs/guide.js");
+  for(const fr of [true,false]){
+    const L=fr?"fr":"en";
+    const r=forecastReading(fr,71);
+    ok(`a row is one outcome of a distribution, not a step (${L})`,
+       (fr?/issue de réparation possible, pas une étape/:/one possible repair outcome, not a step/).test(r),r);
+    ok(`...the % is a predicted share of alleles, not a success probability nor a measured frequency (${L})`,
+       (fr?/part prédite des allèles/:/predicted share of edited alleles/).test(r)
+       &&(fr?/ni une probabilité/:/neither a probability/).test(r)
+       &&(fr?/ni une fréquence mesurée/:/nor a frequency measured/).test(r),r);
+    ok(`...the in-frame complement is stated, with the bulk-vs-clone consequence (${L})`,
+       r.includes("29 %")&&(fr?/restent en phase/:/stay in frame/).test(r)
+       &&/bulk/.test(r)&&/clone/.test(r),r);
+    ok(`...a flat spectrum is told from a dominant one, and the in-frame-top case flagged (${L})`,
+       (fr?/spectre plat/:/flat one/).test(r)
+       &&(fr?/issue la plus probable reste pourtant en phase/:/most likely outcome stays in frame/).test(r),r);
+    ok(`...and FORECasT is placed above Bae and prevails when they disagree (${L})`,
+       /FORECasT/.test(r)&&/Bae/.test(r)&&(fr?/qui prime/:/prevails/).test(r),r);
+  }
+  /* The complement is COMPUTED from the frameshift, never typed: it tracks the
+     value, including in the 70-99 band where the verdict note (threshold 70)
+     is silent - which is exactly the "71 %, yet a third keep frame" case. */
+  ok("the in-frame complement tracks the frameshift rather than being a fixed number",
+     forecastReading(false,60).includes("40 %")
+     &&forecastReading(false,90).includes("10 %")
+     &&forecastReading(false,71).includes("29 %"));
+  const g=readFileSync("js/tabs/guide.js","utf8");
+  ok("the reading note is rendered once, from the forecast value, so it shows only where a number does",
+     (g.match(/forecastReading/g)||[]).length===2
+     &&/\$\{forecastReading\(fr,fc\.frameshift\)\}/.test(g));
+  ok("...and where the row shows a dash the reason is at the dash, not only in Method",
+     /ne s'applique pas à cette nucléase/.test(g)&&/does not apply to this nuclease/.test(g));
+}
+
 G("The Méthode page describes the tool that exists");
 /* It had drifted badly: the page printed S = 40*RS2 + 25*CFD + 20*OOF +
    10*EXON + 5*CONC while the code computed 47/29/24 with EXON and CONC
