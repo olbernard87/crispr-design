@@ -1,6 +1,6 @@
 import {LOCUS_PAD, bestExon, buildExonModel} from "../bio/model.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
-import {NUC, pamCovers, pamRegex, tRun} from "../bio/nucleases.js";
+import {NUC, crisporUrl, pamCovers, pamRegex, tRun} from "../bio/nucleases.js";
 import {GC, RC, baeOOF, cleanSeq} from "../bio/seq.js";
 import {appliesTo, explainIndel, forecastGuide} from "../bio/forecast.js";
 import {CFD_MIN} from "../bio/score.js";
@@ -622,6 +622,16 @@ export async function revLookup(){
       /* The two CRISPOR passes, said to the reader; branched on whether a
          step-4 Guides file is actually in hand. See crisporSamePass above. */
       const samePass=crisporSamePass(fr,!!S.fileGuides);
+      /* The same hand-over as step 4 of the Design tab, and for the same
+         reason: CRISPOR renders its form prefilled from org + seq and starts
+         nothing, while pam is what makes it run. Here the sequence is one
+         protospacer with its PAM rather than a whole exon, so it clears every
+         ceiling - but the link is still built through crisporUrl(), which
+         holds the measured limits in one place and returns null rather than
+         guessing. The four manual steps stay as the fallback, and the box
+         below stays in both cases: a reader who prefers to paste loses
+         nothing. */
+      const revDeep=crisporUrl({species,seq:target,nuc:nucKey});
       const crisporBlock=`<div class="panel" style="margin-top:14px;background:var(--bg)">
         <h3 style="font-size:14px;margin-bottom:4px">${fr?"Étape 2 — Vérifier la spécificité sur CRISPOR":"Step 2 — Check specificity with CRISPOR"}</h3>
         <div class="sorthint" style="margin-bottom:9px">${fr
@@ -629,9 +639,12 @@ export async function revLookup(){
           :"This page looked only at this gene's locus. A spacer that is perfect here can cut elsewhere in the genome, and only a genome-wide alignment will say so."}</div>
         <div class="sorthint" style="margin-bottom:9px">${samePass}</div>
         <ol style="padding-left:19px;margin:0 0 10px;color:var(--fg-dim)">
-          <li>${fr?"Copiez le protospacer avec son PAM ci-dessous.":"Copy the protospacer with its PAM below."}</li>
+          ${revDeep?`<li>${fr
+            ? `<a href="${revDeep}" target="_blank" rel="noopener"><b>Ouvrez CRISPOR</b></a> — le génome (${species}) et le protospacer y sont déjà remplis, rien à copier. <b>Rien ne se lance à l'ouverture</b> : choisissez le PAM à l'étape 3, <b>${nz.crispor}</b>, puis cliquez sur le bouton de soumission de CRISPOR.`
+            : `<a href="${revDeep}" target="_blank" rel="noopener"><b>Open CRISPOR</b></a> — the genome (${species}) and the protospacer are already filled in, nothing to copy. <b>Nothing runs when it opens</b>: choose the PAM in its step 3, <b>${nz.crispor}</b>, then click CRISPOR's submit button.`}</li>`
+          :`<li>${fr?"Copiez le protospacer avec son PAM ci-dessous.":"Copy the protospacer with its PAM below."}</li>
           <li>${fr?'Ouvrez <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> et collez-le dans son étape 1, à lui.':'Open <a href="https://crispor.gi.ucsc.edu/" target="_blank" rel="noopener">CRISPOR</a> and paste it into CRISPOR\'s own step 1.'}</li>
-          <li>${fr?"Toujours dans CRISPOR, étape 2, génome : ":"Still in CRISPOR, step 2, genome: "}<b>${species}</b>. ${fr?"Étape 3, PAM : ":"Step 3, PAM: "}<b>${nz.crispor}</b>.</li>
+          <li>${fr?"Toujours dans CRISPOR, étape 2, génome : ":"Still in CRISPOR, step 2, genome: "}<b>${species}</b>. ${fr?"Étape 3, PAM : ":"Step 3, PAM: "}<b>${nz.crispor}</b>.</li>`}
           <li>${fr?"Sur la page de résultats, lisez le nombre d'off-targets à 0, 1, 2 et 3 mésappariements, et les scores MIT et CFD (<i>Cutting Frequency Determination</i>).":"On the results page, read the off-target counts at 0, 1, 2 and 3 mismatches, and the MIT and CFD (<i>Cutting Frequency Determination</i>) scores."}</li>
         </ol>
         <label class="f"><span>${fr?"Protospacer + PAM à coller":"Protospacer + PAM to paste"}</span>

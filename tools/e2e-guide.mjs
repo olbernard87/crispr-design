@@ -254,6 +254,30 @@ add("before any CRISPOR file, the table and the conclusion are not shown",
     !beforeSpec.table&&!beforeSpec.conclusion,beforeSpec);
 add("...and the page says why, instead of looking empty",
     beforeSpec.explains&&beforeSpec.zones>=2,beforeSpec);
+
+/* The CRISPOR hand-over, measured on the RENDERED page. The unit assertions
+   can only say the sentence sits in the prefilled branch of the source; they
+   pass with the link forced to null, because the branch is still written.
+   Whether the reader ever reaches it is a statement about the page. */
+const revLink=await pg.evaluate(()=>{
+  const o=document.getElementById("revOut");
+  const a=[...o.querySelectorAll("a")].find(x=>/crispor\.gi\.ucsc\.edu/.test(x.href));
+  if(!a) return {found:false};
+  const u=new URL(a.href);
+  return {found:true, path:u.origin+u.pathname,
+          org:u.searchParams.get("org"),
+          seqLen:(u.searchParams.get("seq")||"").length,
+          pam:u.searchParams.get("pam"), pos:u.searchParams.get("pos"),
+          says:/Rien ne se lance|Nothing runs when it opens/.test(o.textContent||"")};
+});
+add("guide-check offers a prefilled CRISPOR form",
+    revLink.found&&revLink.path==="https://crispor.gi.ucsc.edu/crispor.py"
+    &&revLink.org==="hg38"&&revLink.seqLen>0,revLink);
+/* The rule: pam is what makes CRISPOR run, pos too. Neither may be there. */
+add("...carrying neither pam nor pos, so nothing starts on opening",
+    revLink.found&&revLink.pam===null&&revLink.pos===null,revLink);
+add("...and the reader is told so, on the page itself",
+    revLink.says===true,revLink);
 /* ...and the export they reach carries a verdict with nothing loaded. The
    unit assertion for this counts assignments of S.rev in the source, which a
    later `if(!loaded) S.rev.verdict=""` satisfies while breaking the workbook

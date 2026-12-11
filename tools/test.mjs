@@ -3056,7 +3056,12 @@ G("An acronym is spelled out where the reader first meets it");
      /\["G1",[\s\S]{0,400}?\],/],
     ["the Method page, French","index.html", /<p id="m-p5">[\s\S]{0,900}?<\/p>/],
     ["the Method page, English","js/core/tips.js", /"m-p5":"[\s\S]{0,900}?",/],
-    ["the CRISPOR instructions","js/tabs/guide.js", /<ol style="padding-left:19px[\s\S]{0,1400}?<\/ol>/]];
+    /* No length cap. It was {0,1400}, a window measured against the block as
+       it stood, and widening the block by one conditional put the closing tag
+       out of reach - the match failed, the block "was not found", and two
+       assertions vanished rather than failing. A lazy match to the first
+       </ol> is bounded by the markup itself and cannot go stale. */
+    ["the CRISPOR instructions","js/tabs/guide.js", /<ol style="padding-left:19px[\s\S]*?<\/ol>/]];
   for(const [name,file,re] of sites){
     const src=readFileSync(file,"utf8");
     const m=re.exec(src);
@@ -9819,6 +9824,34 @@ G("CRISPOR opens prefilled, and starts no run nobody asked for");
      Without that sentence the change is invisible and they still hesitate. */
   ok("...saying in both languages that opening it starts nothing",
      /Rien ne se lance/.test(r)&&/Nothing runs when it opens/.test(r));
+
+  /* The guide-check tab had the same four manual steps and the same bare
+     link, so the two paths treated the reader differently for no reason: one
+     was handed its sequence, the other copied a protospacer by hand. It goes
+     through the SAME builder rather than assembling a URL of its own - one
+     place to hold the measured ceilings, one place that can forget the pam.
+     Asserted on the call, so a hand-rolled "https://crispor…?org=" elsewhere
+     in that file would not satisfy it. */
+  const gsrc=readFileSync("js/tabs/guide.js","utf8");
+  ok("guide-check builds its link through the same builder, not by hand",
+     /crisporUrl\(\{species,seq:target,nuc:nucKey\}\)/.test(gsrc)
+     &&!/"https:\/\/crispor\.gi\.ucsc\.edu\/crispor\.py\?/.test(gsrc),
+     (gsrc.match(/crisporUrl\([^)]*\)/g)||[]).join(" | "));
+  /* POSITION, not presence. The first version of this assertion only looked
+     for the sentence anywhere in the file, and passed with revDeep forced to
+     null - the sentence sitting in a branch no reader ever reaches. It has to
+     be INSIDE the prefilled branch, which runs from `revDeep?` to where the
+     manual fallback begins. */
+  {
+    const i=gsrc.indexOf("revDeep?"), j=gsrc.indexOf("Copiez le protospacer");
+    const branch=(i>0&&j>i)?gsrc.slice(i,j):"";
+    ok("...and says there too, in both languages, that opening it starts nothing",
+       /Rien ne se lance/.test(branch)&&/Nothing runs when it opens/.test(branch),
+       {found:i>0,order:j>i,len:branch.length});
+  }
+  ok("...while keeping the copy-and-paste steps as its fallback",
+     /Copiez le protospacer avec son PAM/.test(gsrc)
+     &&/Copy the protospacer with its PAM/.test(gsrc));
 }
 
 G("the workbook says whether anybody checked the oligos it lists");
