@@ -11502,12 +11502,64 @@ G("the deploy puts the gate up before it puts the site up");
  * anyway, which is why the order is asserted here rather than described
  * there. plan() is pure and exported for exactly this. */
 {
-  const {plan,ROOT}=await import("./deploy.mjs");
+  const {plan,ROOT,OVH_PLACEHOLDERS,FILE_MODE}=await import("./deploy.mjs");
   const files=["index.html","js/app.js","data/forecast-theta.json"];
   const dirs=["data","js"];
   const g={htaccess:"/tmp/g/htaccess",htpasswd:"/tmp/g/htpasswd"};
   const first=L=>L.findIndex(l=>/\.htaccess$/.test(l));
   const firstPut=L=>L.findIndex(l=>/^put /.test(l)&&!/\.ht(access|passwd)$/.test(l));
+
+  /* OVH leaves a placeholder at www/index.html on a new hosting, and it is a
+     SYMLINK owned by ovh pointing at its "Site en construction" page, not a
+     file. put follows the link and fails on the far side, so the first real
+     deploy died on the first real file with
+       dest open "/homez.1019/crisprc/www/index.html": No such file or directory
+     after the gate had already gone up. Measured on the live host. The plan
+     removes a placeholder immediately before writing over it. */
+  for(const go of [false,true]){
+    const L=plan({files,dirs,go,lock:false,...g});
+    for(const f of OVH_PLACEHOLDERS){
+      const rm=L.indexOf(`-rm ${ROOT}/${f}`), put=L.indexOf(`put ${f} ${ROOT}/${f}`);
+      ok(`${go?"--go":"gated"}: the ${f} placeholder is removed before it is written over`,
+         rm>=0&&put>=0&&rm<put,{rm,put});
+      ok(`${go?"--go":"gated"}: ...immediately before, with nothing in between`,
+         put-rm===1,L.slice(Math.max(0,rm),put+1));
+      ok(`${go?"--go":"gated"}: ...and it passes when there is nothing there`,
+         L[rm].startsWith("-rm "),L[rm]);
+    }
+    /* THE MODE. sftp's put carries the LOCAL file's mode to the server, and
+       this repository is read through a Windows mount that presents every
+       file as 0700. A deploy that otherwise succeeded completely therefore
+       left all 81 files owner-only, Apache could not read them, and the site
+       answered 403 - not 401, which is what made it legible: the gate worked,
+       the files behind it were unreadable. Asserted over EVERY put, the
+       gate's own two included, because a umask change on whatever machine
+       runs the deploy must not be able to take the site down again. */
+    const puts=L.map((l,i)=>[l,i]).filter(([l])=>/^put /.test(l));
+    ok(`${go?"--go":"gated"}: every uploaded file has its mode set, the gate's own included`,
+       puts.length>0&&puts.every(([l,i])=>{
+         const dest=l.replace(/^put \S+ /,"");
+         return L[i+1]===`chmod ${FILE_MODE} ${dest}`;
+       }),
+       puts.filter(([l,i])=>!/^chmod /.test(L[i+1]||"")).map(([l])=>l));
+    ok(`${go?"--go":"gated"}: ...to a mode a web server can actually read`,
+       /^6[0-7][0-7]$/.test(FILE_MODE)&&FILE_MODE[1]>="4",FILE_MODE);
+    ok(`${go?"--go":"gated"}: ...and no chmod is left pointing at a path nothing was written to`,
+       L.filter(l=>/^chmod /.test(l)).every((c,n)=>{
+         const dest=c.replace(/^chmod \S+ /,"");
+         return L.some(l=>/^put /.test(l)&&l.endsWith(" "+dest));
+       }),L.filter(l=>/^chmod /.test(l)).slice(0,3));
+
+    /* Targeted on purpose: a delete-then-write for every path would turn one
+       interrupted transfer into a hole in a live site. */
+    const rms=L.filter(l=>/^-rm /.test(l)&&!/\.ht(access|passwd)$/.test(l));
+    ok(`${go?"--go":"gated"}: no file outside the placeholder list is deleted before being written`,
+       rms.length===OVH_PLACEHOLDERS.length
+       &&rms.every(l=>OVH_PLACEHOLDERS.some(f=>l===`-rm ${ROOT}/${f}`)),rms);
+    ok(`${go?"--go":"gated"}: every placeholder is a file this deploy actually ships`,
+       OVH_PLACEHOLDERS.every(f=>files.indexOf(f)>=0),
+       {placeholders:OVH_PLACEHOLDERS,files});
+  }
   {
     const L=plan({files,dirs,go:false,lock:false,...g});
     ok("gating: nothing of the site is written before the gate is",
@@ -11522,9 +11574,16 @@ G("the deploy puts the gate up before it puts the site up");
   {
     const L=plan({files,dirs,go:true,lock:false,...g});
     const site=l=>/^put /.test(l)&&!/\.ht(access|passwd)$/.test(l);
+    /* Keyed on the GATE's own removal, not on "the first -rm in the batch".
+       It used to be the latter, which read the same while the gate was the
+       only thing ever deleted - and silently stopped testing anything the day
+       a placeholder removal was added ahead of the uploads. What this
+       assertion means is that .htpasswd outlives every file, so that is what
+       it now says. */
     ok("going public: the files are all in place before the gate comes down",
        L.filter(site).length===files.length
-       &&L.findIndex(l=>/^-rm /.test(l))>L.map(site).lastIndexOf(true),L.slice(-3));
+       &&L.findIndex(l=>/^-rm .*\.htpasswd$/.test(l))>L.map(site).lastIndexOf(true),
+       L.slice(-3));
     /* The gate is now REPLACED rather than deleted, because the same file
        carries the cache rules and a public site without an .htaccess gets no
        Cache-Control at all. The ordering rule is untouched: the password file
@@ -11606,8 +11665,16 @@ G("the deploy puts the gate up before it puts the site up");
   }
   {
     const L=plan({files,dirs,go:false,lock:true,...g});
+    /* Stated as "nothing but the gate is touched" rather than "the batch is
+       two lines long", which is what it used to say. The count was a proxy
+       for the rule and stopped being true the day each put gained a chmod,
+       failing on a change that did not weaken --lock at all. */
     ok("--lock writes the gate and nothing else",
-       L.length===2&&L.every(l=>/\.ht(access|passwd)$/.test(l)),L);
+       L.length>0&&L.every(l=>/\.ht(access|passwd)$/.test(l))
+       &&!L.some(l=>/^-mkdir /.test(l)||files.some(f=>l.endsWith(" "+ROOT+"/"+f))),L);
+    ok("...both gate files, each written and each made readable",
+       L.filter(l=>/^put /.test(l)).length===2
+       &&L.filter(l=>new RegExp("^chmod "+FILE_MODE+" ").test(l)).length===2,L);
   }
   /* And the authentication, which could never have worked. sftp -b appends
      -obatchmode yes at the position -b sits in, BatchMode=yes turns off every

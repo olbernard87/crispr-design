@@ -148,7 +148,20 @@ function secrets() {
     const m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/);
     if (m && !line.trimStart().startsWith("#")) out[m[1]] = m[2];
   }
-  if (!out.SFTP_PASSWORD) die("deploy.secrets has no SFTP_PASSWORD.");
+  /* SFTP_PASSWORD is OPTIONAL, and that is the point. An SSH key is the
+     better credential here: nothing to type, nothing to keep in a file,
+     nothing to leak, and no 15-character transcription to get wrong. OVH's
+     shared hosting takes a public key on the FTP user, and sftp offers
+     publickey before password, so a key simply wins and this field is never
+     read. Left empty, the script says so once and lets ssh try the key; the
+     failure, if it comes, is then ssh's own and legible.
+       Measured against the live host before this was relaxed: the server
+     offers "publickey,password" for this user, and the SSH_ASKPASS helper IS
+     invoked and IS answered - so a rejection means the VALUE was refused, not
+     that the plumbing swallowed it. That is what makes a missing password a
+     reasonable state rather than a misconfiguration. */
+  if (!out.SFTP_PASSWORD)
+    console.log("\n  deploy.secrets has no SFTP_PASSWORD - relying on an SSH key.\n");
   if (!GO && !out.GATE_PASSWORD)
     die("deploy.secrets has no GATE_PASSWORD, and the gate is what keeps the\n" +
         "  site unpublished. Set one, or pass --go if you mean to go public.");
@@ -164,7 +177,13 @@ function sftp(lines, password) {
   writeFileSync(batch, lines.join("\n") + "\nbye\n");
 
   const env = {...process.env};
-  if (!win) {
+  /* No password, no askpass: ssh then has only its keys to offer, which is
+     exactly what we want it to try. Forcing an empty one through SSH_ASKPASS
+     would spend the server's password attempt on an empty string and bury the
+     key's own error underneath it. */
+  if (!password) {
+    /* nothing to arrange */
+  } else if (!win) {
     /* The password goes to ssh through a helper it runs itself, so it is
        never an argument and never appears in a process list. */
     const pwf = join(tmp, "pw");
@@ -239,19 +258,63 @@ function sftp(lines, password) {
  *          after the password file is gone.
  * Pure, and exported, so tools/test.mjs can assert the order rather than
  * trust this comment. */
+/* What OVH puts in an empty docroot, and why it has to be removed rather
+   than written over. A new hosting carries a placeholder at www/index.html
+   which is NOT a file: it is a symlink owned by ovh, pointing at OVH's "Site
+   en construction" page. sftp's put follows the link and fails on the far
+   side, so the very first deploy died on the first real file - after the gate
+   had already gone up, which is at least the safe half. Measured on the live
+   host, 2026-12-11:
+     lrwxrwxrwx 1 ovh users 38 Aug 12 09:36 index.html
+   Removing it first is enough, and costs nothing afterwards: put truncates an
+   ordinary file happily, so this is a no-op on every later deploy, and the
+   leading - lets it pass when there is nothing there.
+     Deliberately a named list rather than an rm before all 81 files. A
+   delete-then-write for every path would turn one interrupted transfer into a
+   hole in a live site, and index.html is the only path OVH pre-creates. If a
+   future deploy dies on some other file with "dest open ... No such file or
+   directory", that file is another placeholder and belongs here. */
+export const OVH_PLACEHOLDERS = ["index.html"];
+
+/* sftp's put carries the LOCAL file's mode to the server, and this repository
+   is read through a Windows mount that presents every file as 0700. So a
+   deploy that otherwise succeeded completely left all 81 files owner-only:
+     -rwx------ 1 crisprc users 69793 index.html
+   Apache runs as another user, could not read them, and answered 403 - not
+   401, which is what made it legible: the gate was working, the files behind
+   it were not readable. The .htaccess and .htpasswd escaped it only because
+   they are generated into this machine's own tmp, at a normal umask, rather
+   than read from the mount.
+     So the mode is set explicitly rather than inherited, for EVERY put
+   including the gate's own two: a umask change on whatever machine runs the
+   deploy must not be able to take the site down again. 644 is what a served
+   file needs; directories come from the server's own mkdir at 755 and are
+   left alone. There is no recursive chmod in sftp and no shell on this
+   hosting plan, so it is one line per file - cheap, and deterministic in a
+   way a glob would not be. */
+export const FILE_MODE = "644";
+
 export function plan({files, dirs, go, lock, htaccess, htpasswd: htpw}) {
   const L = [];
+  /* Every put, and the chmod that makes it readable, as one step - so the two
+     cannot drift apart as the batch is reordered. */
+  const put = (src, dest) => L.push(`put ${src} ${dest}`, `chmod ${FILE_MODE} ${dest}`);
   const upload = () => {
     if (lock) return;
     for (const d of dirs) L.push(`-mkdir ${ROOT}/${d}`);
-    for (const f of files) L.push(`put ${f} ${ROOT}/${f}`);
+    for (const f of files) {
+      if (OVH_PLACEHOLDERS.includes(f)) L.push(`-rm ${ROOT}/${f}`);
+      put(f, `${ROOT}/${f}`);
+    }
   };
   if (go) {
     upload();
     /* The leading - lets it pass when it is already gone. */
-    L.push(`-rm ${ROOT}/.htpasswd`, `put ${htaccess} ${ROOT}/.htaccess`);
+    L.push(`-rm ${ROOT}/.htpasswd`);
+    put(htaccess, `${ROOT}/.htaccess`);
   } else {
-    L.push(`put ${htpw} ${ROOT}/.htpasswd`, `put ${htaccess} ${ROOT}/.htaccess`);
+    put(htpw, `${ROOT}/.htpasswd`);
+    put(htaccess, `${ROOT}/.htaccess`);
     upload();
   }
   return L;
