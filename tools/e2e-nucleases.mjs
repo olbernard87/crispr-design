@@ -147,12 +147,12 @@ for(const key of Object.keys(NUCLEASES)){
   add(`${key}: step 4 names the CRISPOR setting "${z.crispor}"`,
       d.step4.includes(z.crispor),d.step4.slice(0,160));
 
-  /* The prefilled run, read off the rendered page rather than off the source.
-     CRISPOR takes the assembly, the region and the PAM in its URL, so the
-     three steps that asked the reader for them collapse into one link - and a
-     link that names the wrong enzyme or the wrong base would run perfectly
-     and answer about something else. Measured against the live site: a
-     request for 51078000 came back titled 51078001, so `pos` is 0-based. */
+  /* The prefilled form, read off the rendered page rather than off the source.
+     CRISPOR takes the assembly and the sequence in its URL WITHOUT running,
+     so the steps that asked the reader for them collapse into one link. The
+     PAM is deliberately absent: it is what CRISPOR executes on, and a link
+     carrying it starts a job on a public server the reader never asked to
+     use. Measured against the live site on 2026-12-11. */
   /* Whether a prefilled link is offered depends on how long a region CRISPOR
      will take for THIS PAM, and those ceilings differ by a factor of fifteen:
      150 bp for SpRY, 600 for SpG, 2300 for the rest. Each was read off the
@@ -168,15 +168,17 @@ for(const key of Object.keys(NUCLEASES)){
         /collez-la|paste it into step 1/.test(d.step4),d.step4.slice(0,200));
   } else {
     const q=d.deep?new URL(d.deep).searchParams:null;
-    add(`${key}: the page offers a prefilled CRISPOR run`,
+    add(`${key}: the page offers a prefilled CRISPOR form`,
         !!d.deep&&d.deep.startsWith("https://crispor.gi.ucsc.edu/crispor.py?"),
         {win:d.win,max:crisporMaxSeq(z.pam),deep:d.deep});
-    add(`${key}: ...on this assembly, with this nuclease's own PAM`,
-        !!q&&q.get("org")==="hg38"&&q.get("pam")===z.pam,
-        {org:q&&q.get("org"),pam:q&&q.get("pam"),want:z.pam});
-    add(`${key}: ...starting at the 0-based coordinate the scan used`,
-        !!q&&q.get("pos").split(":")[1].split("-")[0]===String(d.seqStart),
-        {pos:q&&q.get("pos"),seqStart:d.seqStart});
+    add(`${key}: ...on this assembly, carrying the sequence itself`,
+        !!q&&q.get("org")==="hg38"&&(q.get("seq")||"").length===d.win,
+        {org:q&&q.get("org"),seqLen:(q&&q.get("seq")||"").length,win:d.win});
+    /* The rule, not the spelling: neither parameter may appear, because each
+       one on its own makes CRISPOR run instead of render its form. */
+    add(`${key}: ...and neither pam nor pos, which would start the run`,
+        !!q&&q.get("pam")===null&&q.get("pos")===null,
+        {pam:q&&q.get("pam"),pos:q&&q.get("pos")});
   }
 
   /* The round trip, with the column built the way CRISPOR builds it. */

@@ -378,20 +378,21 @@ export function renderCrispor(){
   const prior=PRIOR_ASM[S.cfg.species]||null;
   const egFr=prior?`, par exemple ${prior} au lieu de ${S.cfg.species},`:",";
   const egEn=prior?`, for example ${prior} instead of ${S.cfg.species},`:",";
-  /* CRISPOR accepts the locus and the enzyme in its URL, so the first three
-     steps - copy several hundred bases, paste them, then set the genome and
-     the PAM by hand - collapse into one link that cannot be answered wrongly.
+  /* CRISPOR accepts the genome and the sequence in its URL WITHOUT running,
+     so two of the three manual steps - copy several hundred bases, paste
+     them, set the genome - collapse into one link that cannot be answered
+     wrongly. The PAM is deliberately NOT sent: it is the parameter CRISPOR
+     executes on, and a link that starts a job on a public server the reader
+     never asked to use is not a convenience. See crisporUrl().
      The three steps remain as the fallback, because crisporUrl() returns null
      rather than guessing whenever it cannot build the link honestly: a window
      past CRISPOR's own length limit, or one of the relaxed PAMs whose real
      limit has not been measured. The sequence box below stays in both cases;
      a reader who prefers to paste loses nothing. */
-  const deep=crisporUrl({species:S.cfg.species,chrom:S.ref.chrom,
-                         start:S.seqStart,end:S.seqStart+S.seq.length,
-                         nuc:S.cfg.nuc});
+  const deep=crisporUrl({species:S.cfg.species,seq:S.seq,nuc:S.cfg.nuc});
   const deepSteps=deep?`<li>${fr
-    ? `<a href="${deep}" target="_blank" rel="noopener"><b>Ouvrez CRISPOR sur ce locus</b></a> — le génome (${S.cfg.species}), la région (${locus}) et le PAM (${nucTxt}) y sont déjà réglés. Rien à copier ni à choisir.`
-    : `<a href="${deep}" target="_blank" rel="noopener"><b>Open CRISPOR on this locus</b></a> — the genome (${S.cfg.species}), the region (${locus}) and the PAM (${nucTxt}) are already set. Nothing to copy or choose.`}</li>`:"";
+    ? `<a href="${deep}" target="_blank" rel="noopener"><b>Ouvrez CRISPOR</b></a> — le génome (${S.cfg.species}) et la séquence de l'exon (${locus}) y sont déjà remplis, rien à copier. <b>Rien ne se lance à l'ouverture</b> : choisissez le PAM à l'étape 3, <b>${nucTxt}</b>, puis cliquez sur le bouton de soumission de CRISPOR.`
+    : `<a href="${deep}" target="_blank" rel="noopener"><b>Open CRISPOR</b></a> — the genome (${S.cfg.species}) and the exon sequence (${locus}) are already filled in, nothing to copy. <b>Nothing runs when it opens</b>: choose the PAM in its step 3, <b>${nucTxt}</b>, then click CRISPOR's submit button.`}</li>`:"";
   $("crisporBox").innerHTML=`
     <ol style="padding-left:19px;margin:0 0 12px;color:var(--fg-dim);font-size:13.5px">
       ${deepSteps||`<li>${fr?"Copiez la s\u00e9quence ci-dessous.":"Copy the sequence below."}</li>

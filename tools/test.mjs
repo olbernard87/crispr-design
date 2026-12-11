@@ -9743,47 +9743,57 @@ G("the guide handed to CRISPOR is the site the reader designed");
      /const asCrispor=\(spacer,pam,key\)=>targetWithPam\(spacer,pam,key\)/.test(h));
 }
 
-G("CRISPOR is opened on the locus, not described in five steps");
+G("CRISPOR opens prefilled, and starts no run nobody asked for");
 /* The page used to say: copy the sequence below, open CRISPOR, paste it into
  * step 1, set the genome in step 2, set the PAM in step 3. Several hundred
  * bases through the clipboard, and two dropdowns asking again for facts this
  * page already knows - with a warning underneath that exists because readers
- * answered the genome one wrongly. CRISPOR takes all three in its URL. */
+ * answered the genome one wrongly.
+ *
+ * That was replaced by a link carrying org + pos + pam, which CRISPOR RUNS on
+ * the GET: clicking it started a job on a public server the reader had not
+ * asked to use. Measured against the live site on 2026-12-11, pam is the
+ * trigger and the genome and sequence are not: ?org&seq renders the form with
+ * both filled and starts nothing, while adding pam starts the run.
+ *
+ * So the link now hands over what can be handed over, and the PAM is named in
+ * the step text for the reader to pick before submitting. The genome stays
+ * prefilled, which is the half the warning below this step was written for. */
 {
   const {crisporUrl:CU, NUCLEASES:NZ, NUC:N, crisporMaxSeq:MAXFOR}
     = await import("../js/bio/nucleases.js");
   const at=(u,k)=>new URL(u).searchParams.get(k);
-  const base={species:"hg38",chrom:"chr19",start:51078000,end:51079000,nuc:"wt"};
+  const SEQ="GTGCTGTGACTGCTTGTAGATGGCCATGGCGCGGACGCGG";
+  const base={species:"hg38",seq:SEQ,nuc:"wt"};
   const u=CU(base);
 
   ok("the link goes to CRISPOR's own entry point",
      !!u&&new URL(u).origin+new URL(u).pathname
         ==="https://crispor.gi.ucsc.edu/crispor.py",u);
   ok("...carrying the assembly this design was built on",at(u,"org")==="hg38",u);
-  /* The one parameter that fails silently. Asked for chr19:51078000-51079000,
-     the live site answered titled chr19:51078001-51079000 - so `pos` takes a
-     0-BASED start and CRISPOR adds the one for display. S.seqStart is 0-based
-     already. Sending the 1-based number the interface prints would shift every
-     guide by one base, and neither page would say so. Measured, not inferred. */
-  ok("...and a 0-based start, which is what CRISPOR adds its one to",
-     at(u,"pos")==="chr19:51078000-51079000",at(u,"pos"));
+  ok("...and the sequence, so nothing goes through the clipboard",
+     at(u,"seq")===SEQ,at(u,"seq"));
 
-  /* CRISPOR's pamDesc table spells these exactly as this file does, and pairs
-     them with the same guide lengths (20/20/20/21/21/23). A nuclease added
-     here with a PAM CRISPOR spells differently would build a link that runs
-     and answers about the wrong enzyme, which is worse than no link. */
+  /* THE RULE THIS GROUP EXISTS FOR. pam is what CRISPOR executes on. A link
+     that carries it starts a job the reader never asked for, on somebody
+     else's server, and the reader finds out by watching it queue. Neither pam
+     nor pos may appear, and asserting their absence is the only thing that
+     keeps a later "let us prefill the PAM too" from silently restoring it. */
+  ok("...and NO pam, which is the parameter that would start the run",
+     at(u,"pam")===null,u);
+  ok("...and no pos either, which starts it just the same",
+     at(u,"pos")===null,u);
+
   /* Every ceiling below was read off the running CRISPOR, not off its source,
-     which defines two limits it does not appear to apply. A first version of
-     this file treated the relaxed PAMs as unsupported on the strength of
-     those; measuring showed SpG takes 600 bp and SpRY 150, so both are
-     linkable - just not at the window a whole exon usually needs. */
+     which defines two limits it does not appear to apply. They are limits on
+     the SEQUENCE CRISPOR accepts, which is exactly what seq= now carries, so
+     they bind the link as directly as they ever did. */
   for(const k of Object.keys(NZ)){
     const lim=MAXFOR(N(k).pam);
-    const fit=CU({...base,nuc:k,end:base.start+lim});
-    ok(`${k}: a window at this PAM's measured ceiling still gets a link`,
-       !!fit&&at(fit,"pam")===N(k).pam,[k,lim,fit&&at(fit,"pam")]);
+    ok(`${k}: a sequence at this PAM's measured ceiling still gets a link`,
+       !!CU({...base,nuc:k,seq:"A".repeat(lim)}),[k,lim]);
     ok(`${k}: ...and one base past it gets none, instead of a link that errors`,
-       CU({...base,nuc:k,end:base.start+lim+1})===null,[k,lim]);
+       CU({...base,nuc:k,seq:"A".repeat(lim+1)})===null,[k,lim]);
   }
   /* The three ceilings CRISPOR actually enforces, named so a change to one
      cannot pass as a change to all. */
@@ -9793,22 +9803,22 @@ G("CRISPOR is opened on the locus, not described in five steps");
   ok("...and everything else to the general 2300",
      MAXFOR("NGG")===2300&&MAXFOR("TTTV")===2300&&MAXFOR("NNGRRT")===2300);
 
-  for(const bad of [{species:""},{chrom:""},{end:base.start},{start:NaN}])
-    ok(`nothing is built from an incomplete locus (${Object.keys(bad)[0]})`,
+  for(const bad of [{species:""},{seq:""}])
+    ok(`nothing is built from an incomplete input (${Object.keys(bad)[0]})`,
        CU({...base,...bad})===null,bad);
 
-  /* The Design tab must hand over S.seqStart as it stands. The interface
-     prints seqStart+1 right beside this call, which is exactly the value a
-     later edit would reach for. */
   const r=readFileSync("js/ui/render.js","utf8");
-  ok("the Design tab passes the 0-based start, not the one it displays",
-     /start:S\.seqStart,end:S\.seqStart\+S\.seq\.length/.test(r)
-     &&!/start:S\.seqStart\+1/.test(r),
-     (r.match(/start:S\.seqStart[^,]*/g)||[]).join(" | "));
+  ok("the Design tab hands over the sequence it displays",
+     /crisporUrl\(\{species:S\.cfg\.species,seq:S\.seq,nuc:S\.cfg\.nuc\}\)/.test(r),
+     (r.match(/crisporUrl\([^)]*\)/g)||[]).join(" | "));
   ok("...and keeps the copy-and-paste steps as the fallback",
      /deepSteps\|\|`<li>/.test(r)&&/collez-la dans l/.test(r)&&/paste it into step 1/.test(r));
   ok("...and offers the link in both languages",
-     /Ouvrez CRISPOR sur ce locus/.test(r)&&/Open CRISPOR on this locus/.test(r));
+     /Ouvrez CRISPOR<\/b>/.test(r)&&/Open CRISPOR<\/b>/.test(r));
+  /* The reader is told, where the link is, that opening it starts nothing.
+     Without that sentence the change is invisible and they still hesitate. */
+  ok("...saying in both languages that opening it starts nothing",
+     /Rien ne se lance/.test(r)&&/Nothing runs when it opens/.test(r));
 }
 
 G("the workbook says whether anybody checked the oligos it lists");

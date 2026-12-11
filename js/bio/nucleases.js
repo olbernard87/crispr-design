@@ -114,17 +114,34 @@ export const CRISPOR_MAXSEQ=2300;
 const CRISPOR_PAM_MAXSEQ={NGN:600, NRN:150};
 export const crisporMaxSeq=pam=>CRISPOR_PAM_MAXSEQ[pam]||CRISPOR_MAXSEQ;
 
-/** A prefilled CRISPOR run, or null when one cannot be built honestly.
- *  `start` is 0-based and `end` exclusive, the way UCSC hands them over. */
-export function crisporUrl({species,chrom,start,end,nuc}){
-  if(!species||!chrom) return null;
-  if(!(Number.isFinite(start)&&Number.isFinite(end)&&end>start)) return null;
+/** CRISPOR's form, PREFILLED but not run, or null when it cannot be built
+ *  honestly.
+ *
+ *  This used to send org + pos + pam, which CRISPOR executes on the GET: the
+ *  reader clicked a link and a job started on a public server they had not
+ *  asked to use. Measured against the live site on 2026-12-11:
+ *
+ *      ?org                 form, that genome selected      nothing runs
+ *      ?org&seq             form, genome AND sequence in    nothing runs
+ *      ?org&seq&pam         the run starts
+ *      ?org&pam (no pos)    Error
+ *      ?org&pos&pam         the run starts
+ *
+ *  So pam is the trigger, and the most that can be handed over without
+ *  starting anything is the genome and the sequence. Both are carried here;
+ *  the PAM is named in the step text instead, for the reader to pick before
+ *  submitting. The genome stays prefilled, which is what the warning under
+ *  this step exists for - readers were setting it wrongly by hand.
+ *
+ *  The ceilings in crisporMaxSeq still apply: they are CRISPOR's limits on
+ *  the SEQUENCE it accepts, which is exactly what seq= carries. */
+export function crisporUrl({species,seq,nuc}){
+  if(!species||!seq) return null;
   const pam=NUC(nuc).pam;
-  if(end-start>crisporMaxSeq(pam)) return null;
+  if(seq.length>crisporMaxSeq(pam)) return null;
   return "https://crispor.gi.ucsc.edu/crispor.py"
     +"?org="+encodeURIComponent(species)
-    +"&pos="+encodeURIComponent(`${chrom}:${start}-${end}`)
-    +"&pam="+encodeURIComponent(pam);
+    +"&seq="+encodeURIComponent(seq);
 }
 
 function scanStrand(s,nz,rx){
