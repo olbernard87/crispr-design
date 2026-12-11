@@ -3662,6 +3662,29 @@ G("Something to cite, and nothing pretending to be a DOI");
        {released:rel,built:v.date}); }
   ok("...and the same licence as LICENSE and package.json",
      field("license")==="Apache-2.0",field("license"));
+  /* THE ORCID, which is optional and has exactly one way to go wrong. The
+     CFF 1.2.0 schema's pattern rejects an empty string, and GitHub then
+     refuses the WHOLE file - so the "Cite this repository" button this file
+     exists for silently disappears, and nothing says why. Absent is valid;
+     blank is not, and neither is a bare 0000-0000-0000-0000 without the
+     https://orcid.org/ prefix the pattern demands.
+       The last character is a checksum (ISNI/MOD 11-2), so a mistyped digit
+     is detectable here rather than six months later in a reference list. */
+  {
+    const m=cff.match(/^\s*orcid:\s*(.*)$/m);
+    ok("CITATION.cff carries no blank ORCID, which would void the whole file",
+       !m||m[1].trim().replace(/^["']|["']$/g,"").length>0,m&&m[1]);
+    if(m&&m[1].trim().replace(/^["']|["']$/g,"")){
+      const id=m[1].trim().replace(/^["']|["']$/g,"");
+      ok("...and the ORCID is the full https URL form the CFF schema accepts",
+         /^https:\/\/orcid\.org\/\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(id),id);
+      const d=id.split("/").pop().replace(/-/g,"");
+      let t=0; for(const c of d.slice(0,-1)) t=(t+ +c)*2;
+      const r=(12-t%11)%11;
+      ok("...and its checksum digit matches, so it is not a mistyped identifier",
+         (r===10?"X":String(r))===d.slice(-1),{id,expected:r===10?"X":String(r)});
+    }
+  }
   /* The two places a DOI has to be set must never disagree - one of them
      saying a DOI exists while the other does not is how a wrong reference
      gets copied into a paper. */

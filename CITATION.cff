@@ -10,11 +10,11 @@ type: software
 authors:
   - family-names: Bernard
     given-names: Olivier
-    # orcid: an ORCID goes here as a full https://orcid.org/0000-0000-0000-0000
-    # URL. An EMPTY string does not validate against the CFF 1.2.0 schema -
-    # the pattern rejects it and GitHub then refuses the whole file, so the
-    # "Cite this repository" button this file exists for does not appear.
-    # Absent is valid; blank is not.
+    # The full https URL form, which is what the CFF 1.2.0 schema's pattern
+    # accepts. An EMPTY string does not validate - the pattern rejects it and
+    # GitHub then refuses the whole file, so the "Cite this repository" button
+    # this file exists for does not appear. Absent is valid; blank is not.
+    orcid: "https://orcid.org/0000-0003-4468-6254"
 repository-code: "https://github.com/olbernard87/crispr-design"
 url: "https://crispr-design.fr"
 abstract: >-
