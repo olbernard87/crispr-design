@@ -9813,9 +9813,20 @@ G("CRISPOR opens prefilled, and starts no run nobody asked for");
        CU({...base,...bad})===null,bad);
 
   const r=readFileSync("js/ui/render.js","utf8");
-  ok("the Design tab hands over the sequence it displays",
-     /crisporUrl\(\{species:S\.cfg\.species,seq:S\.seq,nuc:S\.cfg\.nuc\}\)/.test(r),
-     (r.match(/crisporUrl\([^)]*\)/g)||[]).join(" | "));
+  /* The RELATIONSHIP, not the spelling of the call. A first version pinned the
+     argument list character for character and failed the moment a name was
+     added - a correct change reported as a defect, which is the third time
+     this file has done that. What has to hold is that the link carries the
+     sequence the box displays, under the SAME name the box heads it with, so
+     the two routes cannot label one design two ways. */
+  {
+    const call=(r.match(/crisporUrl\(\{[\s\S]*?\}\)/)||[""])[0];
+    ok("the Design tab hands over the sequence it displays",
+       /\bseq:S\.seq\b/.test(call),call);
+    ok("...under the same name the sequence box heads it with",
+       /\bname:fastaName\b/.test(call)
+       &&/const fasta=`>\$\{fastaName\}/.test(r),call);
+  }
   ok("...and keeps the copy-and-paste steps as the fallback",
      /deepSteps\|\|`<li>/.test(r)&&/collez-la dans l/.test(r)&&/paste it into step 1/.test(r));
   ok("...and offers the link in both languages",
@@ -9833,10 +9844,14 @@ G("CRISPOR opens prefilled, and starts no run nobody asked for");
      Asserted on the call, so a hand-rolled "https://crispor…?org=" elsewhere
      in that file would not satisfy it. */
   const gsrc=readFileSync("js/tabs/guide.js","utf8");
-  ok("guide-check builds its link through the same builder, not by hand",
-     /crisporUrl\(\{species,seq:target,nuc:nucKey\}\)/.test(gsrc)
-     &&!/"https:\/\/crispor\.gi\.ucsc\.edu\/crispor\.py\?/.test(gsrc),
-     (gsrc.match(/crisporUrl\([^)]*\)/g)||[]).join(" | "));
+  {
+    const gcall=(gsrc.match(/crisporUrl\(\{[\s\S]*?\}\)/)||[""])[0];
+    ok("guide-check builds its link through the same builder, not by hand",
+       /\bseq:target\b/.test(gcall)
+       &&!/"https:\/\/crispor\.gi\.ucsc\.edu\/crispor\.py\?/.test(gsrc),gcall);
+    ok("...and names it too, so a reader with several runs open can tell them apart",
+       /\bname:/.test(gcall),gcall);
+  }
   /* POSITION, not presence. The first version of this assertion only looked
      for the sentence anywhere in the file, and passed with revDeep forced to
      null - the sentence sitting in a branch no reader ever reaches. It has to

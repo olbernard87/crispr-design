@@ -370,7 +370,12 @@ export function renderCrispor(){
     return;
   }
   const nucTxt=NUC(S.cfg.nuc).crispor;
-  const fasta=`>${S.cfg.gene}_exon${S.exon.n}_${S.cfg.species}\n${S.seq}`;
+  /* ONE name, used by the copy button and by the link. They were built
+     separately and could drift: the box said GENE_exonN_assembly while the
+     link said nothing at all, so the same design arrived at CRISPOR labelled
+     two different ways depending on which route the reader took. */
+  const fastaName=`${S.cfg.gene}_exon${S.exon.n}_${S.cfg.species}`;
+  const fasta=`>${fastaName}\n${S.seq}`;
   const locus=`${S.ref.chrom}:${coord(S.seqStart+1)}–${coord(S.seqStart+S.seq.length)}`;
   /* The example is dropped rather than left blank if a genome is ever added
      without a prior release named for it: "par exemple  au lieu de rn7" is
@@ -389,7 +394,7 @@ export function renderCrispor(){
      past CRISPOR's own length limit, or one of the relaxed PAMs whose real
      limit has not been measured. The sequence box below stays in both cases;
      a reader who prefers to paste loses nothing. */
-  const deep=crisporUrl({species:S.cfg.species,seq:S.seq,nuc:S.cfg.nuc});
+  const deep=crisporUrl({species:S.cfg.species,seq:S.seq,name:fastaName,nuc:S.cfg.nuc});
   const deepSteps=deep?`<li>${fr
     ? `<a href="${deep}" target="_blank" rel="noopener"><b>Ouvrez CRISPOR</b></a> — le génome (${S.cfg.species}) et la séquence de l'exon (${locus}) y sont déjà remplis, rien à copier. <b>Rien ne se lance à l'ouverture</b> : choisissez le PAM à l'étape 3, <b>${nucTxt}</b>, puis cliquez sur le bouton de soumission de CRISPOR.`
     : `<a href="${deep}" target="_blank" rel="noopener"><b>Open CRISPOR</b></a> — the genome (${S.cfg.species}) and the exon sequence (${locus}) are already filled in, nothing to copy. <b>Nothing runs when it opens</b>: choose the PAM in its step 3, <b>${nucTxt}</b>, then click CRISPOR's submit button.`}</li>`:"";

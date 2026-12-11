@@ -171,9 +171,16 @@ for(const key of Object.keys(NUCLEASES)){
     add(`${key}: the page offers a prefilled CRISPOR form`,
         !!d.deep&&d.deep.startsWith("https://crispor.gi.ucsc.edu/crispor.py?"),
         {win:d.win,max:crisporMaxSeq(z.pam),deep:d.deep});
-    add(`${key}: ...on this assembly, carrying the sequence itself`,
-        !!q&&q.get("org")==="hg38"&&(q.get("seq")||"").length===d.win,
-        {org:q&&q.get("org"),seqLen:(q&&q.get("seq")||"").length,win:d.win});
+    /* The sequence travels under a FASTA header, exactly as the copy button
+       hands it over, and the header's name is repeated in seqName so CRISPOR
+       titles the results. Checked as a relation - header, newline, then the
+       window - rather than as a length, which stopped meaning anything the
+       moment a name was added in front of it. */
+    const qs=(q&&q.get("seq"))||"", qn=(q&&q.get("seqName"))||"";
+    add(`${key}: ...on this assembly, carrying the named sequence itself`,
+        !!q&&q.get("org")==="hg38"&&!!qn
+        &&qs.startsWith(">"+qn+"\n")&&qs.length===d.win+qn.length+2,
+        {org:q&&q.get("org"),seqName:qn,seqLen:qs.length,win:d.win});
     /* The rule, not the spelling: neither parameter may appear, because each
        one on its own makes CRISPOR run instead of render its form. */
     add(`${key}: ...and neither pam nor pos, which would start the run`,

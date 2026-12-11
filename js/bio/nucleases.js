@@ -135,13 +135,25 @@ export const crisporMaxSeq=pam=>CRISPOR_PAM_MAXSEQ[pam]||CRISPOR_MAXSEQ;
  *
  *  The ceilings in crisporMaxSeq still apply: they are CRISPOR's limits on
  *  the SEQUENCE it accepts, which is exactly what seq= carries. */
-export function crisporUrl({species,seq,nuc}){
+export function crisporUrl({species,seq,name,nuc}){
   if(!species||!seq) return null;
   const pam=NUC(nuc).pam;
+  /* The ceiling is measured against the SEQUENCE, so it is checked before the
+     header is added. A FASTA name is a label, not bases, and counting it
+     would refuse a window CRISPOR would have taken. */
   if(seq.length>crisporMaxSeq(pam)) return null;
+  /* The name travels twice, on purpose. As a FASTA header it rides inside the
+     sequence box, which is where the copy-and-paste path has always put it -
+     so the link and the copy button hand CRISPOR the same text. As seqName it
+     fills CRISPOR's own "Sequence name" field, which is what titles the
+     results page; without it a reader with several runs open cannot tell them
+     apart. Measured 2026-12-11: seqName fills the field, a header inside seq
+     is accepted, and neither starts the run. */
+  const body=name?">"+name+"\n"+seq:seq;
   return "https://crispor.gi.ucsc.edu/crispor.py"
     +"?org="+encodeURIComponent(species)
-    +"&seq="+encodeURIComponent(seq);
+    +"&seq="+encodeURIComponent(body)
+    +(name?"&seqName="+encodeURIComponent(name):"");
 }
 
 function scanStrand(s,nz,rx){

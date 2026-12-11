@@ -631,7 +631,7 @@ export async function revLookup(){
          guessing. The four manual steps stay as the fallback, and the box
          below stays in both cases: a reader who prefers to paste loses
          nothing. */
-      const revDeep=crisporUrl({species,seq:target,nuc:nucKey});
+      const revDeep=crisporUrl({species,seq:target,name:`${gene}_guide_${species}`,nuc:nucKey});
       const crisporBlock=`<div class="panel" style="margin-top:14px;background:var(--bg)">
         <h3 style="font-size:14px;margin-bottom:4px">${fr?"Étape 2 — Vérifier la spécificité sur CRISPOR":"Step 2 — Check specificity with CRISPOR"}</h3>
         <div class="sorthint" style="margin-bottom:9px">${fr
