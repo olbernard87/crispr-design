@@ -4001,11 +4001,14 @@ G("the guide-check block says its CRISPOR search is step 4's, one guide at a tim
   for(const fr of [true,false]){
     const L=fr?"fr":"en";
     const withS4=crisporSamePass(fr,true), without=crisporSamePass(fr,false);
-    const same=fr?/m\u00eame mesure/:/same measurement/;
-    const oneAtATime=fr?/un protospacer \u00e0 la fois/:/one protospacer at a time/;
+    /* Reworded for a lay reader: "measurement" became "recherche/search",
+       "protospacer" became "guide", "interval overlaps" became "covers". The
+       RULES below are unchanged - what is said, not how it is spelled. */
+    const same=fr?/m\u00eame recherche/:/same search/;
+    const oneAtATime=fr?/un guide \u00e0 la fois/:/one guide at a time/;
     const step4=fr?/\u00e9tape 4/:/step 4/;
-    const covers=fr?/recouvre ce guide/:/overlaps this guide/;
-    const refuses=fr?/ne recouvre pas ce guide|refuse/:/does not overlap this guide|refuses/;
+    const covers=fr?/couvre ce guide/:/covers this guide/;
+    const refuses=fr?/ne couvre pas ce guide|refus/:/does not cover this guide|refused/;
     ok(`the relationship to the Design off-target step is stated either way (${L})`,
        same.test(withS4)&&same.test(without)&&oneAtATime.test(withS4)&&oneAtATime.test(without),
        withS4+" || "+without);

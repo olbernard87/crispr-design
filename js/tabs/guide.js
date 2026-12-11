@@ -52,12 +52,12 @@ export function allIdx(hay,needle){
  * context never pretends the file is absent. Pure, so both readings are
  * testable without a DOM. */
 export const crisporSamePass=(fr,hadStep4)=>fr
-  ? `C'est la même mesure qu'à l'étape off-targets du flux Design, posée un protospacer à la fois plutôt que sur une région — et c'est aussi la seule voie pour un guide que ce site n'a pas dessiné. ${hadStep4
-      ? "Le fichier Guides déjà chargé à l'étape 4 convient ici si son intervalle recouvre ce guide ; sinon la page le refuse."
-      : "Un fichier Guides dont l'intervalle ne recouvre pas ce guide est refusé."}`
-  : `This is the same measurement as the Design flow's off-target step, asked one protospacer at a time rather than as a region — and it is also the only route for a guide this site never designed. ${hadStep4
-      ? "The Guides file already loaded in step 4 can be dropped here if its interval overlaps this guide; otherwise the page refuses it."
-      : "A Guides file whose interval does not overlap this guide is refused."}`;
+  ? `C'est la même recherche que l'étape off-targets du flux Design, un guide à la fois. ${hadStep4
+      ? "Le fichier Guides chargé à l'étape 4 convient ici s'il couvre ce guide."
+      : "C'est aussi la seule voie pour un guide que ce site n'a pas dessiné. Un fichier Guides qui ne couvre pas ce guide est refusé."}`
+  : `It is the same search as the Design flow's off-target step, one guide at a time. ${hadStep4
+      ? "The Guides file loaded in step 4 works here if it covers this guide."
+      : "It is also the only route for a guide this site did not design. A Guides file that does not cover this guide is refused."}`;
 
 /* How to READ the predicted-repair table, which a user asked for and the page
  * never gave - it explained the VALUE of the model (R=0.81, cell lines, the two
@@ -635,8 +635,8 @@ export async function revLookup(){
       const crisporBlock=`<div class="panel" style="margin-top:14px;background:var(--bg)">
         <h3 style="font-size:14px;margin-bottom:4px">${fr?"Étape 2 — Vérifier la spécificité sur CRISPOR":"Step 2 — Check specificity with CRISPOR"}</h3>
         <div class="sorthint" style="margin-bottom:9px">${fr
-          ?"Cette page n'a regardé que le locus de ce gène. Un spacer parfait ici peut couper ailleurs dans le génome, et seul un alignement génome entier le dira."
-          :"This page looked only at this gene's locus. A spacer that is perfect here can cut elsewhere in the genome, and only a genome-wide alignment will say so."}</div>
+          ?"Ce site n'a regardé que ce gène. Un guide parfait ici peut couper ailleurs dans le génome : seule une recherche sur le génome entier le dira, et c'est le rôle de CRISPOR."
+          :"This site looked only at this gene. A guide that is perfect here can still cut elsewhere in the genome: only a whole-genome search will say, and that is what CRISPOR is for."}</div>
         <div class="sorthint" style="margin-bottom:9px">${samePass}</div>
         <ol style="padding-left:19px;margin:0 0 10px;color:var(--fg-dim)">
           ${revDeep?`<li>${fr
