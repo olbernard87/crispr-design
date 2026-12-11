@@ -73,12 +73,25 @@ export const NA_DEFAULT=50, MG_DEFAULT=0, DNTP_DEFAULT=0;
              protocol: "provides 2.0 mM Mg++ at the 1X concentration").
      Phusion 1X Phusion HF Buffer = 1.5 mM MgCl2 (NEB/Thermo Phusion manual:
              5X HF Buffer is 7.5 mM MgCl2, 1.5 mM at 1X).
-   Both recommend 200 uM of each dNTP, i.e. 0.8 mM total. "custom" carries the
-   defaults, so selecting it reproduces the module's historical behaviour. */
+     GoTaq   1X GoTaq Reaction Buffer = 1.5 mM MgCl2 (Promega 9PIM300: "Both
+             buffers contain MgCl2 at a concentration of 7.5mM for a final
+             concentration of 1.5mM in the 1X reaction" - the 5X Green and the
+             5X Colorless buffer alike). Promega's Flexi systems let the reader
+             titrate Mg2+ anywhere in 1.0-4.0 mM and "strongly advise"
+             optimising it (TB254 4.B); this is the ready-made buffer's figure,
+             which is the one a reader who did not titrate is actually at.
+   All three recommend 200 uM of each dNTP, i.e. 0.8 mM total. "custom" carries
+   the defaults, so selecting it reproduces the module's historical behaviour.
+     A consequence worth stating, because it is the answer to "does the enzyme
+   change the result": Mg2+ enters the Owczarzy divalent correction, so the Tm
+   this module computes moves with the profile, so which pairs survive the Tm
+   window and the Tm-spread filter moves with it too. The enzyme is not a label
+   on the output, it is an input to the design. */
 export const PCR_PROFILES={
   custom:  {na:NA_DEFAULT, mg:MG_DEFAULT, dntp:DNTP_DEFAULT},
   q5:      {na:NA_DEFAULT, mg:2.0, dntp:0.8},
-  phusion: {na:NA_DEFAULT, mg:1.5, dntp:0.8}
+  phusion: {na:NA_DEFAULT, mg:1.5, dntp:0.8},
+  gotaq:   {na:NA_DEFAULT, mg:1.5, dntp:0.8}
 };
 
 /* Primer concentration, in nM, and why it is a parameter rather than the
@@ -480,8 +493,72 @@ export function endPenalty(a,b){
   return one(a)+one(b);
 }
 
-export const TA_BOOST={q5:3, taq:1};
-export const taBoost=pol=>TA_BOOST[pol==="q5"?"q5":"taq"];
+/* SIGNED, and the sign is the datum. The Pyrococcus-like enzymes anneal ABOVE
+   the lower primer Tm, a Taq anneals BELOW it, so no single "boost" magnitude
+   can carry both and the old `pol==="q5"?"q5":"taq"` could not be extended
+   without lying about one of them.
+     q5, phusion  +3  NEB, Guidelines for PCR Optimization with Thermophilic
+                      DNA Polymerases: "Typical annealing temperatures are
+                      0-3 C higher than the lowest Tm when using Q5 and
+                      Phusion". ONE rule for the two of them - which is the
+                      defect this table replaces: Phusion fell through to the
+                      "taq" branch and was told +1, a Taq-family figure for an
+                      enzyme NEB groups with Q5. Nothing on screen said so,
+                      because +1 is a plausible-looking number.
+     gotaq        -5  Promega 9PIM300 / TB254 4.G: optimise by "performing the
+                      reaction at several temperatures starting approximately
+                      5 C below the calculated Tm", the annealing temperature
+                      being "dependent upon the primer with the lowest Tm".
+   An enzyme not in the table anneals at the lower Tm itself: 0 is the one
+   value that cannot be some other enzyme's rule wrongly attributed. */
+export const TA_BOOST={q5:3, phusion:3, gotaq:-5};
+export const taBoost=pol=>
+  Object.prototype.hasOwnProperty.call(TA_BOOST,pol)?TA_BOOST[pol]:0;
+
+/* The thermal programme, per enzyme, from that enzyme's own manufacturer. The
+   Sanger tab used to write the cycling line out inline with 98 C hardcoded in
+   four places, so putting a Taq-family enzyme in the control would have
+   printed a 98 C programme for an enzyme whose protocol says 95 C - and
+   tools/prose.mjs could not have caught it, because an ALLOW entry excused
+   "98 C" as a fixed property of the programme. It is not fixed; it is per
+   enzyme, so it lives here and the ALLOW entry is gone.
+     den     denaturation temperature, C
+     init    initial denaturation hold, s
+     cyc     per-cycle denaturation hold, s
+     perKb   extension seconds per kb of amplicon
+     extMin  floor on the extension time, s
+     q5, phusion  98 C / 30 s / 10 s / 30 s per kb / 15 s floor. NEB, same
+                  guidelines: "Initial denaturation at 94-98 C for 30 seconds
+                  is recommended"; the Phusion worked example cycles 98 C 10 s;
+                  "30 sec per 1,000 base pairs for high complexity DNA
+                  templates" - and genomic DNA is the high-complexity case,
+                  the only template this tab designs against, so 30 and not
+                  the 15 quoted for low-complexity DNA.
+     gotaq        95 C / 120 s / 30 s / 60 s per kb / 60 s floor. Promega
+                  9PIM300 Table 1: initial denaturation 95 C 2 min,
+                  denaturation 95 C 0.5-1 min, extension 72 C 1 minute/kb;
+                  TB254 4.H sets a "minimum extension time of 1 minute".
+   Extension runs at 72 C and the final hold is 5 min for all three (NEB's
+   Phusion example and Promega Table 1 both say 72 C and 5 min), so those are
+   constants rather than columns. The final hold used to read 2 min on screen,
+   a figure neither manufacturer publishes. */
+export const POL_CYCLE={
+  q5:      {den:98, init:30,  cyc:10, perKb:30, extMin:15},
+  phusion: {den:98, init:30,  cyc:10, perKb:30, extMin:15},
+  gotaq:   {den:95, init:120, cyc:30, perKb:60, extMin:60}
+};
+export const EXT_C=72, FINAL_EXT_S=300, PCR_CYCLES=35;
+/* An enzyme outside the table falls back to the high-fidelity programme, the
+   one the two default choices share; taBoost above returns 0 for it, so the
+   anneal is not attributed either way. */
+export const polCycle=pol=>POL_CYCLE[pol]||POL_CYCLE.q5;
+/* Seconds of extension for one amplicon under one enzyme. Read by the Sanger
+   tab and by the project workbook, which each used to do the arithmetic
+   themselves against a hardcoded 30. */
+export const extSeconds=(pol,amp)=>{
+  const c=polCycle(pol);
+  return Math.max(c.extMin,Math.round((+amp||0)/1000*c.perKb));
+};
 
 /** `masked` is the same stretch with UCSC's case kept, when the caller has it.
  *  Omitted, the repeat terms read 0 and nothing changes - which is what every

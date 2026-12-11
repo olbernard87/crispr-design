@@ -8,7 +8,7 @@
    it. These are site-wide, exactly like primerNM, so the Sanger and RT-qPCR
    tabs cannot anneal the same oligo at two temperatures.
    pcrProfile: which polymerase-buffer profile is selected ("custom", "q5",
-   "phusion"); "custom" means the reader types the four values, and is the
+   "phusion", "gotaq"); "custom" means the reader types the four values, and is the
    default so nothing is pre-filled under a reader who has not chosen. It is a
    label on the three numbers above, not a fifth independent value.
    exonMin: the CFD floor the reader chose for exonic off-targets, or null for

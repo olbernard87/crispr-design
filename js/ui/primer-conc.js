@@ -89,10 +89,11 @@ export const condWords=(cond,fr)=>{
   return base;
 };
 
-/* The profile keys and their visible names. Q5 and Phusion read the same in
+/* The profile keys and their visible names. The enzyme names read the same in
    both languages, so only "custom" needs a dictionary of its own here. */
 const profileLabel=(k,fr)=>({custom:fr?"Personnalisé":"Custom",
-                             q5:"Q5 (NEB)", phusion:"Phusion"})[k]||k;
+                             q5:"Q5 (NEB)", phusion:"Phusion",
+                             gotaq:"GoTaq (Promega)"})[k]||k;
 
 /* ---- drawing and wiring, per tab ---- */
 
@@ -124,7 +125,8 @@ function mgHint(fr){
    controls that read almost the same and do different jobs: "Polymérase"
    (id pPol) names the enzyme, and drives the cycling and the Ta boost, while
    this block's preset only fills the buffer ions. They share the keys q5 and
-   phusion but are wired apart, so a reader who picks the Q5 enzyme and leaves
+   phusion and gotaq but are wired apart, so a reader who picks the Q5 enzyme
+   and leaves
    the buffer preset on Custom gets a Tm computed at 0 mM Mg2+ - not Q5's
    buffer - with nothing said. MG_DEFAULT=0 is deliberate (see js/bio/primers.js
    and the p.mg tip) and is not touched; the defect was the silent
@@ -167,7 +169,7 @@ const sharedNote=fr=>fr
 export function fillConditions(prefix){
   const fr=S.lang==="fr";
   const prof=$(prefix+"Profile");
-  if(prof) prof.innerHTML=["custom","q5","phusion"]
+  if(prof) prof.innerHTML=["custom","q5","phusion","gotaq"]
     .map(k=>`<option value="${k}"${(S.pcrProfile||"custom")===k?" selected":""}>${profileLabel(k,fr)}</option>`).join("");
   fillPrimerConc(prefix+"Conc");
   const put=(id,v)=>{ const e=$(id); if(e) e.value=v; };
@@ -232,6 +234,19 @@ export function wireConditions(prefix,after){
   wireNum(prefix+"Na","pcrNa",false);   // monovalent of 0 is non-physical and breaks ln()
   wireNum(prefix+"Mg","pcrMg",true);
   wireNum(prefix+"Dntp","pcrDntp",true);
+  /* The enzyme, on the tab that has one. It was the only control in this
+     block left unwired, so bufNote - the line whose whole job is to say that
+     the Tm was NOT computed at the chosen enzyme's buffer - was drawn once at
+     boot, under the default enzyme, and never redrawn. Pick GoTaq and the
+     caution went on naming Q5's buffer: the silent disagreement this note
+     exists to break, reappearing inside the note itself.
+       It belongs here rather than beside the design button for the same
+     reason the four numbers do: the enzyme sets the annealing temperature and
+     the whole cycling programme, so it is a thermodynamic control and the
+     reader expects the figures to follow it without asking again. `after` is
+     guarded by the tab, so nothing is re-run when no result is on screen. */
+  const pol=$(prefix+"Pol");
+  if(pol) pol.onchange=changed;
   const rst=$(prefix+"CondReset");
   if(rst) rst.onclick=()=>{ resetConditions(); changed(); };
   fillConditions(prefix);

@@ -1,12 +1,12 @@
 import {condWords, primerCond} from "../ui/primer-conc.js";
-import {AFTER_MIN, AMP_BAND, END_RUN_MIN, FAR_BAND, FAR_REV, REPEAT_REFUSE, REV_BAND, TOCUT_BAND, dimerRisk, endPenalty, hairpinUnchecked, primerStats, taBoost, PAIRS_MAX, PAIRS_DEFAULT} from "../bio/primers.js";
+import {AFTER_MIN, AMP_BAND, END_RUN_MIN, FAR_BAND, FAR_REV, REPEAT_REFUSE, REV_BAND, TOCUT_BAND, dimerRisk, endPenalty, hairpinUnchecked, primerStats, taBoost, PAIRS_MAX, PAIRS_DEFAULT, polCycle, extSeconds, EXT_C, FINAL_EXT_S, PCR_CYCLES} from "../bio/primers.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {RC, cleanSeq} from "../bio/seq.js";
 import {identifySite} from "../bio/nucleases.js";
 import {$, esc, needGene, say} from "../core/dom.js";
 import {F, L, badLetters, bp, coord, qty, sF, sE, siteCompat, siteGeom, siteWhy} from "../core/i18n.js";
 import {S} from "../core/state.js";
-import {xlRow} from "../io/export.js";
+import {xlRow, polLabel} from "../io/export.js";
 import {jget, locateGene} from "../data/ucsc.js";
 import {SANGER_PAD} from "../bio/model.js";
 import {chip} from "../core/glossary.js";
@@ -421,9 +421,16 @@ export function renderPrimers(){
      const declared further down is still in its temporal dead zone when the
      first card asks for it, and renderPrimers throws before drawing a pair. */
   const ucscFor=q=>`https://genome.ucsc.edu/cgi-bin/hgPcr?db=${P.species}&wp_target=genome&wp_f=${q.F.seq}&wp_r=${q.R.seq}&wp_size=4000&wp_perfect=15&wp_good=15`;
+  /* The chosen enzyme's own programme. Declared beside ucscFor and for the
+     same reason: `blocks` below is an eager map and reaches both. */
+  const CY=polCycle(P.pol);
+  /* Whole minutes read as minutes - "2 min", not "120 s" - and anything else
+     stays in seconds. The same figure drives both languages, so there is no
+     unit to translate. */
+  const hold=s=>s>=60&&s%60===0?`${s/60} min`:`${s} s`;
   const blocks=P.picked.map((p,i)=>{
     const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
-    const ext=Math.max(15,Math.round(p.amp/1000*30));
+    const ext=extSeconds(P.pol,p.amp);
     const row=(lab,pr,dir)=>`<tr>
       <td><b>${lab}</b><br><span class="meta" style="font-size:11px;color:var(--fg-faint)">${dir}</span></td>
       <td class="seq" style="white-space:normal">${esc(pr.seq)}</td>
@@ -471,8 +478,8 @@ export function renderPrimers(){
           </select></label>
       </div>
       <div class="sorthint">${fr
-        ?`Cyclage ${P.pol==="q5"?"Q5":"Phusion"} : 98 °C 30 s → 35× [98 °C 10 s, ${ta} °C 20 s, 72 °C ${ext} s] → 72 °C 2 min. Séquencer avec le primer FORWARD.`
-        :`${P.pol==="q5"?"Q5":"Phusion"} cycling: 98 °C 30 s → 35× [98 °C 10 s, ${ta} °C 20 s, 72 °C ${ext} s] → 72 °C 2 min. Sequence with the FORWARD primer.`}</div>
+        ?`Cyclage ${polLabel(P.pol)} : ${CY.den} °C ${hold(CY.init)} → ${PCR_CYCLES}× [${CY.den} °C ${CY.cyc} s, ${ta} °C 20 s, ${EXT_C} °C ${ext} s] → ${EXT_C} °C ${hold(FINAL_EXT_S)}. Séquencer avec le primer FORWARD.`
+        :`${polLabel(P.pol)} cycling: ${CY.den} °C ${hold(CY.init)} → ${PCR_CYCLES}× [${CY.den} °C ${CY.cyc} s, ${ta} °C 20 s, ${EXT_C} °C ${ext} s] → ${EXT_C} °C ${hold(FINAL_EXT_S)}. Sequence with the FORWARD primer.`}</div>
     </div>`;
   }).join("");
   /* The advice used to name pair 1 and link pair 1's sequences whatever was
@@ -496,6 +503,15 @@ export function renderPrimers(){
     : `<div class="note warn" style="margin-top:12px">${fr
         ?`<b>${P.picked.length} paires, classées par indépendance.</b> ${nInd?`<b>${nInd}</b> indépendante${sF(nInd)}`:`Aucune paire indépendante`}${nAlt?`, <b>${nAlt}</b> alternative${sF(nAlt)}`:``}${nVC?`, <b>${nVC}</b> très proche${sF(nVC)}`:``}. Une paire « alternative » n'empiète pas sur les amorces d'une autre mais couvre presque le même amplicon ; une paire « très proche » partage ses sites d'hybridation. Dans les deux cas, ce qui ferait échouer la paire recommandée — répétition, bloc GC, SNP du donneur — les ferait probablement échouer aussi : ce sont des options expérimentales, pas des replis indépendants. Pour un vrai repli, visez une autre coupure ou passez par une amorce externe. Les paires sont affichées quand même : le nombre demandé est rendu en entier tant qu'il existe autant de paires valides, au lieu d'être ramené à une seule.`
         :`<b>${P.picked.length} pairs, ranked by independence.</b> ${nInd?`<b>${nInd}</b> independent`:`No independent pair`}${nAlt?`, <b>${nAlt}</b> alternative${sE(nAlt)}`:``}${nVC?`, <b>${nVC}</b> very close`:``}. An "alternative" pair does not overlap another's primers but covers nearly the same amplicon; a "very close" pair shares its annealing sites. Either way, what would sink the recommended pair — a repeat, a GC block, a donor SNP — would very likely sink these too: they are experimental options, not independent fallbacks. For a real fallback, target another cut site or move to an external primer. The pairs are shown all the same: the number you ask for is returned in full as long as that many valid pairs exist, rather than cut to one.`}</div>`);
+
+  /* Drawn only for GoTaq, because it is the only offered enzyme for which the
+     site's own answer is "yes, but not for this step". The two defaults need
+     no note: the whole tab is written for them. Qualitative on purpose - the
+     published error-rate ratio belongs in the p.pol tooltip with its
+     citation, not shouted at every design. */
+  const polNote=P.pol!=="gotaq" ? "" : `<div class="note warn" style="margin-top:12px">${fr
+    ?`<b>GoTaq : pour vérifier la bande, pas pour le séquençage.</b> GoTaq est une Taq, sans domaine de relecture 3′→5′ : son taux d'erreur est d'un ordre de grandeur au-dessus de celui de Q5 ou de Phusion (McInerney 2014), et une trace Sanger qui traverse une répétition mononucléotidique — fréquente au point de coupure — est plus propre avec une polymérase à relecture fusionnée à un domaine de liaison d'ADN double brin, ce que sont justement Q5 et Phusion (Fazekas 2010). Les erreurs de la polymérase se mêlent alors aux indels que vous cherchez à quantifier. Servez-vous de GoTaq pour contrôler qu'une paire donne bien une seule bande ; repassez à Q5 ou à Phusion pour l'amplicon qui part au séquençage. Le cyclage ci-dessous est celui de GoTaq, pas celui des deux autres : dénaturation plus froide, hybridation plus basse, élongation plus lente.`
+    :`<b>GoTaq: for checking the band, not for sequencing.</b> GoTaq is a Taq, with no 3′→5′ proofreading domain: its error rate is an order of magnitude above Q5's or Phusion's (McInerney 2014), and a Sanger trace crossing a mononucleotide repeat — common at the cut site — is cleaner with a proofreading polymerase fused to a double-stranded-DNA binding domain, which is exactly what Q5 and Phusion are (Fazekas 2010). The polymerase's own errors then sit among the indels you are trying to quantify. Use GoTaq to check that a pair gives a single band; go back to Q5 or Phusion for the amplicon you send for sequencing. The cycling below is GoTaq's, not the other two's: cooler denaturation, lower anneal, slower extension.`}</div>`;
 
   /* The per-step tally, collapsed so it does not crowd the result but is one
      click from any reader who wants to know why the count is what it is. Each
@@ -534,6 +550,7 @@ export function renderPrimers(){
       ?" \u2014 aucune nucl\u00e9ase n'est demand\u00e9e sur cet onglet : elle est lue sur la longueur du spacer et le PAM qui le borde."
       :" \u2014 no nuclease is asked for on this tab: it is read from the spacer's length and the PAM that flanks it."}</div>`:""}
     ${catNote}
+    ${polNote}
     ${diagTable}
     ${widenNote(P,fr)}
     <h3 style="font-size:15px;margin:18px 0 0">${fr

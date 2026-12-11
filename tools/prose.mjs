@@ -136,12 +136,12 @@ const ALLOW=[
   {re:/linker de 8 nt|8 nt linker/,  why:"PegLIT's linker length - a property of the external tool this text sends the user to, not a bound in this code"},
   {re:/9 construction|9 construct/, why:"the panel size the protocol prescribes (3 PBS x 3 RTT), quoted; the heading that reports what was actually produced interpolates p.matrix.length"},
   {re:/92[  ,]423/,                 why:"the size of the PRIDICT screen, a published figure"},
-  {re:/98 ?°C|72 ?°C/,               why:"fixed denaturation and extension temperatures of the cycling programme; the annealing temperature, the one this code computes, is interpolated beside them"},
 
   /* ---- added when js/core/tips.js came under this guard, 2026-10-16 ----
      Everything in tips.js that COULD be read from the code now is: the GC
      bands, the RTT ceiling, the PE3 window, the PBS lengths, the annealing
-     temperature and its margin, the Q5/Taq boost, the gDNA size thresholds,
+     temperature and its margin, the per-enzyme annealing offset and
+     denaturation temperature, the gDNA size thresholds,
      the NMD window, the exon flank, the spacer length and the Cas9 cut
      offset all interpolate. What is left below is prose, and each entry says
      why it is prose rather than a constant. */

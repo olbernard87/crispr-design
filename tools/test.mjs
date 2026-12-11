@@ -1381,8 +1381,24 @@ ok("...and every offered choice is a positive concentration",
      default so selecting it changes nothing. */
   ok("the profiles carry the manufacturers' documented values",
      PRIM.PCR_PROFILES.q5.mg===2.0 && PRIM.PCR_PROFILES.phusion.mg===1.5
+     && PRIM.PCR_PROFILES.gotaq.mg===1.5
      && PRIM.PCR_PROFILES.q5.dntp===0.8 && PRIM.PCR_PROFILES.phusion.dntp===0.8
+     && PRIM.PCR_PROFILES.gotaq.dntp===0.8
      && PRIM.PCR_PROFILES.q5.na===PRIM.NA_DEFAULT,JSON.stringify(PRIM.PCR_PROFILES));
+  /* And as a rule, so a profile added later cannot arrive half-documented:
+     every buffer but "custom" names a real divalent concentration and the
+     200 uM-each dNTP both manufacturers prescribe. "custom" is the one that
+     must stay at the bare defaults, since selecting it has to change nothing. */
+  for(const k of Object.keys(PRIM.PCR_PROFILES)){
+    const p=PRIM.PCR_PROFILES[k];
+    ok(`the ${k} profile sets the monovalent to the documented default`,
+       p.na===PRIM.NA_DEFAULT,p);
+    ok(k==="custom"
+       ? "...and custom alone carries no divalent, so picking it moves no Tm"
+       : `...and the ${k} buffer names a real Mg2+ and the prescribed dNTP total`,
+       k==="custom" ? (p.mg===PRIM.MG_DEFAULT&&p.dntp===PRIM.DNTP_DEFAULT)
+                    : (p.mg>0&&p.dntp>0),p);
+  }
   ok("...and the custom profile is the documented default, so it changes nothing",
      PRIM.PCR_PROFILES.custom.na===PRIM.NA_DEFAULT
      && PRIM.PCR_PROFILES.custom.mg===PRIM.MG_DEFAULT
@@ -10139,6 +10155,103 @@ G("every sheet of the project workbook names the gene it is about");
   } finally { Object.assign(ST,keep); }
 }
 
+G("the polymerase tables cover the control, and the anneal keeps its sign");
+/* Found 2026-12-11, while adding a third enzyme. taBoost was
+ * `TA_BOOST[pol==="q5"?"q5":"taq"]`, so Phusion - which NEB groups WITH Q5
+ * under one annealing rule ("0-3 C higher than the lowest Tm when using Q5
+ * and Phusion") - fell through to the Taq-family branch and was quietly told
+ * +1 instead of +3. Nothing on screen could show it: +1 is a plausible
+ * number. The cycling line compounded it by hardcoding 98 C in four places
+ * and picking its label with a second ternary, so putting a Taq-family enzyme
+ * on the control would have printed a 98 C programme, a Tm+1 anneal and a
+ * 30 s/kb extension for an enzyme whose own protocol says 95 C, Tm-5 and
+ * 60 s/kb - every number wrong, none of them flagged.
+ *   So these assertions are about the RULES and are derived from index.html's
+ * own option list rather than from today's three enzymes: a fourth enzyme
+ * added without its rows fails here, and so does any later edit that puts two
+ * chemistries under one annealing figure. */
+{
+  const PRIM=await import("../js/bio/primers.js");
+  const {POL_NAME,polLabel}=await import("../js/io/export.js");
+  const sel=(readFileSync("index.html","utf8")
+             .match(/<select id="pPol">[\s\S]*?<\/select>/)||[""])[0];
+  const offered=[...sel.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]);
+  ok("the polymerase control offers more than one enzyme",offered.length>=2,offered);
+  for(const k of offered){
+    ok(`${k}: the annealing table has a row for it`,
+       Object.prototype.hasOwnProperty.call(PRIM.TA_BOOST,k),PRIM.TA_BOOST);
+    ok(`${k}: the cycling table has a row for it`,
+       !!PRIM.POL_CYCLE[k],Object.keys(PRIM.POL_CYCLE));
+    ok(`${k}: a documented buffer, so the Tm is computed at its own ions`,
+       !!PRIM.PCR_PROFILES[k],Object.keys(PRIM.PCR_PROFILES));
+    ok(`${k}: the short label on screen is the first word of the exported name`,
+       polLabel(k).length>0&&String(POL_NAME(k,false)).startsWith(polLabel(k)),
+       {long:POL_NAME(k,false),short:polLabel(k)});
+  }
+  /* THE RULE the old code broke. The annealing offset is a property of the
+     enzyme chemistry, and the denaturation temperature reports that same
+     chemistry. So two offered enzymes that denature alike must anneal alike,
+     and two that denature differently must not. This fails on the old
+     q5:+3 / phusion:+1 pairing without naming either figure. */
+  /* Read through a helper that yields undefined rather than throwing: a row
+     missing from POL_CYCLE must make these assertions FAIL, not abort the
+     file and take every later assertion out of the count with it. This suite
+     has lost assertions that way once already. */
+  const den=k=>(PRIM.POL_CYCLE[k]||{}).den;
+  for(const a of offered) for(const b of offered){
+    if(!(a<b)) continue;
+    ok(`${a} vs ${b}: one chemistry, one annealing rule`,
+       den(a)!=null&&den(b)!=null
+       &&(den(a)===den(b))===(PRIM.taBoost(a)===PRIM.taBoost(b)),
+       {[a]:[den(a),PRIM.taBoost(a)],[b]:[den(b),PRIM.taBoost(b)]});
+  }
+  /* The hotter denaturation marks the Pyrococcus-like enzymes, which anneal
+     ABOVE the lower primer Tm; the cooler one is Taq-family and anneals
+     BELOW it. The SIGN, not the magnitude - a single unsigned "boost" could
+     not hold the negative at all, which is why the table replaced it. */
+  const dens=[...new Set(offered.map(den))].filter(v=>v!=null).sort((x,y)=>x-y);
+  const hottest=dens[dens.length-1];
+  ok("the control offers more than one denaturation temperature",dens.length>=2,dens);
+  for(const k of offered)
+    ok(`${k}: anneals ${den(k)===hottest?"above":"below"} the lower Tm, as its chemistry requires`,
+       den(k)!=null&&(den(k)===hottest?PRIM.taBoost(k)>0:PRIM.taBoost(k)<0),
+       {den:den(k),ta:PRIM.taBoost(k)});
+  ok("an enzyme the table does not know anneals at the lower Tm itself, attributing no rule to it",
+     PRIM.taBoost("no-such-enzyme")===0);
+  /* Extension time: the published floor holds, the rate is linear in the
+     amplicon, and the slower chemistry is strictly slower on the same
+     amplicon. Stated against the rate, so swapping the two rates fails. */
+  for(const k of offered){
+    const floor=(PRIM.POL_CYCLE[k]||{}).extMin;
+    ok(`${k}: a tiny amplicon still gets the published minimum extension`,
+       floor!=null&&PRIM.extSeconds(k,1)===floor,
+       {got:PRIM.extSeconds(k,1),floor});
+    ok(`${k}: twice the amplicon is twice the extension, once clear of the floor`,
+       floor!=null&&PRIM.extSeconds(k,4000)===2*PRIM.extSeconds(k,2000)
+       &&PRIM.extSeconds(k,2000)>floor,
+       {kb2:PRIM.extSeconds(k,2000),kb4:PRIM.extSeconds(k,4000)});
+  }
+  for(const c of offered.filter(k=>den(k)!==hottest))
+    for(const h of offered.filter(k=>den(k)===hottest))
+      ok(`${c} extends strictly slower than ${h} on the same amplicon`,
+         PRIM.extSeconds(c,2000)>PRIM.extSeconds(h,2000),
+         {[c]:PRIM.extSeconds(c,2000),[h]:PRIM.extSeconds(h,2000)});
+  /* The shared tail of the programme. The final hold read 2 min on screen, a
+     figure neither NEB nor Promega publishes; both say 5 min. Whole minutes,
+     because the line renders a hold of 60 s or more as minutes. */
+  ok("the final hold is one whole number of minutes for every enzyme",
+     PRIM.FINAL_EXT_S>=60&&PRIM.FINAL_EXT_S%60===0,PRIM.FINAL_EXT_S);
+  /* Pinned to the figure, as the buffer compositions above are pinned: NEB's
+     Phusion worked example and Promega Table 1 both publish a 5 min final
+     hold, and the screen said 2 min, which neither publishes. The only way to
+     be wrong about a quoted figure is to be a different number, so the
+     assertion is the number. */
+  ok("...and it is the 5 min both manufacturers publish, not the 2 min the screen said",
+     PRIM.FINAL_EXT_S===300,PRIM.FINAL_EXT_S);
+  ok("...and the extension temperature and cycle count are read, not typed",
+     PRIM.EXT_C>0&&PRIM.PCR_CYCLES>0,{ext:PRIM.EXT_C,cycles:PRIM.PCR_CYCLES});
+}
+
 G("the project Sanger sheet carries the warnings, not only the measurements");
 /* Found by an outside review. The project workbook builds its own, shorter
  * Sanger sheet - it honours no pair ticks, where the per-tab builder does -
@@ -11000,7 +11113,7 @@ G("findings from the 23 November outside review");
       return row&&row[1];
     };
     const opts=[...readFileSync("index.html","utf8")
-      .matchAll(/<option value="(q5|phusion|taq)"/g)].map(m=>m[1]);
+      .matchAll(/<option value="(q5|phusion|gotaq|taq)"/g)].map(m=>m[1]);
     ok("the polymerase control offers more than one value",opts.length>=2,opts);
     for(const o of opts)
       ok(`...and the export names ${o} as itself`,

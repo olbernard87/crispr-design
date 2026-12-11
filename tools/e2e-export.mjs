@@ -232,6 +232,104 @@ add("the fixture reaches a tab with its own export button",ready.ok,ready);
   add("...while the default still gives three",counts.three.n===3,counts);
 }
 
+/* The cycling line and the polymerase, read off the rendered page. Source-level
+   assertions cannot carry this: the old line was a template string with 98 C
+   typed into it four times and the label picked by `P.pol==="q5"?"Q5":"Phusion"`,
+   so a grep for "98" found it and proved nothing about what a reader sees under
+   a third enzyme. GoTaq is Taq-family - 95 C, an anneal BELOW the lower Tm, and
+   a slower extension - so every number on the line has to move with the choice.
+   The design is re-run per enzyme, because the Mg2+ of the chosen buffer enters
+   the Tm and therefore the pairs themselves, and put back to Q5 afterwards so
+   the assertions below this see the fixture they were written against. */
+{
+  const cyc=await pg.evaluate(async({sp})=>{
+    const read=async pol=>{
+      document.getElementById("pPol").value=pol;
+      window.__crisprDesign.S.primers=null;
+      document.getElementById("pSeq").value=sp;
+      document.getElementById("goPrimers").click();
+      for(let i=0;i<600&&document.getElementById("goPrimers").disabled;i++)
+        await new Promise(r=>setTimeout(r,20));
+      await new Promise(r=>setTimeout(r,180));
+      const line=[...document.querySelectorAll("#pOut .sorthint")]
+        .map(x=>x.textContent.replace(/\s+/g," ").trim())
+        .find(t=>/Cyclage|cycling/.test(t))||"";
+      const notes=[...document.querySelectorAll("#pOut .note")]
+        .map(x=>x.textContent.replace(/\s+/g," ").trim());
+      const S=window.__crisprDesign.S.primers||{};
+      return {line,
+              caution:notes.filter(t=>/GoTaq/.test(t)).length,
+              amp:(S.picked&&S.picked[0]&&S.picked[0].amp)||0};
+    };
+    const gotaq=await read("gotaq"), q5=await read("q5");
+    return {gotaq,q5};
+  },{sp:ready.spacer});
+
+  const secs=t=>{const m=t.match(/(\d+) °C (\d+) s\]/); return m?+m[2]:null;};
+  add("the Sanger tab prints a cycling programme at all",
+      /Cyclage|cycling/.test(cyc.q5.line)&&/Cyclage|cycling/.test(cyc.gotaq.line),cyc);
+  add("...naming the enzyme the reader picked, not one of two",
+      /GoTaq/.test(cyc.gotaq.line)&&/Q5/.test(cyc.q5.line)
+      &&!/GoTaq/.test(cyc.q5.line)&&!/\bQ5\b/.test(cyc.gotaq.line),
+      {gotaq:cyc.gotaq.line,q5:cyc.q5.line});
+  add("...denaturing GoTaq at 95 °C, never at the 98 °C the line used to hardcode",
+      /95 °C/.test(cyc.gotaq.line)&&!/98 °C/.test(cyc.gotaq.line),cyc.gotaq.line);
+  add("...while the high-fidelity enzyme still denatures at 98 °C",
+      /98 °C/.test(cyc.q5.line)&&!/95 °C/.test(cyc.q5.line),cyc.q5.line);
+  add("...holding the final extension for 5 min, the figure both makers publish",
+      /72 °C 5 min/.test(cyc.q5.line)&&/72 °C 5 min/.test(cyc.gotaq.line),
+      {q5:cyc.q5.line,gotaq:cyc.gotaq.line});
+  add("...and giving GoTaq strictly longer to extend the same locus",
+      secs(cyc.gotaq.line)!=null&&secs(cyc.q5.line)!=null
+      &&secs(cyc.gotaq.line)>secs(cyc.q5.line),
+      {gotaq:secs(cyc.gotaq.line),q5:secs(cyc.q5.line)});
+  /* The anneal is the one number the tab computes, and its SIGN is what the
+     old single "boost" could not hold. Read from the line itself, against the
+     lower primer Tm of the pair the same run produced. */
+  add("GoTaq is told to anneal BELOW the lower primer Tm, Q5 above it",
+      (()=>{const a=cyc.gotaq.line.match(/, (\d+) °C 20 s/),
+                b=cyc.q5.line.match(/, (\d+) °C 20 s/);
+            return !!a&&!!b&&+a[1]<+b[1];})(),
+      {gotaq:cyc.gotaq.line,q5:cyc.q5.line});
+  add("the GoTaq caution is drawn under GoTaq",cyc.gotaq.caution===1,cyc.gotaq.caution);
+  add("...and not under a high-fidelity enzyme, which needs no warning",
+      cyc.q5.caution===0,cyc.q5.caution);
+}
+
+/* The enzyme/buffer caution must name the enzyme that is SELECTED. It was the
+   one control in the conditions block left unwired, so the line was drawn once
+   at boot under the default enzyme and never redrawn: picking GoTaq left a
+   caution that went on naming Q5's buffer - the silent disagreement the note
+   exists to break, reappearing inside the note. Stated as a rule over whatever
+   the control offers, and over the option LABELS the page itself carries, so a
+   fourth enzyme is covered without being named here. */
+{
+  const buf=await pg.evaluate(async()=>{
+    const sel=document.getElementById("pPol");
+    /* The distinguishing first word of each option's label - "Q5", "Phusion",
+       "GoTaq" - which is what the caution prints. */
+    const word=o=>o.textContent.trim().split(/[\s(]/)[0];
+    const all=[...sel.options].map(o=>({v:o.value,w:word(o)}));
+    const out=[];
+    for(const {v,w} of all){
+      sel.value=v;
+      sel.dispatchEvent(new Event("change",{bubbles:true}));
+      await new Promise(r=>setTimeout(r,250));
+      const t=(document.getElementById("pCondBuf")||{}).textContent||"";
+      out.push({v,w,text:t.replace(/\s+/g," ").trim(),
+                named:all.filter(o=>new RegExp("\\b"+o.w+"\\b").test(t)).map(o=>o.w)});
+    }
+    sel.value="q5"; sel.dispatchEvent(new Event("change",{bubbles:true}));
+    await new Promise(r=>setTimeout(r,250));
+    return out;
+  });
+  add("the buffer caution is drawn for every enzyme the control offers",
+      buf.length>=2&&buf.every(b=>b.text.length>0),buf.map(b=>[b.v,b.text]));
+  for(const b of buf)
+    add(`...and under ${b.v} it names ${b.w}'s buffer and no other`,
+        b.named.length===1&&b.named[0]===b.w,b);
+}
+
 /* "recommandée" is a verdict the site cannot earn: specificity is the one check
    it cannot run. A user hit the consequence - pair 1 was badged recommended
    and In-Silico PCR returned two bands. The badge is now withheld until the

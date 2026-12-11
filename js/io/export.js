@@ -161,9 +161,21 @@ export function xlRow(kind,fr){
    is named as itself rather than as a default: a record that says "taq" for
    a run that was not Taq is worse than one that says a word the reader does
    not recognise and goes looking for. */
-const POL_NAME=(p,fr)=>({q5:fr?"Q5 / haute-fidélité":"Q5 / high fidelity",
-                         phusion:"Phusion",
-                         taq:"Taq"})[String(p||"").toLowerCase()]||String(p||"—");
+/* The fidelity class is part of the name, because it is the part a reader
+   coming back to the workbook months later needs: an indel ratio read off a
+   Sanger trace means something different under a proofreading enzyme than
+   under a Taq. Phusion was named without it, which read as though Q5 were
+   the only high-fidelity choice on the control. */
+export const POL_NAME=(p,fr)=>({
+  q5:      fr?"Q5 / haute-fidélité":"Q5 / high fidelity",
+  phusion: fr?"Phusion / haute-fidélité":"Phusion / high fidelity",
+  gotaq:   fr?"GoTaq / Taq, sans relecture":"GoTaq / Taq, no proofreading",
+  taq:     "Taq"})[String(p||"").toLowerCase()]||String(p||"—");
+/* The short form, for the cycling line on screen, which has no room for the
+   fidelity clause and sits next to the programme that already differs. Built
+   from POL_NAME's own first word so the two cannot come to disagree about
+   what an enzyme is called. */
+export const polLabel=p=>String(POL_NAME(p,false)).split(" /")[0];
 
 /* Which pair the documents call "recommended". It was index 0 everywhere -
    in this file and twice in js/io/project.js - so a pair the reader had
@@ -185,11 +197,11 @@ export function sangerOps(P,fr){
      (P.winA!=null&&P.cut!=null)?P.winA+P.cut+1:""],
     [fr?"Nucléase déduite":"Nuclease inferred",P.site?siteGeom(P.site,fr):""],
     [fr?"Nucléases compatibles":"Compatible nucleases",P.site?P.site.labels.join(", "):""],
-    /* The control offers q5 and phusion. Mapping "anything that is not q5"
-       to Taq put Taq in the exported record of a Phusion run - the state and
-       the on-screen cycling instructions had it right, so only the workbook,
-       the thing that outlives the session, disagreed. Both export routes go
-       through here. Found by an outside review. */
+    /* The control offers q5, phusion and gotaq. Mapping "anything that is
+       not q5" to Taq put Taq in the exported record of a Phusion run - the
+       state and the on-screen cycling instructions had it right, so only the
+       workbook, the thing that outlives the session, disagreed. Both export
+       routes go through here. Found by an outside review. */
     [fr?"Polymérase":"Polymerase",POL_NAME(P.pol,fr)]];
 }
 /* A forward primer past the normal band needs a long read, and six months
