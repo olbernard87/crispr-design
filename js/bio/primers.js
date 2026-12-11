@@ -512,8 +512,38 @@ export function endPenalty(a,b){
    An enzyme not in the table anneals at the lower Tm itself: 0 is the one
    value that cannot be some other enzyme's rule wrongly attributed. */
 export const TA_BOOST={q5:3, phusion:3, gotaq:-5};
-export const taBoost=pol=>
-  Object.prototype.hasOwnProperty.call(TA_BOOST,pol)?TA_BOOST[pol]:0;
+/* The length at or below which the published offset stops applying. NEB's
+   Phusion protocol (M0530, note 8) sets the anneal at 3 C above the lower
+   primer's Tm for "primers greater than 20 nucleotides in length", and at the
+   lower primer's Tm itself below that. The generic NEB page's "0-3 C higher
+   than the lowest Tm when using Q5 and Phusion" is that same clause read as a
+   range, so the rule is applied to both members of the chemistry rather than
+   to Phusion alone - NEB groups them, and the Q5 protocol states no competing
+   length clause of its own (it defers to the NEB Tm Calculator).
+     The Taq-family offset carries no length clause in Promega's protocol, so
+   it is left alone: a rule invented for an enzyme whose maker did not state it
+   would be exactly the kind of silent attribution TA_BOOST exists to stop. */
+export const TA_SHORT_NT=20;
+/** `nt` is the length of the primer the anneal is set FROM - the one with the
+ *  lower Tm, not the longer of the pair. Omitted, the enzyme's plain offset
+ *  comes back, which is what the three callers did before the length clause
+ *  was noticed. */
+export const taBoost=(pol,nt)=>{
+  if(!Object.prototype.hasOwnProperty.call(TA_BOOST,pol)) return 0;
+  const b=TA_BOOST[pol];
+  return (b>0&&nt!=null&&nt<=TA_SHORT_NT)?0:b;
+};
+
+/** The annealing temperature for one pair, rounded, as the screen, the Excel
+ *  export and the project workbook all print it. It was written out three
+ *  times as Math.round(Math.min(F.tm,R.tm)+taBoost(pol)) - which both lost the
+ *  length clause in three places at once and could not see WHICH primer the
+ *  lower Tm belonged to, since Math.min returns the number and drops the
+ *  primer it came from. */
+export const pairTa=(pol,F,R)=>{
+  const lo=(+F.tm<=+R.tm)?F:R;
+  return Math.round(+lo.tm+taBoost(pol,String(lo.seq||"").length||null));
+};
 
 /* The thermal programme, per enzyme, from that enzyme's own manufacturer. The
    Sanger tab used to write the cycling line out inline with 98 C hardcoded in
@@ -538,16 +568,86 @@ export const taBoost=pol=>
                   9PIM300 Table 1: initial denaturation 95 C 2 min,
                   denaturation 95 C 0.5-1 min, extension 72 C 1 minute/kb;
                   TB254 4.H sets a "minimum extension time of 1 minute".
-   Extension runs at 72 C and the final hold is 5 min for all three (NEB's
-   Phusion example and Promega Table 1 both say 72 C and 5 min), so those are
-   constants rather than columns. The final hold used to read 2 min on screen,
-   a figure neither manufacturer publishes. */
+     final   final extension hold, s
+   Extension runs at 72 C for all three, so that is a constant. The final hold
+   is NOT: it was briefly made one, at 5 min, on the strength of NEB's generic
+   Phusion worked example - and the Q5 protocol (M0491) says 2 minutes, which
+   is what the screen had said all along. Promega Table 1 and NEB M0530 both
+   say 5 min (M0530: 5-10). So a column, from each enzyme's own protocol, and
+   not an average of them. */
 export const POL_CYCLE={
-  q5:      {den:98, init:30,  cyc:10, perKb:30, extMin:15},
-  phusion: {den:98, init:30,  cyc:10, perKb:30, extMin:15},
-  gotaq:   {den:95, init:120, cyc:30, perKb:60, extMin:60}
+  q5:      {den:98, init:30,  cyc:10, perKb:30, extMin:15, final:120},
+  phusion: {den:98, init:30,  cyc:10, perKb:30, extMin:15, final:300},
+  gotaq:   {den:95, init:120, cyc:30, perKb:60, extMin:60, final:300}
 };
-export const EXT_C=72, FINAL_EXT_S=300, PCR_CYCLES=35;
+export const EXT_C=72, PCR_CYCLES=35;
+
+/* The reaction itself, per enzyme, from that enzyme's own REACTION SETUP
+   table at the 50 ul scale. A cycling programme with no mix beside it is not
+   a protocol: the reader still cannot set the tube up.
+     buf/bufUl   the 5X buffer by its published name, and its volume at 50 ul
+     dntpUl      volume of a 10 mM dNTP mix, giving 200 uM of each
+     polU/polUl  units per 50 ul reaction, and the volume of the stock
+     gdna        [min, max] ng of GENOMIC template per 50 ul; min null where
+                 the maker states only a ceiling
+     primerUM    [lo, hi] uM of EACH primer the maker prescribes in the tube.
+                 Printed as the maker's figure beside the reader's own, which
+                 is usually different: this module's default is PRIMER_NM, and
+                 a Tm is only the tube's Tm at the concentration it was
+                 computed at. A range where the maker gives one.
+     ice         whether the maker's protocol says to assemble on ice. NEB
+                 says so for both of its enzymes ("Assemble all reaction
+                 components on ice"); Promega's sheet does not say it, so it
+                 is not said for GoTaq. A handling instruction attributed to a
+                 maker who did not give it is still an invention.
+     add         the optional additive the maker lists, or null
+     Q5       NEB M0491: 10 ul 5X Q5 Reaction Buffer, 1 ul 10 mM dNTPs
+              (200 uM each), 0.5 ul polymerase = 1.0 unit/50 ul; genomic
+              template 1 ng-1 ug; optional 5X Q5 High GC Enhancer, 10 ul.
+     Phusion  NEB M0530: 10 ul 5X Phusion HF Buffer, 1 ul 10 mM dNTPs,
+              0.5 ul polymerase = 1.0 unit/50 ul ("do not exceed 2 units/50 ul
+              reaction"); genomic template 50-250 ng; optional DMSO to 3 %.
+     GoTaq    Promega 9PIM300: 10 ul 5X Green or Colorless GoTaq Reaction
+              Buffer (1X, 1.5 mM MgCl2), 1 ul 10 mM PCR Nucleotide Mix
+              (0.2 mM each), 0.25 ul of 5 u/ul = 1.25 u; template
+              "<0.5 ug/50 ul", a ceiling with no floor given.
+   Primer VOLUME is deliberately absent: it is computed from the concentration
+   the reader set, because that is the concentration the Tm on screen was
+   computed at. NEB's own table says 0.5 uM, which is not this module's
+   default - printing NEB's volume beside a Tm computed at another
+   concentration would be two numbers describing different tubes. */
+export const RXN_UL=50, PRIMER_STOCK_UM=10, DNTP_STOCK_MM=10;
+export const PCR_MIX={
+  q5:      {buf:"5X Q5 Reaction Buffer",          bufUl:10, dntpUl:1,
+            polU:1.0,  polUl:0.5,  gdna:[1,1000], primerUM:[0.5,0.5], ice:true,
+            add:{name:"5X Q5 High GC Enhancer", ul:10, note:"1X"}},
+  phusion: {buf:"5X Phusion HF Buffer",           bufUl:10, dntpUl:1,
+            polU:1.0,  polUl:0.5,  gdna:[50,250], primerUM:[0.5,0.5], ice:true,
+            add:{name:"DMSO", ul:1.5, note:"3 %"}},
+  gotaq:   {buf:"5X Green GoTaq Reaction Buffer", bufUl:10, dntpUl:1,
+            polU:1.25, polUl:0.25, gdna:[null,500], primerUM:[0.1,1.0], ice:false,
+            add:null}
+};
+/** One reaction, resolved against the primer concentration in force. Returns
+ *  null for an enzyme with no published table rather than inventing one - a
+ *  made-up reaction mix is worse than none, because it reads like a protocol.
+ *  Volumes in ul; `water` is what is left once the template's own volume is
+ *  taken out, so it is given as a top-up rather than a number. */
+export function pcrMix(pol,nM){
+  const m=PCR_MIX[pol]; if(!m) return null;
+  const conc=(+nM>0)?+nM:PRIMER_NM;
+  /* nM -> uM -> volume of a PRIMER_STOCK_UM stock in RXN_UL. Two decimals:
+     1.25 ul at 250 nM is a real pipetting volume, 1.2537 is not. */
+  const primerUl=Math.round(conc/1000/PRIMER_STOCK_UM*RXN_UL*100)/100;
+  return {rxn:RXN_UL, buf:m.buf, bufUl:m.bufUl,
+          dntpUl:m.dntpUl, dntpStock:DNTP_STOCK_MM,
+          /* uM of EACH dNTP in the tube, from the stock and the volume, so a
+             change to either moves the stated concentration with it. */
+          dntpEachUM:Math.round(m.dntpUl*DNTP_STOCK_MM*1000/RXN_UL),
+          primerUl, primerNM:conc, primerStock:PRIMER_STOCK_UM,
+          makerUM:m.primerUM, ice:m.ice,
+          polU:m.polU, polUl:m.polUl, gdna:m.gdna, add:m.add};
+}
 /* An enzyme outside the table falls back to the high-fidelity programme, the
    one the two default choices share; taBoost above returns 0 for it, so the
    anneal is not attributed either way. */

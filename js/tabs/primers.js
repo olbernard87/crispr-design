@@ -1,5 +1,5 @@
 import {condWords, primerCond} from "../ui/primer-conc.js";
-import {AFTER_MIN, AMP_BAND, END_RUN_MIN, FAR_BAND, FAR_REV, REPEAT_REFUSE, REV_BAND, TOCUT_BAND, dimerRisk, endPenalty, hairpinUnchecked, primerStats, taBoost, PAIRS_MAX, PAIRS_DEFAULT, polCycle, extSeconds, EXT_C, FINAL_EXT_S, PCR_CYCLES} from "../bio/primers.js";
+import {AFTER_MIN, AMP_BAND, END_RUN_MIN, FAR_BAND, FAR_REV, REPEAT_REFUSE, REV_BAND, TOCUT_BAND, dimerRisk, endPenalty, hairpinUnchecked, primerStats, pairTa, PAIRS_MAX, PAIRS_DEFAULT, polCycle, extSeconds, pcrMix, EXT_C, PCR_CYCLES, TA_SHORT_NT} from "../bio/primers.js";
 import {clearNear, noGeneFound} from "../ui/genes.js";
 import {RC, cleanSeq} from "../bio/seq.js";
 import {identifySite} from "../bio/nucleases.js";
@@ -429,7 +429,7 @@ export function renderPrimers(){
      unit to translate. */
   const hold=s=>s>=60&&s%60===0?`${s/60} min`:`${s} s`;
   const blocks=P.picked.map((p,i)=>{
-    const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
+    const ta=pairTa(P.pol,p.F,p.R);
     const ext=extSeconds(P.pol,p.amp);
     const row=(lab,pr,dir)=>`<tr>
       <td><b>${lab}</b><br><span class="meta" style="font-size:11px;color:var(--fg-faint)">${dir}</span></td>
@@ -478,8 +478,8 @@ export function renderPrimers(){
           </select></label>
       </div>
       <div class="sorthint">${fr
-        ?`Cyclage ${polLabel(P.pol)} : ${CY.den} °C ${hold(CY.init)} → ${PCR_CYCLES}× [${CY.den} °C ${CY.cyc} s, ${ta} °C 20 s, ${EXT_C} °C ${ext} s] → ${EXT_C} °C ${hold(FINAL_EXT_S)}. Séquencer avec le primer FORWARD.`
-        :`${polLabel(P.pol)} cycling: ${CY.den} °C ${hold(CY.init)} → ${PCR_CYCLES}× [${CY.den} °C ${CY.cyc} s, ${ta} °C 20 s, ${EXT_C} °C ${ext} s] → ${EXT_C} °C ${hold(FINAL_EXT_S)}. Sequence with the FORWARD primer.`}</div>
+        ?`Cyclage ${polLabel(P.pol)} : ${CY.den} °C ${hold(CY.init)} → ${PCR_CYCLES}× [${CY.den} °C ${CY.cyc} s, ${ta} °C 20 s, ${EXT_C} °C ${ext} s] → ${EXT_C} °C ${hold(CY.final)}. Séquencer avec le primer FORWARD.`
+        :`${polLabel(P.pol)} cycling: ${CY.den} °C ${hold(CY.init)} → ${PCR_CYCLES}× [${CY.den} °C ${CY.cyc} s, ${ta} °C 20 s, ${EXT_C} °C ${ext} s] → ${EXT_C} °C ${hold(CY.final)}. Sequence with the FORWARD primer.`}</div>
     </div>`;
   }).join("");
   /* The advice used to name pair 1 and link pair 1's sequences whatever was
@@ -512,6 +512,65 @@ export function renderPrimers(){
   const polNote=P.pol!=="gotaq" ? "" : `<div class="note warn" style="margin-top:12px">${fr
     ?`<b>GoTaq : pour vérifier la bande, pas pour le séquençage.</b> GoTaq est une Taq, sans domaine de relecture 3′→5′ : son taux d'erreur est d'un ordre de grandeur au-dessus de celui de Q5 ou de Phusion (McInerney 2014), et une trace Sanger qui traverse une répétition mononucléotidique — fréquente au point de coupure — est plus propre avec une polymérase à relecture fusionnée à un domaine de liaison d'ADN double brin, ce que sont justement Q5 et Phusion (Fazekas 2010). Les erreurs de la polymérase se mêlent alors aux indels que vous cherchez à quantifier. Servez-vous de GoTaq pour contrôler qu'une paire donne bien une seule bande ; repassez à Q5 ou à Phusion pour l'amplicon qui part au séquençage. Le cyclage ci-dessous est celui de GoTaq, pas celui des deux autres : dénaturation plus froide, hybridation plus basse, élongation plus lente.`
     :`<b>GoTaq: for checking the band, not for sequencing.</b> GoTaq is a Taq, with no 3′→5′ proofreading domain: its error rate is an order of magnitude above Q5's or Phusion's (McInerney 2014), and a Sanger trace crossing a mononucleotide repeat — common at the cut site — is cleaner with a proofreading polymerase fused to a double-stranded-DNA binding domain, which is exactly what Q5 and Phusion are (Fazekas 2010). The polymerase's own errors then sit among the indels you are trying to quantify. Use GoTaq to check that a pair gives a single band; go back to Q5 or Phusion for the amplicon you send for sequencing. The cycling below is GoTaq's, not the other two's: cooler denaturation, lower anneal, slower extension.`}</div>`;
+
+  /* THE PROTOCOL. A cycling programme with no reaction mix beside it is not a
+     protocol: the reader still cannot set a tube up. Drawn once rather than
+     per pair, because the mix is the same for every pair of one design - only
+     the anneal and the extension move, and those are on each card already.
+     Every figure comes from the chosen enzyme's own REACTION SETUP table via
+     pcrMix, and an enzyme with no published table gets no block rather than an
+     invented one: a made-up mix is worse than none, because it reads like a
+     protocol. Collapsed, so it does not push the pairs off the screen.
+       The volumes of the two primers are computed from the concentration the
+     READER set, not from the maker's table, because that is the concentration
+     the Tm on screen was computed at. The maker's own figure is printed
+     beside it: they usually differ, and a Tm is only the tube's Tm at the
+     concentration it was computed at. */
+  const mix=pcrMix(P.pol,P.nM);
+  const n1=v=>fr?String(v).replace(".",","):String(v);
+  const uM=([lo,hi])=>lo===hi?`${n1(lo)} µM`:`${n1(lo)}–${n1(hi)} µM`;
+  const ng=([lo,hi])=>{
+    const big=v=>v>=1000?`${n1(v/1000)} µg`:`${n1(v)} ng`;
+    return lo==null?(fr?`moins de ${big(hi)}`:`under ${big(hi)}`):`${n1(lo)} ng – ${big(hi)}`;
+  };
+  const mixRow=(what,vol,fin)=>`<tr><td>${what}</td><td class="num-c">${vol}</td><td>${fin}</td></tr>`;
+  const leadPair=P.picked[leadIdx()];
+  const leadTa=pairTa(P.pol,leadPair.F,leadPair.R), leadExt=extSeconds(P.pol,leadPair.amp);
+  const protoBlock=!mix ? "" : `<details class="more" style="margin-top:12px"><summary>${fr
+      ?`Protocole de PCR — mélange réactionnel ${mix.rxn} µL et cyclage`
+      :`PCR protocol — ${mix.rxn} µl reaction mix and cycling`}</summary>
+    <div class="well" style="margin-top:8px"><table><thead><tr>
+      <th>${fr?"Composant":"Component"}</th><th class="num-c">${fr?"Volume":"Volume"}</th><th>${fr?"Concentration finale":"Final concentration"}</th>
+    </tr></thead><tbody>
+      ${mixRow(mix.buf,`${n1(mix.bufUl)} µL`,"1X")}
+      ${mixRow(fr?`dNTP, ${n1(mix.dntpStock)} mM de chaque`:`dNTPs, ${n1(mix.dntpStock)} mM each`,
+               `${n1(mix.dntpUl)} µL`,
+               fr?`${mix.dntpEachUM} µM de chaque`:`${mix.dntpEachUM} µM each`)}
+      ${mixRow(fr?`Amorce FORWARD, ${n1(mix.primerStock)} µM`:`Forward primer, ${n1(mix.primerStock)} µM`,
+               `${n1(mix.primerUl)} µL`,`${mix.primerNM} nM`)}
+      ${mixRow(fr?`Amorce REVERSE, ${n1(mix.primerStock)} µM`:`Reverse primer, ${n1(mix.primerStock)} µM`,
+               `${n1(mix.primerUl)} µL`,`${mix.primerNM} nM`)}
+      ${mix.add?mixRow(`${mix.add.name}${fr?" (facultatif)":" (optional)"}`,`${n1(mix.add.ul)} µL`,mix.add.note):""}
+      ${mixRow(polLabel(P.pol),`${n1(mix.polUl)} µL`,fr?`${n1(mix.polU)} unité${sF(mix.polU)}`:`${n1(mix.polU)} unit${sE(mix.polU)}`)}
+      ${mixRow(fr?"ADN génomique":"Genomic DNA",fr?"variable":"variable",ng(mix.gdna))}
+      ${mixRow(fr?"Eau sans nucléase":"Nuclease-free water",fr?`q.s.p. ${mix.rxn} µL`:`to ${mix.rxn} µl`,"—")}
+    </tbody></table></div>
+    <div class="well" style="margin-top:8px"><table><thead><tr>
+      <th>${fr?"Étape":"Step"}</th><th class="num-c">${fr?"Température":"Temperature"}</th><th class="num-c">${fr?"Durée":"Time"}</th><th class="num-c">${fr?"Cycles":"Cycles"}</th>
+    </tr></thead><tbody>
+      <tr><td>${fr?"Dénaturation initiale":"Initial denaturation"}</td><td class="num-c">${CY.den} °C</td><td class="num-c">${hold(CY.init)}</td><td class="num-c">1</td></tr>
+      <tr><td>${fr?"Dénaturation":"Denaturation"}</td><td class="num-c">${CY.den} °C</td><td class="num-c">${CY.cyc} s</td><td class="num-c" rowspan="3">${PCR_CYCLES}</td></tr>
+      <tr><td>${fr?"Hybridation":"Annealing"}</td><td class="num-c">${leadTa} °C</td><td class="num-c">20 s</td></tr>
+      <tr><td>${fr?"Élongation":"Extension"}</td><td class="num-c">${EXT_C} °C</td><td class="num-c">${leadExt} s</td></tr>
+      <tr><td>${fr?"Élongation finale":"Final extension"}</td><td class="num-c">${EXT_C} °C</td><td class="num-c">${hold(CY.final)}</td><td class="num-c">1</td></tr>
+    </tbody></table></div>
+    <div class="sorthint" style="margin-top:6px">${fr
+      ?`Le cyclage ci-dessus est celui de la <b>${pairName(leadIdx(),true)}</b> : la température d'hybridation suit la Tm la plus basse de la paire et le temps d'élongation suit son amplicon, donc chaque paire porte le sien sur sa propre carte. L'amorce dont la Tm est la plus basse décide de l'hybridation ; en dessous de ${TA_SHORT_NT+1} nt, ${polLabel(P.pol)} s'hybride à cette Tm elle-même et non au-dessus.`
+      :`The cycling above is <b>${pairName(leadIdx(),false)}</b>'s: the annealing temperature follows the pair's lower Tm and the extension follows its amplicon, so every pair carries its own on its own card. The primer with the lower Tm sets the anneal; at ${TA_SHORT_NT} nt or shorter, ${polLabel(P.pol)} anneals at that Tm itself rather than above it.`}</div>
+    <div class="sorthint" style="margin-top:6px">${fr
+      ?`Les volumes d'amorces suivent la concentration que vous avez réglée, <b>${mix.primerNM} nM</b> — celle à laquelle la Tm affichée a été calculée. Le fabricant prescrit ${uM(mix.makerUM)} dans le tube : si vous pipettez autrement, changez le réglage « Concentration des amorces » pour que la Tm décrive votre tube et non un autre.${mix.ice?" Assemblez les composants sur la glace, comme le protocole le demande.":""}`
+      :`The primer volumes follow the concentration you set, <b>${mix.primerNM} nM</b> — the one the Tm on screen was computed at. The maker prescribes ${uM(mix.makerUM)} in the tube: if you pipette otherwise, change the “Primer concentration” setting so the Tm describes your tube and not another one.${mix.ice?" Assemble the components on ice, as the protocol asks.":""}`}</div>
+  </details>`;
 
   /* The per-step tally, collapsed so it does not crowd the result but is one
      click from any reader who wants to know why the count is what it is. Each
@@ -551,6 +610,7 @@ export function renderPrimers(){
       :" \u2014 no nuclease is asked for on this tab: it is read from the spacer's length and the PAM that flanks it."}</div>`:""}
     ${catNote}
     ${polNote}
+    ${protoBlock}
     ${diagTable}
     ${widenNote(P,fr)}
     <h3 style="font-size:15px;margin:18px 0 0">${fr

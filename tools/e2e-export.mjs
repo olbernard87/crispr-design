@@ -257,9 +257,15 @@ add("the fixture reaches a tab with its own export button",ready.ok,ready);
       const notes=[...document.querySelectorAll("#pOut .note")]
         .map(x=>x.textContent.replace(/\s+/g," ").trim());
       const S=window.__crisprDesign.S.primers||{};
+      const det=[...document.querySelectorAll("#pOut details")]
+        .find(d=>/Protocole de PCR|PCR protocol/.test(d.querySelector("summary").textContent));
+      if(det) det.open=true;
+      const rows=det?[...det.querySelectorAll("tr")]
+        .map(tr=>[...tr.children].map(td=>td.textContent.replace(/\s+/g," ").trim())):[];
       return {line,
               caution:notes.filter(t=>/GoTaq/.test(t)).length,
-              amp:(S.picked&&S.picked[0]&&S.picked[0].amp)||0};
+              amp:(S.picked&&S.picked[0]&&S.picked[0].amp)||0,
+              proto:!!det, rows, protoText:det?det.textContent.replace(/\s+/g," ").trim():""};
     };
     const gotaq=await read("gotaq"), q5=await read("q5");
     return {gotaq,q5};
@@ -276,8 +282,14 @@ add("the fixture reaches a tab with its own export button",ready.ok,ready);
       /95 °C/.test(cyc.gotaq.line)&&!/98 °C/.test(cyc.gotaq.line),cyc.gotaq.line);
   add("...while the high-fidelity enzyme still denatures at 98 °C",
       /98 °C/.test(cyc.q5.line)&&!/95 °C/.test(cyc.q5.line),cyc.q5.line);
-  add("...holding the final extension for 5 min, the figure both makers publish",
-      /72 °C 5 min/.test(cyc.q5.line)&&/72 °C 5 min/.test(cyc.gotaq.line),
+  /* This read "the 5 min both makers publish" for one release, which was the
+     mistake itself: NEB's GENERIC Phusion example says 5 min, but Q5's own
+     protocol (M0491) says 2, and the screen had said 2 all along. The final
+     hold is per enzyme like the rest of the programme, so the assertion is
+     that the two DIFFER on screen - if they ever print alike again, the
+     shared constant is back. */
+  add("...holding the final extension for each enzyme's own time, not one shared figure",
+      /72 °C 2 min/.test(cyc.q5.line)&&/72 °C 5 min/.test(cyc.gotaq.line),
       {q5:cyc.q5.line,gotaq:cyc.gotaq.line});
   add("...and giving GoTaq strictly longer to extend the same locus",
       secs(cyc.gotaq.line)!=null&&secs(cyc.q5.line)!=null
@@ -294,6 +306,67 @@ add("the fixture reaches a tab with its own export button",ready.ok,ready);
   add("the GoTaq caution is drawn under GoTaq",cyc.gotaq.caution===1,cyc.gotaq.caution);
   add("...and not under a high-fidelity enzyme, which needs no warning",
       cyc.q5.caution===0,cyc.q5.caution);
+
+/* THE PROTOCOL. A cycling line on its own is not a protocol - the reader
+   still cannot set a tube up - so the tab prints the reaction mix beside it,
+   from the chosen enzyme's own REACTION SETUP table. Read off the page,
+   because that is the only place the mix and the cycling have to agree with
+   each other and with the enzyme that was picked. */
+  const cell=(rows,re)=>(rows.find(r=>re.test(r[0]||""))||[]);
+  const q5r=cyc.q5.rows, gtr=cyc.gotaq.rows;
+  add("a reaction mix is printed, not only a cycling line",
+      cyc.q5.proto&&cyc.gotaq.proto,{q5:cyc.q5.proto,gotaq:cyc.gotaq.proto});
+  add("...naming the buffer of the enzyme that was picked",
+      /Q5 Reaction Buffer/.test(cyc.q5.protoText)
+      &&/GoTaq Reaction Buffer/.test(cyc.gotaq.protoText),
+      {q5:cell(q5r,/Buffer|Tampon/)[0],gotaq:cell(gtr,/Buffer|Tampon/)[0]});
+  add("...and not the other enzyme's buffer alongside it",
+      !/GoTaq Reaction Buffer/.test(cyc.q5.protoText)
+      &&!/Q5 Reaction Buffer/.test(cyc.gotaq.protoText),
+      {q5:cyc.q5.protoText.slice(0,120)});
+  add("...with a genomic template amount, which differs between the two makers",
+      cell(q5r,/Genomic|génomique/).length>0&&cell(gtr,/Genomic|génomique/).length>0
+      &&cell(q5r,/Genomic|génomique/)[2]!==cell(gtr,/Genomic|génomique/)[2],
+      {q5:cell(q5r,/Genomic|génomique/)[2],gotaq:cell(gtr,/Genomic|génomique/)[2]});
+}
+
+/* The primer volumes in that mix are computed from the concentration the
+   READER set, not from the maker's table, because that is the concentration
+   the Tm on screen was computed at. Printing the maker's 0.5 uM volume beside
+   a Tm computed at 250 nM would be two numbers describing different tubes. */
+{
+  const vols=await pg.evaluate(async()=>{
+    const grab=()=>{
+      const det=[...document.querySelectorAll("#pOut details")]
+        .find(d=>/Protocole de PCR|PCR protocol/.test(d.querySelector("summary").textContent));
+      if(!det) return null;
+      det.open=true;
+      const r=[...det.querySelectorAll("tr")]
+        .map(tr=>[...tr.children].map(td=>td.textContent.replace(/\s+/g," ").trim()))
+        .find(r=>/Forward primer|Amorce FORWARD/.test(r[0]||""));
+      return r?{vol:r[1],fin:r[2],says:det.textContent.replace(/\s+/g," ")}:null;
+    };
+    const set=async v=>{
+      const c=document.getElementById("pConc");
+      c.value=String(v); c.dispatchEvent(new Event("change",{bubbles:true}));
+      await new Promise(r=>setTimeout(r,500));
+      return grab();
+    };
+    const a=await set(250), b=await set(500);
+    await set(250);
+    return {a,b};
+  });
+  const ul=s=>s?parseFloat(String(s).replace(",",".")):null;
+  add("the mix gives a volume for each primer",
+      !!vols.a&&!!vols.b&&ul(vols.a.vol)>0,vols);
+  add("...stating the concentration the reader set as the final one",
+      /250 nM/.test(vols.a.fin)&&/500 nM/.test(vols.b.fin),
+      {at250:vols.a.fin,at500:vols.b.fin});
+  add("...and doubling that concentration doubles the volume pipetted",
+      Math.abs(ul(vols.b.vol)-2*ul(vols.a.vol))<1e-6,
+      {at250:vols.a.vol,at500:vols.b.vol});
+  add("...while the maker's own figure is still shown, not silently replaced",
+      /0\.5 µM|0,5 µM/.test(vols.a.says),vols.a.says.slice(-260));
 }
 
 /* The enzyme/buffer caution must name the enzyme that is SELECTED. It was the

@@ -4,7 +4,7 @@ import {today} from "../core/dom.js";
 import {bp, siteGeom} from "../core/i18n.js";
 import {S} from "../core/state.js";
 import {VERSION} from "../version.js";
-import {END_RUN_MIN, REV_BAND, TOCUT_BAND, taBoost} from "../bio/primers.js";
+import {END_RUN_MIN, REV_BAND, TOCUT_BAND, pairTa} from "../bio/primers.js";
 import {XL_LEVEL, legend} from "../core/glossary.js";
 import {refHowLabel} from "../bio/model.js";
 import {exonMinWords} from "../ui/exon-floor.js";
@@ -154,7 +154,7 @@ export function xlRow(kind,fr){
    Exported because the project workbook builds its OWN, shorter Sanger sheet
    - it honours no pair ticks, where the per-tab builder does - and that
    shorter copy had dropped every one of them. It exported an annealing
-   temperature computed with taBoost(P.pol) without saying which polymerase,
+   temperature computed from the pair without saying which polymerase,
    and a cut distance without the warning that explains it. Two copies of a
    judgement are two chances to lose one. Found by an outside review. */
 /* Every value the Polymerase control offers, named once. An unknown value
@@ -268,7 +268,7 @@ function sanger(fr){
   const lead0=leadIdx(P);
   P.picked.forEach((p,i)=>{
     if(chosen&&chosen.indexOf(i)<0) return;
-    const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
+    const ta=pairTa(P.pol,p.F,p.R);
     /* The pair's own separation class, so the workbook's Status column carries
        the same three categories as the screen - independent fallback,
        alternative, or variant - rather than one verdict for the whole set. */

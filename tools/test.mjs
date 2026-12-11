@@ -10236,18 +10236,104 @@ G("the polymerase tables cover the control, and the anneal keeps its sign");
       ok(`${c} extends strictly slower than ${h} on the same amplicon`,
          PRIM.extSeconds(c,2000)>PRIM.extSeconds(h,2000),
          {[c]:PRIM.extSeconds(c,2000),[h]:PRIM.extSeconds(h,2000)});
-  /* The shared tail of the programme. The final hold read 2 min on screen, a
-     figure neither NEB nor Promega publishes; both say 5 min. Whole minutes,
-     because the line renders a hold of 60 s or more as minutes. */
-  ok("the final hold is one whole number of minutes for every enzyme",
-     PRIM.FINAL_EXT_S>=60&&PRIM.FINAL_EXT_S%60===0,PRIM.FINAL_EXT_S);
-  /* Pinned to the figure, as the buffer compositions above are pinned: NEB's
-     Phusion worked example and Promega Table 1 both publish a 5 min final
-     hold, and the screen said 2 min, which neither publishes. The only way to
-     be wrong about a quoted figure is to be a different number, so the
-     assertion is the number. */
-  ok("...and it is the 5 min both manufacturers publish, not the 2 min the screen said",
-     PRIM.FINAL_EXT_S===300,PRIM.FINAL_EXT_S);
+  /* The final hold. It was briefly made a single shared constant of 5 min, on
+     the strength of NEB's GENERIC Phusion worked example - and Q5's own
+     protocol (M0491) says 2 minutes, which is what the screen had said all
+     along. So it is a per-enzyme figure like the rest of the programme, and
+     the two high-fidelity enzymes are the proof that sharing a chemistry does
+     not mean sharing every number: same denaturation, same anneal, same
+     extension rate, different final hold. */
+  for(const k of offered)
+    ok(`${k}: a final hold of its own, in whole minutes`,
+       (PRIM.POL_CYCLE[k]||{}).final>=60&&PRIM.POL_CYCLE[k].final%60===0,
+       (PRIM.POL_CYCLE[k]||{}).final);
+  ok("...pinned to each maker's own figure: Q5 2 min, Phusion and GoTaq 5 min",
+     PRIM.POL_CYCLE.q5.final===120&&PRIM.POL_CYCLE.phusion.final===300
+     &&PRIM.POL_CYCLE.gotaq.final===300,
+     Object.fromEntries(offered.map(k=>[k,PRIM.POL_CYCLE[k].final])));
+  ok("...so the two enzymes that share an annealing rule still differ here",
+     PRIM.POL_CYCLE.q5.final!==PRIM.POL_CYCLE.phusion.final
+     &&PRIM.taBoost("q5")===PRIM.taBoost("phusion"),
+     {q5:PRIM.POL_CYCLE.q5.final,phusion:PRIM.POL_CYCLE.phusion.final});
+
+  /* THE LENGTH CLAUSE. NEB M0530 note 8 sets the anneal 3 C above the lower
+     primer's Tm for "primers greater than 20 nucleotides in length", and at
+     that Tm itself below. A flat +3 therefore runs a 20 nt primer 3 C too
+     hot - and this tab proposes 20 nt primers routinely. Promega states no
+     such clause for GoTaq, so the Taq-family offset must NOT acquire one. */
+  for(const k of offered){
+    const plain=PRIM.TA_BOOST[k];
+    ok(`${k}: omitting the length leaves the enzyme's plain offset`,
+       PRIM.taBoost(k)===plain&&PRIM.taBoost(k,null)===plain,
+       {plain,got:PRIM.taBoost(k)});
+    ok(plain>0
+       ? `${k}: a primer at the threshold anneals at the lower Tm itself`
+       : `${k}: its maker states no length clause, so the offset does not move`,
+       plain>0 ? PRIM.taBoost(k,PRIM.TA_SHORT_NT)===0
+               : PRIM.taBoost(k,PRIM.TA_SHORT_NT)===plain,
+       {at:PRIM.taBoost(k,PRIM.TA_SHORT_NT),plain});
+    ok(`${k}: one base longer than the threshold takes the full offset`,
+       PRIM.taBoost(k,PRIM.TA_SHORT_NT+1)===plain,
+       {above:PRIM.taBoost(k,PRIM.TA_SHORT_NT+1),plain});
+  }
+  /* pairTa reads the length of the primer the anneal is SET FROM - the lower
+     Tm one - which the old Math.min(F.tm,R.tm) could not do at all, because
+     it returns the number and drops the primer it came from. A pair whose
+     lower-Tm primer is short and whose other primer is long is the case that
+     separates the two readings. */
+  {
+    const mk=(seq,tm)=>({seq,tm});
+    const shortLow=mk("A".repeat(PRIM.TA_SHORT_NT),58), longHigh=mk("A".repeat(30),64);
+    const longLow=mk("A".repeat(30),58), shortHigh=mk("A".repeat(PRIM.TA_SHORT_NT),64);
+    ok("the anneal follows the LOWER-Tm primer's length, not the pair's longest",
+       PRIM.pairTa("q5",shortLow,longHigh)===58,
+       PRIM.pairTa("q5",shortLow,longHigh));
+    ok("...and a long lower-Tm primer still takes the full offset, whatever the other is",
+       PRIM.pairTa("q5",longLow,shortHigh)===61,
+       PRIM.pairTa("q5",longLow,shortHigh));
+    ok("...and the order the pair is given in cannot change the answer",
+       PRIM.pairTa("q5",shortLow,longHigh)===PRIM.pairTa("q5",longHigh,shortLow)
+       &&PRIM.pairTa("gotaq",longLow,shortHigh)===PRIM.pairTa("gotaq",shortHigh,longLow),
+       [PRIM.pairTa("q5",longHigh,shortLow),PRIM.pairTa("gotaq",shortHigh,longLow)]);
+  }
+
+  /* THE REACTION MIX. A cycling programme with no mix beside it is not a
+     protocol: the reader still cannot set a tube up. Every offered enzyme
+     needs a published table, and an enzyme without one must get NOTHING
+     rather than a plausible-looking default - a made-up mix is worse than
+     none, because it reads like a protocol. */
+  for(const k of offered){
+    const m=PRIM.pcrMix(k,250);
+    ok(`${k}: a published reaction table, so a protocol can be printed`,!!m,k);
+    if(!m) continue;
+    ok(`${k}: ...naming its own buffer, not another enzyme's`,
+       typeof m.buf==="string"&&m.buf.length>0
+       &&offered.filter(o=>o!==k).every(o=>m.buf!==(PRIM.pcrMix(o,250)||{}).buf),
+       m.buf);
+    ok(`${k}: ...with the dNTP concentration derived from stock and volume`,
+       m.dntpEachUM===Math.round(m.dntpUl*m.dntpStock*1000/m.rxn)&&m.dntpEachUM>0,
+       {each:m.dntpEachUM,ul:m.dntpUl,stock:m.dntpStock,rxn:m.rxn});
+    ok(`${k}: ...and a genomic template amount its maker actually states`,
+       Array.isArray(m.gdna)&&m.gdna[1]>0&&(m.gdna[0]===null||m.gdna[0]<m.gdna[1]),
+       m.gdna);
+  }
+  /* The primer volume is computed from the concentration the READER set, not
+     from the maker's table, because that is the concentration the Tm on
+     screen was computed at. So it must track that setting, and doubling the
+     concentration must double the volume. */
+  {
+    const a=PRIM.pcrMix("q5",250), b=PRIM.pcrMix("q5",500);
+    ok("the primer volume follows the concentration the Tm was computed at",
+       a.primerNM===250&&b.primerNM===500&&Math.abs(b.primerUl-2*a.primerUl)<1e-9,
+       {at250:a.primerUl,at500:b.primerUl});
+    ok("...and it is a volume a pipette can deliver, not a full-precision figure",
+       Math.abs(a.primerUl*100-Math.round(a.primerUl*100))<1e-9,a.primerUl);
+    ok("...while the maker's own figure is carried separately, never substituted",
+       Array.isArray(a.makerUM)&&a.makerUM[0]>0&&a.primerNM/1000!==a.makerUM[0],
+       {reader:a.primerNM,maker:a.makerUM});
+    ok("an enzyme with no published table gets no mix at all",
+       PRIM.pcrMix("no-such-enzyme",250)===null);
+  }
   ok("...and the extension temperature and cycle count are read, not typed",
      PRIM.EXT_C>0&&PRIM.PCR_CYCLES>0,{ext:PRIM.EXT_C,cycles:PRIM.PCR_CYCLES});
 }

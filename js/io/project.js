@@ -15,7 +15,7 @@ import {legend as glLegend} from "../core/glossary.js";
 import {exonMinWords} from "../ui/exon-floor.js";
 import {buildCitation} from "../ui/cite.js";
 import {thanks} from "../ui/thanks.js";
-import {END_RUN_MIN, TOCUT_BAND, taBoost} from "../bio/primers.js";
+import {END_RUN_MIN, TOCUT_BAND, pairTa} from "../bio/primers.js";
 
 /* The sheets the whole-session workbook would contain, built but not written.
    Separated from the download so the export button can SAY what it is about to
@@ -614,7 +614,7 @@ export function projectSheets(){
     let r=lead.length+1;
     P.picked.forEach((p,i)=>{
       if(chosen&&chosen.indexOf(i)<0) return;
-      const ta=Math.round(Math.min(p.F.tm,p.R.tm)+taBoost(P.pol));
+      const ta=pairTa(P.pol,p.F,p.R);
       const sk=i===leadIdx(P)?"reco":({independent:"fallback",alternative:"altpair",veryclose:"variant"}[p.sepClass]||"variant");
       [["FORWARD",p.F,p.toCut,ta+" C"],["REVERSE",p.R,"",""]].forEach(([lab,pr,cut,an])=>{
         const hot=pr.run>=END_RUN_MIN;
