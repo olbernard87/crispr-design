@@ -717,7 +717,16 @@ export async function revLookup(){
          and its answer appears underneath it. The scroll to the table when
          both files are in (see take(), above) therefore moves DOWN now, which
          is the direction a reader is already going. */
-      $("revOut").innerHTML = !loaded ? `${crisporBlock}${waiting}${xlRow("guide",fr)}` : `
+      /* La reparation predite n'attend PAS le fichier. Le verrou ci-dessus
+         protege le tableau et la conclusion, qui porteraient sur la moitie
+         des donnees avant la recherche genome entier. FORECasT ne lit que le
+         guide : il est calcule au meme moment que S.rev et ne doit rien a
+         CRISPOR. Le laisser derriere le verrou n'ajoutait aucune prudence,
+         cela cachait seulement une reponse deja connue - et avec elle le
+         texte qui explique comment la lire. L'avertissement `waiting` le
+         precede, de sorte que la specificite est annoncee non evaluee avant
+         que le premier chiffre n'apparaisse. */
+      $("revOut").innerHTML = !loaded ? `${crisporBlock}${waiting}${forecastBlock}${xlRow("guide",fr)}` : `
         ${crisporBlock}
         <div class="well" id="revTable" style="margin-top:14px"><table><tbody>
           ${rows.map(([k,v,tip])=>`<tr><td style="color:var(--fg-dim);width:34%"><span data-tipkey="${tip}" tabindex="0">${k}</span></td><td style="white-space:normal">${v}</td></tr>`).join("")}

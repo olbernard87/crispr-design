@@ -2982,6 +2982,22 @@ G("A CRISPOR file answers for one pasted guide, or says it cannot");
        nothing on screen to say an export existed. Both branches now carry it. */
     ok("...while the export buttons stay reachable with no file loaded",
        !!m&&/\$\{xlRow\("guide",fr\)\}/.test(m[1]),m?m[1].slice(-60):null);
+    /* ...and neither is the predicted repair. The gate exists because a
+       verdict rendered before the genome-wide search would rest on half the
+       data. FORECasT reads the guide and nothing else: it is computed beside
+       S.rev and owes CRISPOR nothing, so holding it back added no caution,
+       it only hid an answer already known - and with it the note that
+       explains how to read it. The table and the verdict stay gated, which
+       the assertion above still proves. */
+    ok("...and so does the predicted repair, which owes the CRISPOR file nothing",
+       !!m&&/\$\{forecastBlock\}/.test(m[1]),m?m[1].slice(0,140):null);
+    /* ORDER, not merely presence: the warning has to reach the reader before
+       the first number does, or a page showing a repair spectrum and no
+       verdict reads as a verdict. */
+    ok("...after the warning, so specificity is called unassessed before any number appears",
+       !!m&&m[1].indexOf("${waiting}")>=0
+       &&m[1].indexOf("${waiting}")<m[1].indexOf("${forecastBlock}"),
+       m?{waiting:m[1].indexOf("${waiting}"),forecast:m[1].indexOf("${forecastBlock}")}:null);
   }
   ok("...saying so in both languages, rather than leaving a blank page",
      /Le tableau et la conclusion s/.test(g)&&/The table and the conclusion appear/.test(g));
