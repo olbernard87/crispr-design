@@ -35,9 +35,13 @@ keywords:
 license: Apache-2.0
 version: "1.0.0"
 date-released: "2026-10-22"
-# DOI: archive a release on Zenodo and put the concept DOI here, then set the
-# same value in js/ui/cite.js. Until then there is no DOI, and inventing one
-# would be worse than having none.
+# The CONCEPT DOI, not the version one. Zenodo mints both: 10.5281/zenodo.25100878 is
+# v1.0.0 and will point at that code for ever, while this one always resolves
+# to the latest version - which is what a reader citing "crispr-design" means.
+# The Zenodo GitHub badge uses the concept DOI, which is how the two are told
+# apart on that screen. js/ui/cite.js carries the same value, and a test
+# refuses the two files disagreeing about whether a DOI exists at all.
+doi: "10.5281/zenodo.25100877"
 references:
   - type: article
     title: >-

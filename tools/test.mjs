@@ -3596,10 +3596,33 @@ G("Something to cite, and nothing pretending to be a DOI");
      line.startsWith(C.AUTHOR)&&line.includes(C.TITLE)&&line.includes(v.date),line);
   ok("...and carries BOTH the version and the build",
      line.includes(v.version)&&line.includes(v.build),line);
-  ok("...and, with no DOI, points at the site rather than nowhere",
-     C.DOI===null&&line.trim().endsWith(C.HOME),line);
-  /* The branch nobody can exercise while DOI is null is exactly the one that
-     will be wrong on the day it is set. */
+  /* This read "with no DOI, points at the site rather than nowhere" and was
+     pinned to C.DOI===null, so it failed the day the archive existed and the
+     DOI was finally set - on a change that was entirely correct. The rule it
+     was reaching for has nothing to do with which state the module is in:
+     the citation must end at something that RESOLVES, and that is the DOI
+     when there is one and the site when there is not. Both branches are now
+     stated, and the live one is picked from C.DOI rather than assumed. */
+  ok("the citation ends at something that resolves, whichever state the module is in",
+     C.DOI ? line.trim().endsWith("https://doi.org/"+C.DOI)
+           : line.trim().endsWith(C.HOME),
+     {doi:C.DOI,line});
+  /* And the DOI, now that there is one, is the CONCEPT DOI. Zenodo mints two
+     on a first release and they differ by one digit; the version one freezes
+     every future citation on today's code, and nothing on screen distinguishes
+     them once they are pasted into a file. Shape is all a test can check -
+     that it is a Zenodo DOI and not a placeholder - so the comment in
+     js/ui/cite.js carries which of the two it is and why. */
+  if(C.DOI){
+    ok("...and the DOI is a well-formed Zenodo identifier",
+       /^10\.5281\/zenodo\.\d{4,}$/.test(C.DOI),C.DOI);
+    ok("...and CITATION.cff carries the very same one, not merely some DOI",
+       new RegExp("^doi:\\s*[\"']?"+C.DOI.replace(/[.\/]/g,"\\$&")+"[\"']?\\s*$","m")
+         .test(readFileSync("CITATION.cff","utf8")),
+       {code:C.DOI,cff:(readFileSync("CITATION.cff","utf8").match(/^doi:.*$/m)||[])[0]});
+  }
+  /* The branch nobody could exercise while DOI was null is exactly the one
+     that was going to be wrong on the day it was set. */
   const withDoi=C.citationLine({version:"1.2.0",build:"abc123",date:"2027-01-01",
                                 doi:"10.5281/zenodo.1234567"});
   ok("...and a DOI, once set, replaces the bare URL",
@@ -3621,8 +3644,18 @@ G("Something to cite, and nothing pretending to be a DOI");
     ok("...and still carries the version AND the build",
        en.includes(v.version)&&en.includes(v.build)
        &&fr.includes(v.version)&&fr.includes(v.build),{en,fr});
-    ok("...and the address, from the one constant that holds it",
-       en.includes(C.HOME)&&fr.includes(C.HOME),{en,fr});
+    /* Was "includes C.HOME", which was true only while there was no DOI.
+       methodsWords picks `doi ? doi-url : HOME` deliberately - the branch was
+       written in advance for the day an archive existed - so pinning the line
+       to HOME made a correct change fail. What the line actually has to carry
+       is ONE durable pointer, and which one depends on whether the work has
+       been archived: the DOI outlives the domain, and the domain is all there
+       is until it has. Both branches stated, the live one read from C.DOI. */
+    const pointer=C.DOI?"https://doi.org/"+C.DOI:C.HOME;
+    ok("...and one durable pointer, the DOI once archived and the site before",
+       en.includes(pointer)&&fr.includes(pointer),{pointer,en,fr});
+    ok("...and not both at once, which would make a one-line parenthesis two",
+       C.DOI ? (!en.includes(C.HOME)&&!fr.includes(C.HOME)) : true,{en,fr});
     ok("...in both languages, because it is a sentence",
        /guides were designed/.test(en)&&/guides con/.test(fr)&&en!==fr,{en,fr});
     ok("...shorter than the reference it replaces, which is the whole point",

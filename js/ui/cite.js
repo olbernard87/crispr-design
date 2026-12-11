@@ -24,11 +24,15 @@ export const TITLE="crispr-design: guide RNA design in the browser";
    looks for the citation, and js/core/site.js is where the address
    lives. */
 export {HOME};
-/* Set this to the DOI once a release is archived, and update CITATION.cff to
-   match. Nothing else changes. A placeholder that LOOKS like a DOI would be
-   worse than none: it would be copied into a methods section and resolve
-   nowhere. */
-export const DOI=null;
+/* The CONCEPT DOI of the Zenodo archive, which is NOT the version DOI.
+   Zenodo mints both on the first release: 10.5281/zenodo.25100878 is v1.0.0 and will
+   resolve to that code for ever, while this one always resolves to the
+   latest version. A methods section that cites the tool means the latter;
+   pinning the former would freeze every future citation on today's build,
+   and the mistake is invisible until a second version exists.
+   CITATION.cff carries the same value, and a test refuses the two files
+   disagreeing about whether a DOI exists at all. */
+export const DOI="10.5281/zenodo.25100877";
 
 /** The reference, from parts. Separate from the values so BOTH branches can
  *  be tested: the DOI one is the one that will matter and the one nobody can
