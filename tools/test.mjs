@@ -10338,6 +10338,84 @@ G("the polymerase tables cover the control, and the anneal keeps its sign");
      PRIM.EXT_C>0&&PRIM.PCR_CYCLES>0,{ext:PRIM.EXT_C,cycles:PRIM.PCR_CYCLES});
 }
 
+G("the buffer caution survives the export, where the workbook outlives the session");
+/* Found in a real export, 2026-12-11. A GSDMD workbook recorded
+ *   Polymerase | GoTaq / Taq, sans relecture
+ *   Thermodynamic conditions | 250 nM, 50 mM Na+, 0 mM Mg2+, 0 mM dNTP
+ * on consecutive rows, with nothing saying those two cannot both describe one
+ * tube: a GoTaq buffer carries 1.5 mM Mg2+. The Tm was 5 C low and so was the
+ * annealing temperature printed under it - the number that goes into a
+ * thermocycler. The caution existed on screen and died at the export, which is
+ * the same defect class an earlier review found on this very sheet: the
+ * numbers survived, the reasons to distrust them did not.
+ *   Asserted on BOTH export routes, because the per-tab file and the project
+ * workbook build their Sanger sheets separately and have disagreed before. */
+{
+  const {bufMismatchWords}=await import("../js/ui/primer-conc.js");
+  const {PCR_PROFILES}=await import("../js/bio/primers.js");
+  const {S:ST}=await import("../js/core/state.js");
+  const {projectSheets:PS}=await import("../js/io/project.js");
+  const PR=(s0,tm)=>({seq:s0,tm,gc:50,run:2,clamp:true,ok:true,rep:0,last5:2});
+  const BAD={nM:250,na:50,mg:0,dntp:0};                       // the real export's
+  const GOOD={nM:250,...PCR_PROFILES.gotaq};                  // GoTaq's own buffer
+  const HOT={nM:250,na:50,mg:4,dntp:0};                       // more Mg than any buffer
+
+  /* The sentence itself: silent on agreement, and when it fires it names the
+     buffer and says WHICH WAY the anneal will be wrong. Direction matters:
+     the reader can sit either side of the buffer's Mg2+, and "they disagree"
+     alone leaves them unable to tell how their PCR will fail. */
+  ok("matching conditions raise no caution, in either language",
+     bufMismatchWords("gotaq",GOOD,true)===""&&bufMismatchWords("gotaq",GOOD,false)==="");
+  for(const fr of [true,false]){
+    const lo=bufMismatchWords("gotaq",BAD,fr), hi=bufMismatchWords("gotaq",HOT,fr);
+    ok(`${fr?"fr":"en"}: too little Mg2+ warns that the anneal will be too LOW`,
+       /TROP BASSE|TOO LOW/.test(lo)&&!/TROP HAUTE|TOO HIGH/.test(lo),lo);
+    ok(`${fr?"fr":"en"}: too much Mg2+ warns that it will be too HIGH`,
+       /TROP HAUTE|TOO HIGH/.test(hi)&&!/TROP BASSE|TOO LOW/.test(hi),hi);
+    ok(`${fr?"fr":"en"}: ...and the caution names the buffer it is not`,
+       /GoTaq/.test(lo),lo);
+  }
+  ok("an enzyme with no documented buffer is not warned about",
+     bufMismatchWords("no-such-enzyme",BAD,false)==="");
+
+  /* And it reaches the workbook. Only the PROJECT route is reachable from
+     here: the per-tab builder is module-private and reads the live tab's
+     markup, so it is asserted in tools/e2e-export.mjs against the file the
+     browser actually writes. Both routes matter, because they build their
+     Sanger sheets separately and have disagreed before. */
+  const keep={cfg:ST.cfg,primers:ST.primers,qpcr:ST.qpcr,exc:ST.exc,final:ST.final,
+              guides:ST.guides,lang:ST.lang};
+  try{
+    ST.lang="en"; ST.cfg={gene:"GSDMD",species:"hg38"}; ST.final=[]; ST.guides=[];
+    ST.qpcr=null; ST.exc=null;
+    const run=cond=>{
+      ST.primers={gene:"GSDMD",species:"hg38",chrom:"chr8",spacer:"CTTGCTTTAGACGTGCAGCG",
+        pol:"gotaq", winA:143559000, cut:300, nM:cond.nM, cond,
+        site:{len:20,pam:"NGG",side:3,fromPam:3,stagger:0,labels:["SpCas9 WT"]},
+        picked:[{F:PR("AGGTGCCTGATGTGGTGCTGAG",60.9),R:PR("AAGGTTGTGACCTTCCCAAGAGCAAG",60.9),
+                 amp:654,toCut:233,after:421,dTm:0,sepClass:"independent",independent:true}]};
+      const proj=PS().find(x=>/Sanger/.test(x.name));
+      return {proj:proj.aoa.map(r=>r.join(" | ")).join("\n")};
+    };
+    const bad=run(BAD), good=run(GOOD);
+    for(const route of ["proj"]){
+      const label="the project workbook";
+      ok(`${label}'s Sanger sheet carries the caution when the buffer disagrees`,
+         /WARNING . buffer|WARNING — buffer/.test(bad[route]),
+         (bad[route].split("\n").find(r=>/WARNING/.test(r))||"(absent)").slice(0,150));
+      ok(`...${label} says which way the annealing temperature is wrong`,
+         /TOO LOW/.test(bad[route]),
+         (bad[route].split("\n").find(r=>/WARNING/.test(r))||"").slice(0,150));
+      ok(`...and ${label} stays silent once the conditions ARE the enzyme's buffer`,
+         !/WARNING/.test(good[route]),
+         (good[route].split("\n").find(r=>/WARNING/.test(r))||"(silent)").slice(0,120));
+      ok(`...while ${label} still records the enzyme and the conditions either way`,
+         /Polymerase \| GoTaq/.test(bad[route])&&/Mg/.test(bad[route]),
+         (bad[route].split("\n").find(r=>/Polymerase/.test(r))||"").slice(0,80));
+    }
+  } finally { Object.assign(ST,keep); }
+}
+
 G("the project Sanger sheet carries the warnings, not only the measurements");
 /* Found by an outside review. The project workbook builds its own, shorter
  * Sanger sheet - it honours no pair ticks, where the per-tab builder does -

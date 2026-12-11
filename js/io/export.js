@@ -8,7 +8,7 @@ import {END_RUN_MIN, REV_BAND, TOCUT_BAND, pairTa} from "../bio/primers.js";
 import {XL_LEVEL, legend} from "../core/glossary.js";
 import {refHowLabel} from "../bio/model.js";
 import {exonMinWords} from "../ui/exon-floor.js";
-import {nmWords, condWords} from "../ui/primer-conc.js";
+import {nmWords, condWords, bufMismatchWords} from "../ui/primer-conc.js";
 
 export function tableRows(){
   const fr=S.lang==="fr";
@@ -232,6 +232,11 @@ function sanger(fr){
     ...sangerOps(P,fr),
     [fr?"Concentration d'amorce":"Primer concentration",nmWords(P.nM,fr)],
     [fr?"Conditions thermodynamiques":"Thermodynamic conditions",condWords(P.cond,fr)],
+    /* The same caution as the project workbook's Sanger sheet, for the same
+       reason: this file outlives the session too, and the enzyme row three
+       lines up can contradict the conditions row directly above. */
+    ...((P.cond&&P.pol&&bufMismatchWords(P.pol,P.cond,fr))
+        ? [[fr?"ATTENTION — tampon":"WARNING — buffer",bufMismatchWords(P.pol,P.cond,fr)]] : []),
     [fr?"Paires exportées":"Pairs exported",
      (Array.isArray(P.chosen)?P.chosen:P.picked.map((_,i)=>i)).map(i=>i+1).join(", ")],
     [fr?"Écart entre sites d'hybridation":"Annealing-site separation",P.sep==null?"":P.sep+" "+bp()],

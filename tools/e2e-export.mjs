@@ -533,6 +533,25 @@ add("...and the question is gone",!one.panel,one);
   const fills=w.fills?w.fills[0]:null;
   add("...and its cells are filled in more than one colour",
       Array.isArray(fills)&&new Set(fills).size>1,fills&&[...new Set(fills||[])]);
+  /* The buffer caution, on THIS route. Found in a real export: the sheet
+     recorded "GoTaq / Taq, no proofreading" and "0 mM Mg2+" on consecutive
+     rows with nothing saying those cannot both describe one tube, so the
+     annealing temperature printed under them was 5 C low. The caution lived
+     on screen and died at the export - and the workbook is what is read six
+     months later. The default buffer profile is Custom (0 mM Mg2+), which
+     matches no enzyme's buffer, so the caution is expected here; the silent
+     case is asserted in tools/test.mjs against the pure function. */
+  const polRow=rows?rows.find(r=>/Polym(erase|érase)/.test(String(r[0]||""))):null;
+  const warnRow=rows?rows.find(r=>/WARNING . buffer|ATTENTION . tampon/.test(String(r[0]||""))):null;
+  add("the single-sheet download carries the buffer caution, not only the conditions",
+      !!warnRow,polRow?polRow.join(" | "):"(no polymerase row)");
+  add("...naming the same enzyme the sheet records a few rows above",
+      !!warnRow&&!!polRow
+      &&String(warnRow[1]).indexOf(String(polRow[1]).split(" /")[0])>=0,
+      {pol:polRow&&polRow[1],warn:warnRow&&String(warnRow[1]).slice(0,110)});
+  add("...and saying which way the annealing temperature will be wrong",
+      !!warnRow&&/TOO LOW|TOO HIGH|TROP BASSE|TROP HAUTE/.test(String(warnRow[1])),
+      warnRow&&String(warnRow[1]).slice(0,150));
 }
 
 const all=await pg.evaluate(async()=>{

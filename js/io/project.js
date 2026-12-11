@@ -3,7 +3,7 @@
    most dangerous pair type - a genomic product the same length as the cDNA -
    with the single word "none", dropping the DNase instruction the screen gave.
    io/ may import bio/, which is why the shared decision lives there. */
-import {nmWords, condWords} from "../ui/primer-conc.js";
+import {nmWords, condWords, bufMismatchWords} from "../ui/primer-conc.js";
 import {SITE} from "../core/site.js";
 import {gShort} from "../bio/gdna.js";
 import {NUC} from "../bio/nucleases.js";
@@ -578,8 +578,18 @@ export function projectSheets(){
      concentration line above was written to stop. No stored cond, no line:
      this also matches io/export.js, whose excision sheet prints the
      concentration and no conditions row. */
+  /* ...and, when the conditions the Tm was computed at do not match the
+     documented buffer of the polymerase that was CHOSEN, the row saying so.
+     Only a result that carries a polymerase can disagree with one, so the qPCR
+     and excision sheets - which have no enzyme control - get nothing, exactly
+     as they get no polymerase row. */
   const tmCond=R=>[[fr?"Concentration d'amorce":"Primer concentration",nmWords(R&&R.nM,fr)]]
-    .concat(R&&R.cond?[[fr?"Conditions thermodynamiques":"Thermodynamic conditions",condWords(R.cond,fr)]]:[]);
+    .concat(R&&R.cond?[[fr?"Conditions thermodynamiques":"Thermodynamic conditions",condWords(R.cond,fr)]]:[])
+    .concat(bufWarn(R));
+  const bufWarn=R=>{
+    const w=(R&&R.cond&&R.pol)?bufMismatchWords(R.pol,R.cond,fr):"";
+    return w?[[fr?"ATTENTION — tampon":"WARNING — buffer",w]]:[];
+  };
 
   /* This workbook builds its own, shorter Sanger sheet rather than calling the
      sanger() builder, because the builder reaches into the tab's markup. It

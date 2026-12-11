@@ -145,6 +145,37 @@ export const bufMismatch=(polKey,mg,dntp)=>{
   if(!prof) return "";
   return (mg===prof.mg&&dntp===prof.dntp)?"":polKey;
 };
+/** The same mismatch, written for a WORKBOOK rather than for the screen.
+ *  Found in a real export, 2026-12-11: a GSDMD run recorded "GoTaq / Taq,
+ *  sans relecture" on one row and "0 mM Mg2+, 0 mM dNTP" on the next, with
+ *  nothing saying those two cannot both describe one tube - a GoTaq buffer
+ *  carries 1.5 mM. The Tm was therefore 5 C low, and so was the annealing
+ *  temperature printed under it, which is the number that goes into a
+ *  thermocycler. The caution existed on screen and died at the export, and
+ *  the workbook is precisely what is read six months later: the same defect
+ *  class an earlier review found on this sheet, where "the numbers survived;
+ *  the reasons to distrust them did not".
+ *    Longer than bufNote because nothing else is beside it: on screen the
+ *  profile selector sits directly under the line, in a workbook there is only
+ *  the row. Both route through bufMismatch, so they can differ in how much
+ *  they say and never in WHETHER there is something to say.
+ *    The direction is computed, not assumed. The reader can set Mg2+ either
+ *  side of the buffer's, and the Owczarzy term is monotonic in FREE Mg2+ -
+ *  which is what dNTP chelation moves - so the two free values decide whether
+ *  the real Tm is above the printed one or below it. Saying only "they
+ *  disagree" would leave the reader unable to tell which way their PCR will
+ *  fail. */
+export const bufMismatchWords=(polKey,cond,fr)=>{
+  const bad=bufMismatch(polKey,+((cond||{}).mg),+((cond||{}).dntp));
+  if(!bad) return "";
+  const p=PCR_PROFILES[bad], name=profileLabel(bad,fr);
+  const free=(mg,dntp)=>freeMg(mg*1e-3,dntp*1e-3)*1e3;
+  const low=free(+cond.mg,+cond.dntp)<free(p.mg,p.dntp);
+  return fr
+    ? `Tm calculé à ${num(+cond.mg,fr)} mM Mg²⁺ / ${num(+cond.dntp,fr)} mM dNTP, alors que le tampon ${name} en apporte ${num(p.mg,fr)} / ${num(p.dntp,fr)}. La température d'hybridation ci-dessous découle de ce Tm : elle sera ${low?"TROP BASSE":"TROP HAUTE"} pour la réaction réelle. Reprenez la conception avec le profil de tampon ${name}.`
+    : `Tm computed at ${num(+cond.mg,fr)} mM Mg²⁺ / ${num(+cond.dntp,fr)} mM dNTP, while the ${name} buffer carries ${num(p.mg,fr)} / ${num(p.dntp,fr)}. The annealing temperature below follows from that Tm: it will be ${low?"TOO LOW":"TOO HIGH"} for the real reaction. Re-run the design with the ${name} buffer profile.`;
+};
+
 function bufNote(fr){
   const pol=$("pPol"); if(!pol) return "";
   const bad=bufMismatch(pol.value,mgNow(),dntpNow());
